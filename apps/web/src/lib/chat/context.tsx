@@ -2,6 +2,7 @@
 import { createContext, useContext, useEffect, useMemo, useReducer, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ClientEvent, MatrixEventEvent, RoomEvent, RoomMemberEvent, NotificationCountType, type MatrixClient, type MatrixEvent, type Room } from 'matrix-js-sdk';
+import { CryptoEvent } from 'matrix-js-sdk/lib/crypto-api';
 import { api } from '@/lib/api';
 import { ChatManager, type ChatStatus } from './manager';
 
@@ -116,4 +117,30 @@ export function useUnread(roomId: string | null | undefined) {
     count: room.getUnreadNotificationCount(NotificationCountType.Total) ?? 0,
     highlight: room.getUnreadNotificationCount(NotificationCountType.Highlight) ?? 0,
   };
+}
+
+/**
+ * Trestads tjänstekonto är medlem i rummen för att kunna styra medlemskap, men har aldrig
+ * några enheter och får därför aldrig några nycklar. Dyker en enhet upp har någon med
+ * tillgång till servern försökt ta sig in. Då stoppas chatten och användaren varnas.
+ */
+export function useServiceAccountAlarm(): boolean {
+  const client = useChatClient();
+  const { botUserId } = useMembers();
+  const [alarm, setAlarm] = useState(false);
+  useEffect(() => {
+    if (!client || !botUserId) return;
+    const crypto = client.getCrypto();
+    if (!crypto) return;
+    let live = true;
+    const check = () => {
+      void crypto.getUserDeviceInfo([botUserId], true).then((map) => {
+        if (live) setAlarm((map.get(botUserId)?.size ?? 0) > 0);
+      }).catch(() => {});
+    };
+    check();
+    client.on(CryptoEvent.DevicesUpdated, check);
+    return () => { live = false; client.off(CryptoEvent.DevicesUpdated, check); };
+  }, [client, botUserId]);
+  return alarm;
 }

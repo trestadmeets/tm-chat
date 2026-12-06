@@ -222,6 +222,106 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     expect(log!.n).toBe(1);
   });
 
+  // ─────────── Direktmeddelanden och grupper ───────────
+  it('direktmeddelande: bara de två kommer in, och samma DM återanvänds', async () => {
+    const a = await chatLogin(await makeUser(ctx, 'dm-a'));
+    const bId = await makeUser(ctx, 'dm-b');
+    const b = await chatLogin(bId);
+    const outsider = await chatLogin(await makeUser(ctx, 'dm-c'));
+    const r = await call(ctx, a.auth, 'POST', '/conversations/dm', { userId: bId });
+    expect(r.statusCode, r.body).toBe(200);
+    const id = r.json().id;
+    expect((await call(ctx, a.auth, 'POST', '/conversations/dm', { userId: bId })).json().id).toBe(id);
+    const [ch] = await ctx.sql<{ matrixRoomId: string }[]>`SELECT matrix_room_id FROM channels WHERE id = ${id}`;
+    const room = ch!.matrixRoomId;
+    expect((await joined(a.token)).has(room)).toBe(true);
+    expect((await joined(b.token)).has(room)).toBe(true);
+    expect((await mx(outsider.token, 'POST', `/join/${encodeURIComponent(room)}`, {})).status).toBe(403);
+    const state = (await mx(a.token, 'GET', `/rooms/${encodeURIComponent(room)}/state`)).json as unknown as { type: string; content: Record<string, unknown> }[];
+    expect(state.find((e) => e.type === 'm.room.encryption')?.content.algorithm).toBe('m.megolm.v1.aes-sha2');
+    // B ser DM:et med A:s namn
+    const list = (await call(ctx, b.auth, 'GET', '/conversations')).json().conversations;
+    expect(list.find((c: { id: string }) => c.id === id).title).toBe('DM-A');
+    // Inget DM med sig själv, och ingen tredje deltagare – inte ens direkt i databasen
+    expect((await call(ctx, a.auth, 'POST', '/conversations/dm', { userId: a.auth.userId })).statusCode).toBe(400);
+    const outsiderId = (await ctx.sql<{ id: string }[]>`SELECT id FROM users WHERE username = 'dm-c'`)[0]!.id;
+    await expect(ctx.sql`INSERT INTO conversation_members (channel_id, user_id) VALUES (${id}, ${outsiderId})`).rejects.toThrow(/två deltagare/);
+    // DM kan inte lämnas eller ändras som en grupp
+    expect((await call(ctx, a.auth, 'DELETE', `/conversations/${id}/members/${a.auth.userId}`)).statusCode).toBe(403);
+    expect((await call(ctx, a.auth, 'POST', `/conversations/${id}/members`, { userIds: [outsiderId] })).statusCode).toBe(403);
+  });
+
+  it('gruppchatt: ägaren styr namn och medlemmar, andra kan bara lämna', async () => {
+    const ownerId = await makeUser(ctx, 'grupp-agare');
+    const owner = await chatLogin(ownerId);
+    const memberId = await makeUser(ctx, 'grupp-medlem');
+    const member = await chatLogin(memberId);
+    const extraId = await makeUser(ctx, 'grupp-extra');
+    const extra = await chatLogin(extraId);
+
+    const r = await call(ctx, owner.auth, 'POST', '/conversations/groups', { name: 'Bilresa', memberIds: [memberId] });
+    expect(r.statusCode, r.body).toBe(201);
+    const id = r.json().id;
+    const room = (await ctx.sql<{ matrixRoomId: string }[]>`SELECT matrix_room_id FROM channels WHERE id = ${id}`)[0]!.matrixRoomId;
+    expect((await joined(member.token)).has(room)).toBe(true);
+    expect((await joined(extra.token)).has(room)).toBe(false);
+
+    // En vanlig medlem kan inte ändra eller bjuda in
+    expect((await call(ctx, member.auth, 'PATCH', `/conversations/${id}`, { name: 'Kapad' })).statusCode).toBe(403);
+    expect((await call(ctx, member.auth, 'POST', `/conversations/${id}/members`, { userIds: [extraId] })).statusCode).toBe(403);
+    expect((await call(ctx, member.auth, 'DELETE', `/conversations/${id}/members/${ownerId}`)).statusCode).toBe(403);
+    // Och kan inte ändra namnet direkt i Matrix heller
+    expect((await mx(member.token, 'PUT', `/rooms/${encodeURIComponent(room)}/state/m.room.name/`, { name: 'Kapad' })).status).toBe(403);
+
+    // Ägaren byter namn och lägger till
+    expect((await call(ctx, owner.auth, 'PATCH', `/conversations/${id}`, { name: 'Bilresa till Göteborg' })).statusCode).toBe(200);
+    const name = (await mx(member.token, 'GET', `/rooms/${encodeURIComponent(room)}/state/m.room.name/`)).json.name;
+    expect(name).toBe('Bilresa till Göteborg');
+    expect((await call(ctx, owner.auth, 'POST', `/conversations/${id}/members`, { userIds: [extraId] })).statusCode).toBe(200);
+    expect((await joined(extra.token)).has(room)).toBe(true);
+
+    // Ägaren tar bort en medlem → personen åker ut direkt
+    expect((await call(ctx, owner.auth, 'DELETE', `/conversations/${id}/members/${extraId}`)).statusCode).toBe(200);
+    expect((await joined(extra.token)).has(room)).toBe(false);
+
+    // Ägaren lämnar → den som varit med längst blir ägare
+    expect((await call(ctx, owner.auth, 'DELETE', `/conversations/${id}/members/${ownerId}`)).statusCode).toBe(200);
+    expect((await joined(owner.token)).has(room)).toBe(false);
+    const [m] = await ctx.sql<{ isOwner: boolean }[]>`SELECT is_owner FROM conversation_members WHERE channel_id = ${id} AND user_id = ${memberId}`;
+    expect(m!.isOwner).toBe(true);
+    const [logRow] = await ctx.sql<{ n: number }[]>`SELECT count(*)::int AS n FROM audit_log WHERE target_id = ${id}`;
+    expect(logRow!.n).toBeGreaterThanOrEqual(5);
+  });
+
+  it('den som saknar behörigheten kan inte skapa grupper eller DM, inte heller med manipulerade anrop', async () => {
+    const id = await makeUser(ctx, 'utan-grupp');
+    const admin = await sessionFor(ctx, ctx.superadminId);
+    for (const permission of ['group.create_private', 'dm.send']) {
+      const o = await call(ctx, admin, 'POST', `/admin/users/${id}/overrides`, { permission, effect: 'deny' });
+      expect(o.statusCode, o.body).toBeLessThan(300);
+    }
+    const u = await chatLogin(id);
+    const other = await makeUser(ctx, 'nagon');
+    expect((await call(ctx, u.auth, 'POST', '/conversations/groups', { name: 'X', memberIds: [other] })).statusCode).toBe(403);
+    expect((await call(ctx, u.auth, 'POST', '/conversations/dm', { userId: other })).statusCode).toBe(403);
+    expect((await call(ctx, u.auth, 'GET', '/conversations/people')).statusCode).toBe(403);
+  });
+
+  it('inaktiverat konto lämnar även sina DM', async () => {
+    const aId = await makeUser(ctx, 'dm-inaktiv');
+    const a = await chatLogin(aId);
+    const b = await chatLogin(await makeUser(ctx, 'dm-kvar'));
+    const r = await call(ctx, b.auth, 'POST', '/conversations/dm', { userId: aId });
+    const room = (await ctx.sql<{ matrixRoomId: string }[]>`SELECT matrix_room_id FROM channels WHERE id = ${r.json().id}`)[0]!.matrixRoomId;
+    const admin = await sessionFor(ctx, ctx.superadminId);
+    await call(ctx, admin, 'POST', `/admin/users/${aId}/deactivate`, { reason: 'Test' });
+    await ctx.deps.matrix!.reconcileUser(aId);
+    const members = (await mx(b.token, 'GET', `/rooms/${encodeURIComponent(room)}/joined_members`)).json.joined as Record<string, unknown>;
+    expect(Object.keys(members)).not.toContain(a.mxid);
+    // Och kan inte få nya DM
+    expect((await call(ctx, b.auth, 'POST', '/conversations/dm', { userId: aId })).statusCode).toBe(400);
+  });
+
   it('namn i chatten kommer från Trestad', async () => {
     const u = await chatLogin(await makeUser(ctx, 'namnkoll'));
     const r = await call(ctx, u.auth, 'GET', '/matrix/members');
@@ -244,6 +344,12 @@ describe('Chatten utan Synapse', () => {
     try {
       const auth = await sessionFor(ctx, ctx.superadminId);
       expect((await call(ctx, auth, 'POST', '/matrix/login')).statusCode).toBe(503);
+      // Inga samtal skapas i databasen när de inte kan skapas i chatten
+      const other = await makeUser(ctx, 'ingenchatt');
+      expect((await call(ctx, auth, 'POST', '/conversations/dm', { userId: other })).statusCode).toBe(503);
+      expect((await call(ctx, auth, 'POST', '/conversations/groups', { name: 'X', memberIds: [other] })).statusCode).toBe(503);
+      const [n] = await ctx.sql<{ n: number }[]>`SELECT count(*)::int AS n FROM channels WHERE kind <> 'kanal'`;
+      expect(n!.n).toBe(0);
       expect((await call(ctx, null, 'POST', '/matrix/login')).statusCode).toBe(401);
     } finally {
       await ctx.close();

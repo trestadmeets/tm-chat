@@ -18,6 +18,7 @@ import channelRoutes from './routes/channels';
 import adminRoutes from './routes/admin';
 import wsRoutes from './routes/ws';
 import matrixRoutes from './routes/matrix';
+import conversationRoutes from './routes/conversations';
 
 export interface Deps {
   config: Config;
@@ -115,6 +116,7 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Pro
   await app.register(channelRoutes, { prefix: '/channels' });
   await app.register(adminRoutes, { prefix: '/admin' });
   await app.register(matrixRoutes, { prefix: '/matrix' });
+  await app.register(conversationRoutes, { prefix: '/conversations' });
   await app.register(wsRoutes);
   return app;
 }

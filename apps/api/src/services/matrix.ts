@@ -98,12 +98,15 @@ export class MatrixService {
     return `${head}.${body}.${sig}`;
   }
 
-  private channelRoomBody(name: string, topic: string | null) {
+  private roomBody(kind: string, name: string, topic: string | null) {
+    const isDm = kind === 'dm';
     return {
       preset: 'private_chat',
       visibility: 'private',
-      name,
-      topic: topic ?? undefined,
+      // Ett DM har inget namn i Matrix; klienten visar den andra personens namn från Trestad.
+      name: isDm ? undefined : name,
+      topic: isDm ? undefined : topic ?? undefined,
+      is_direct: isDm || undefined,
       initial_state: [
         // Nya medlemmar ser inte meddelanden från tiden innan de gick med.
         { type: 'm.room.history_visibility', state_key: '', content: { history_visibility: 'joined' } },
@@ -136,15 +139,15 @@ export class MatrixService {
     };
   }
 
-  /** Skapar kanalens krypterade rum om det inte finns. Låset hindrar att två rum skapas samtidigt. */
+  /** Skapar kanalens eller samtalets krypterade rum om det inte finns. Låset hindrar att två rum skapas samtidigt. */
   async ensureChannelRoom(channelId: string): Promise<string> {
     return this.sql.begin(async (tx) => {
       await tx`SELECT pg_advisory_xact_lock(hashtext(${`matrix-room:${channelId}`}))`;
-      const [ch] = await tx<{ name: string; description: string | null; matrixRoomId: string | null }[]>`
-        SELECT name, description, matrix_room_id FROM channels WHERE id = ${channelId}`;
+      const [ch] = await tx<{ kind: string; name: string; description: string | null; matrixRoomId: string | null }[]>`
+        SELECT kind, name, description, matrix_room_id FROM channels WHERE id = ${channelId}`;
       if (!ch) throw new Error('Kanalen finns inte');
       if (ch.matrixRoomId) return ch.matrixRoomId;
-      const { room_id } = await this.req<{ room_id: string }>('POST', '/createRoom', this.channelRoomBody(ch.name, ch.description));
+      const { room_id } = await this.req<{ room_id: string }>('POST', '/createRoom', this.roomBody(ch.kind, ch.name, ch.description));
       await tx`UPDATE channels SET matrix_room_id = ${room_id} WHERE id = ${channelId}`;
       return room_id;
     }) as Promise<string>;
@@ -161,7 +164,12 @@ export class MatrixService {
     const rows = await this.sql<{ matrixRoomId: string; canWrite: boolean; canModerate: boolean }[]>`
       SELECT c.matrix_room_id, a.can_write, a.can_moderate
       FROM user_channel_access(${userId}) a JOIN channels c ON c.id = a.channel_id
-      WHERE a.can_read AND c.matrix_room_id IS NOT NULL`;
+      WHERE a.can_read AND c.matrix_room_id IS NOT NULL
+      UNION ALL
+      -- Direktmeddelanden och grupper: alla medlemmar skriver; gruppens ägare kan även ta bort andras meddelanden.
+      SELECT c.matrix_room_id, true, m.is_owner AND c.kind = 'privat_grupp'
+      FROM user_conversations(${userId}) m JOIN channels c ON c.id = m.channel_id
+      WHERE c.matrix_room_id IS NOT NULL`;
     return new Map(rows.map((r) => [r.matrixRoomId, r.canModerate ? LEVEL.moderate : r.canWrite ? LEVEL.write : LEVEL.read]));
   }
 
@@ -194,7 +202,7 @@ export class MatrixService {
       return;
     }
     const desired = await this.desiredLevels(userId);
-    const managed = await this.sql<{ matrixRoomId: string }[]>`SELECT matrix_room_id FROM channels WHERE kind = 'kanal' AND matrix_room_id IS NOT NULL`;
+    const managed = await this.sql<{ matrixRoomId: string }[]>`SELECT matrix_room_id FROM channels WHERE matrix_room_id IS NOT NULL`;
     const joined = await this.joinedRooms(mxid);
     for (const { matrixRoomId: room } of managed) {
       const want = desired.get(room);
@@ -260,11 +268,15 @@ export class MatrixService {
 
   /** Full avstämning: rum för alla kanaler och medlemskap för alla som har ett Matrix-konto. */
   async reconcileAll() {
-    const channels = await this.sql<{ id: string; name: string; description: string | null; matrixRoomId: string | null }[]>`
-      SELECT id, name, description, matrix_room_id FROM channels WHERE kind = 'kanal' AND NOT is_archived ORDER BY sort_order`;
+    const channels = await this.sql<{ id: string; kind: string; name: string; description: string | null; matrixRoomId: string | null }[]>`
+      SELECT id, kind, name, description, matrix_room_id FROM channels WHERE NOT is_archived ORDER BY sort_order`;
     for (const ch of channels) {
-      const room = ch.matrixRoomId ?? (await this.ensureChannelRoom(ch.id));
-      await this.syncRoomDetails(room, ch.name, ch.description);
+      try {
+        const room = ch.matrixRoomId ?? (await this.ensureChannelRoom(ch.id));
+        if (ch.kind !== 'dm') await this.syncRoomDetails(room, ch.name, ch.description);
+      } catch (e) {
+        this.log.error({ err: e, channelId: ch.id }, 'Kunde inte skapa eller uppdatera rum');
+      }
     }
     const users = await this.sql<{ id: string }[]>`SELECT id FROM users WHERE matrix_user_id IS NOT NULL`;
     for (const u of users) {

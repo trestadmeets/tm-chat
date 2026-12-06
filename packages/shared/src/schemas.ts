@@ -104,3 +104,17 @@ export const chatDeleteDevicesBody = z.object({
   password: z.string().min(1).max(256),
   deviceIds: z.array(z.string().min(1).max(255)).min(1).max(100),
 }).strict();
+
+// ─────────── Direktmeddelanden och grupper ───────────
+const conversationName = z.string().trim().min(1, 'Ange ett namn').max(80);
+const conversationDescription = z.string().trim().max(1024).nullable().optional();
+
+export const peopleQuery = z.object({ q: z.string().trim().max(64).optional() }).strict();
+export const createDmBody = z.object({ userId: z.uuid() }).strict();
+export const createGroupBody = z.object({
+  name: conversationName,
+  description: conversationDescription,
+  memberIds: z.array(z.uuid()).min(1, 'Välj minst en person').max(49),
+}).strict();
+export const updateGroupBody = z.object({ name: conversationName.optional(), description: conversationDescription }).strict();
+export const addMembersBody = z.object({ userIds: z.array(z.uuid()).min(1).max(49) }).strict();

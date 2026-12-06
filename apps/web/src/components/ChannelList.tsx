@@ -9,6 +9,7 @@ import { api } from '@/lib/api';
 import { SESSION_KEY, useAccountGate, useSession } from '@/lib/session';
 import { Avatar, cx } from './ui';
 import { useChatManager, useUnread } from '@/lib/chat/context';
+import { ConversationList } from './chat/Conversations';
 
 export interface Channel { id: string; name: string; description: string | null; canRead: boolean; canWrite: boolean; canModerate: boolean; isLocked: boolean; matrixRoomId: string | null }
 export interface Category { id: number; name: string; channels: Channel[] }
@@ -69,6 +70,7 @@ export function ChannelList({ onNavigate }: { onNavigate?: () => void }) {
             </ul>
           </section>
         ))}
+        {!gate ? <ConversationList onNavigate={onNavigate} /> : null}
       </nav>
       <div className="flex items-center gap-2.5 border-t border-linje px-3 py-2.5">
         <Avatar name={s.user.displayName} size={32} />
