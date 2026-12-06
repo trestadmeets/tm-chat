@@ -144,3 +144,44 @@ export function useServiceAccountAlarm(): boolean {
   }, [client, botUserId]);
   return alarm;
 }
+
+/**
+ * Medlemmar i rummet vars krypteringsidentitet har bytts sedan vi senast såg den. Det händer
+ * när någon börjar om utan återställningsnyckel – men kan också vara ett försök att avlyssna.
+ * Användaren måste bekräfta ändringen innan något skickas till rummet igen.
+ */
+export function useIdentityChanges(room: Room | null): { userIds: string[]; accept: (userId: string) => Promise<void> } {
+  const client = useChatClient();
+  const [userIds, setUserIds] = useState<string[]>([]);
+  const [tick, bump] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (!client || !room) return;
+    const crypto = client.getCrypto();
+    if (!crypto) return;
+    let live = true;
+    const me = client.getSafeUserId();
+    const check = async () => {
+      const ids = room.getJoinedMembers().map((m) => m.userId).filter((id) => id !== me);
+      const changed: string[] = [];
+      for (const id of ids) {
+        try { if ((await crypto.getUserVerificationStatus(id)).needsUserApproval) changed.push(id); } catch { /* okänd användare */ }
+      }
+      if (live) setUserIds(changed);
+    };
+    void check();
+    const onChange = () => { void check(); };
+    client.on(CryptoEvent.UserTrustStatusChanged, onChange);
+    client.on(CryptoEvent.KeysChanged, onChange);
+    client.on(RoomMemberEvent.Membership, onChange);
+    return () => {
+      live = false;
+      client.off(CryptoEvent.UserTrustStatusChanged, onChange);
+      client.off(CryptoEvent.KeysChanged, onChange);
+      client.off(RoomMemberEvent.Membership, onChange);
+    };
+  }, [client, room, tick]);
+  return {
+    userIds,
+    accept: async (userId) => { await client?.getCrypto()?.pinCurrentUserIdentity(userId); bump(); },
+  };
+}

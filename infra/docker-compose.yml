@@ -32,6 +32,45 @@ services:
     networks: [intern]
     restart: "no"
 
+  # Engångsjobb: Synapses egen databas och roll (skild från Trestads).
+  synapse-db:
+    image: postgres:16-alpine
+    command: ["sh", "/init-db.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      SYNAPSE_DB_PASSWORD: ${SYNAPSE_DB_PASSWORD:?SYNAPSE_DB_PASSWORD saknas}
+    volumes: [./synapse/init-db.sh:/init-db.sh:ro]
+    depends_on: { postgres: { condition: service_healthy } }
+    networks: [intern]
+    restart: "no"
+
+  # Privat Matrix-server: ingen federation, ingen registrering, inga lösenord.
+  # Nås bara via Caddy (/_matrix/client/*) och av API:t.
+  synapse:
+    build: { context: .., dockerfile: infra/Dockerfile.synapse }
+    restart: unless-stopped
+    environment:
+      SYNAPSE_BIND: 0.0.0.0
+      SYNAPSE_DB_HOST: postgres
+      SYNAPSE_DB_PASSWORD: ${SYNAPSE_DB_PASSWORD}
+      MATRIX_SERVER_NAME: ${DOMAIN}
+      MATRIX_PUBLIC_BASEURL: https://${DOMAIN}/
+      MATRIX_JWT_SECRET: ${MATRIX_JWT_SECRET}
+      MATRIX_AS_TOKEN: ${MATRIX_AS_TOKEN}
+      MATRIX_HS_TOKEN: ${MATRIX_HS_TOKEN:?MATRIX_HS_TOKEN saknas}
+      SYNAPSE_MACAROON_SECRET: ${SYNAPSE_MACAROON_SECRET:?SYNAPSE_MACAROON_SECRET saknas}
+      SYNAPSE_FORM_SECRET: ${SYNAPSE_FORM_SECRET:?SYNAPSE_FORM_SECRET saknas}
+    volumes: [synapsedata:/data]
+    depends_on: { synapse-db: { condition: service_completed_successfully } }
+    networks: [intern]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8008/health"]
+      interval: 10s
+      retries: 12
+      start_period: 30s
+
   api:
     build: { context: .., dockerfile: infra/Dockerfile.api }
     restart: unless-stopped
@@ -44,9 +83,16 @@ services:
       REDIS_URL: redis://redis:6379
       APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?APP_ENCRYPTION_KEY saknas}
       PUBLIC_ORIGIN: https://${DOMAIN:?DOMAIN saknas}
+      MATRIX_INTERNAL_URL: http://synapse:8008
+      MATRIX_SERVER_NAME: ${DOMAIN}
+      MATRIX_PUBLIC_BASEURL: https://${DOMAIN}/
+      MATRIX_BOT_LOCALPART: trestad
+      MATRIX_JWT_SECRET: ${MATRIX_JWT_SECRET:?MATRIX_JWT_SECRET saknas}
+      MATRIX_AS_TOKEN: ${MATRIX_AS_TOKEN:?MATRIX_AS_TOKEN saknas}
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_started }
+      synapse: { condition: service_healthy }
     networks: [intern]
 
   web:
@@ -68,11 +114,12 @@ services:
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data
-    depends_on: [web, api]
+    depends_on: [web, api, synapse]
     networks: [intern]
 
 volumes:
   pgdata:
+  synapsedata:
   caddydata:
 
 networks:

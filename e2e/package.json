@@ -1,0 +1,13 @@
+{
+  "name": "@tm/e2e",
+  "private": true,
+  "description": "Webbläsartester av den krypterade chatten mot en körande utvecklingsmiljö.",
+  "scripts": {
+    "chatt": "node chat.cjs",
+    "samtal": "node samtal.cjs"
+  },
+  "dependencies": {
+    "playwright": "1.63.0",
+    "postgres": "^3.4.7"
+  }
+}

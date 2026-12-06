@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CornerUpLeft, Pencil, SmilePlus, Trash2, X, Lock, ShieldAlert, SendHorizontal, AlertCircle } from 'lucide-react';
 import { Direction, type MatrixClient, type Room } from 'matrix-js-sdk';
 import { EventShieldColour, EventShieldReason } from 'matrix-js-sdk/lib/crypto-api';
-import { useChatClient, useMembers, useRoomVersion } from '@/lib/chat/context';
+import { useChatClient, useIdentityChanges, useMembers, useRoomVersion } from '@/lib/chat/context';
 import { buildTimeline, myReactionEventId, type Item, type Message } from '@/lib/chat/timeline';
 import { Avatar, Button, Dialog, cx } from '@/components/ui';
 
@@ -30,6 +30,7 @@ export function RoomView({ room, canWrite, canModerate, emptyText }: { room: Roo
   const items = useMemo(() => buildTimeline(events, { botUserId: members.botUserId, name: members.name }), [version, events.length, members]);
   const byId = useMemo(() => new Map(items.filter((i): i is Message => i.kind === 'meddelande').map((m) => [m.id, m])), [items]);
 
+  const identity = useIdentityChanges(room);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
   const [removing, setRemoving] = useState<Message | null>(null);
@@ -110,7 +111,20 @@ export function RoomView({ room, canWrite, canModerate, emptyText }: { room: Roo
       <p className="h-5 px-5 text-xs text-dampad" aria-live="polite">
         {typing.length === 1 ? `${typing[0]} skriver …` : typing.length > 1 ? `${typing.slice(0, 2).join(' och ')}${typing.length > 2 ? ' med flera' : ''} skriver …` : ''}
       </p>
-      {canWrite ? (
+      {identity.userIds.length ? (
+        <div className="mx-3 mb-3 rounded-md border border-natrium/50 bg-natrium/10 px-4 py-3 text-sm sm:mx-5" role="alert">
+          {identity.userIds.map((id) => (
+            <div key={id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-1">
+              <ShieldAlert size={16} className="shrink-0 text-natrium" aria-hidden />
+              <p className="min-w-0 flex-1">
+                <strong>{members.name(id)}</strong> har en ny krypteringsidentitet. Det händer när någon börjar om utan
+                återställningsnyckel. Är du osäker, fråga personen på annat sätt innan du skriver.
+              </p>
+              <Button size="sm" onClick={() => void identity.accept(id)}>Jag förstår</Button>
+            </div>
+          ))}
+        </div>
+      ) : canWrite ? (
         <Composer
           key={editing?.id ?? 'ny'} client={client} room={room} name={members.name}
           replyTo={replyTo} editing={editing}

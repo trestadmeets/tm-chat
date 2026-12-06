@@ -2,7 +2,7 @@
 
 ## Lokal utveckling
 
-**Krav:** Node 22, pnpm 10, PostgreSQL 16 och Redis 7 lokalt.
+**Krav:** Node 22, pnpm 10, PostgreSQL 16, Redis 7 och Python 3.12 (för Synapse) lokalt.
 
 1. Installera beroenden:
    ```bash
@@ -23,13 +23,52 @@
    ```
    Öppna http://localhost:3000. Konton med rollen MODERATOR eller högre måste aktivera tvåstegsverifiering vid första inloggningen.
 
+### Krypterad chatt (Synapse)
+
+Chatten kräver en lokal Synapse. Utan den fungerar resten av plattformen, och chatten visar att den är avstängd.
+
+1. Fyll i Matrix-värdena i `.env` (se `.env.example`). Hemligheterna skapas med `openssl rand -hex 32`.
+2. Skapa Synapses databas och roll (kan köras om):
+   ```bash
+   PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=postgres SYNAPSE_DB_PASSWORD=<samma som i .env> sh infra/synapse/init-db.sh
+   ```
+3. Installera Synapse i en egen Python-miljö:
+   ```bash
+   python3 -m venv .dev/synapse-venv
+   .dev/synapse-venv/bin/pip install "matrix-synapse[postgres]==1.166.0" authlib
+   ```
+4. Skapa konfigurationen från mallarna och en signeringsnyckel:
+   ```bash
+   set -a; . ./.env; set +a
+   .dev/synapse-venv/bin/python infra/synapse/render.py .dev/synapse
+   PYTHONPATH=infra/synapse/modules .dev/synapse-venv/bin/python -m synapse.app.homeserver -c .dev/synapse/homeserver.yaml --generate-keys
+   ```
+5. Starta:
+   ```bash
+   PYTHONPATH=infra/synapse/modules .dev/synapse-venv/bin/python -m synapse.app.homeserver -c .dev/synapse/homeserver.yaml
+   ```
+
+Webben skickar `/_matrix/client/*` vidare till Synapse, så allt nås via http://localhost:3000.
+
 ### Tester
 
 ```bash
 pnpm --filter @tm/api test
 ```
 
-Testerna körs mot en riktig PostgreSQL och Redis. Varje testfil får en egen, tillfällig databas. Testerna sätter om lösenorden för de lokala rollerna `trestad_app` och `trestad_migrator`, så kör `pnpm db:setup` efteråt om du vill fortsätta utveckla lokalt.
+Testerna körs mot en riktig PostgreSQL och Redis. Varje testfil får en egen, tillfällig databas. Lösenorden för databasrollerna läses från `.env`. Chattesterna körs mot Synapse om den är konfigurerad i `.env` (sätt `TEST_MATRIX=av` för att hoppa över dem).
+
+Webbläsartesterna i `e2e/` körs mot en körande utvecklingsmiljö (webb, API och Synapse) och kräver nyskapade testkonton. Stoppa `pnpm dev`, kör `pnpm dev:reset`, starta `pnpm dev` igen och kör sedan ett av testerna (återställ före varje):
+
+```bash
+pnpm --filter @tm/e2e chatt
+```
+
+```bash
+pnpm --filter @tm/e2e samtal
+```
+
+Skärmbilder hamnar i `e2e/skarmbilder/`.
 
 ### Ändra behörigheter eller roller
 
@@ -43,7 +82,7 @@ För en databas som redan är i drift skriver du dessutom en ny migrering som g�
 
 ## Produktion (Azure, Sweden Central)
 
-**Rekommenderad server:** Ubuntu 24.04 LTS på en Azure-VM med minst 2 vCPU och 4 GB minne (t.ex. B2s). 8 GB rekommenderas när den krypterade chatten (Synapse) läggs till i fas 3.
+**Rekommenderad server:** Ubuntu 24.04 LTS på en Azure-VM med minst 2 vCPU och 4 GB minne (t.ex. B2s). 8 GB rekommenderas eftersom den krypterade chatten (Synapse) körs på samma server.
 
 1. Skapa VM:en i regionen **Sweden Central**. I nätverksinställningarna öppnar du bara portarna 22 (SSH, helst begränsad till din IP-adress), 80 och 443.
 2. Peka domänen (t.ex. `chat.trestadmeets.se`) till VM:ens publika IP-adress med en A-post.
@@ -55,7 +94,15 @@ För en databas som redan är i drift skriver du dessutom en ny migrering som g�
    DB_APP_PASSWORD=<openssl rand -hex 24>
    DB_MIGRATOR_PASSWORD=<openssl rand -hex 24>
    APP_ENCRYPTION_KEY=<openssl rand -base64 32>
+   MATRIX_JWT_SECRET=<openssl rand -hex 32>
+   MATRIX_AS_TOKEN=<openssl rand -hex 32>
+   MATRIX_HS_TOKEN=<openssl rand -hex 32>
+   SYNAPSE_DB_PASSWORD=<openssl rand -hex 24>
+   SYNAPSE_MACAROON_SECRET=<openssl rand -hex 32>
+   SYNAPSE_FORM_SECRET=<openssl rand -hex 32>
    ```
+   `DOMAIN` blir också Matrix-servernamnet och kan inte bytas i efterhand utan att chatten börjar om från noll.
+
    `APP_ENCRYPTION_KEY` krypterar hemligheterna för tvåstegsverifiering. Förvara en kopia på ett säkert ställe utanför servern. Utan nyckeln måste alla aktivera tvåstegsverifiering på nytt.
 5. Starta:
    ```bash
@@ -74,7 +121,10 @@ Säkerhetskopieringen är **inte** automatiserad än. Den planeras i fas 6, med 
 
 ```bash
 docker compose --env-file ../.env exec postgres pg_dump -U postgres trestad | gzip > trestad-$(date +%F).sql.gz
+docker compose --env-file ../.env exec postgres pg_dump -U postgres synapse | gzip > synapse-$(date +%F).sql.gz
 ```
+
+Spara också volymen `synapsedata` (Synapses signeringsnyckel och krypterade bilagor). Meddelandena i Synapse är chiffertext.
 
 ### Uppdatering
 
@@ -84,4 +134,4 @@ git pull && cd infra && docker compose --env-file ../.env up -d --build
 
 Migreringar körs automatiskt innan API:t startar.
 
-> **Obs:** Docker-filerna är skrivna och kontrollerade för syntax, men har ännu inte byggts och körts. Utvecklingsmiljön där plattformen byggs saknar Docker. Kör dem på en testserver innan skarp drift.
+> **Obs:** Synapse-avbildningen (`infra/Dockerfile.synapse`) är byggd och provkörd: den startar, skapar sin konfiguration och signeringsnyckel och tillåter bara JWT-inloggning. Hela `docker compose`-uppsättningen har däremot ännu inte körts från början till slut. Kör den på en testserver innan skarp drift.

@@ -22,13 +22,17 @@ export type ChatStatus =
 /**
  * ny        : kontot har ingen krypteringsidentitet än – återställningsnyckel ska skapas
  * overifierad: identiteten finns, men den här enheten är inte verifierad
+ * nycklar   : enheten är verifierad men har ännu inte nyckeln till säkerhetskopian
+ *             (väntar på den från en annan enhet, eller på återställningsnyckeln)
  * klar      : enheten är verifierad och kan läsa och skicka
  */
-export type EncryptionState = 'ny' | 'overifierad' | 'klar';
+export type EncryptionState = 'ny' | 'overifierad' | 'nycklar' | 'klar';
 
 interface StoredLogin { userId: string; deviceId: string; accessToken: string; baseUrl: string }
 
 const storageKey = (trestadUserId: string) => `tm.chatt.${trestadUserId}`;
+/** Användaren har valt att använda enheten utan äldre meddelanden från säkerhetskopian. */
+const skipBackupKey = (trestadUserId: string) => `tm.chatt.${trestadUserId}.utan-kopia`;
 
 function deviceName() {
   const ua = navigator.userAgent;
@@ -50,6 +54,8 @@ export class ChatManager {
   private resetPassword: string | null = null;
   /** Medan en ny återställningsnyckel visas ska vyn inte hoppa vidare till chatten. */
   private showingRecoveryKey = false;
+  /** Hämtning från säkerhetskopian pågår (med omförsök). */
+  private restoring = false;
 
   constructor(private trestadUserId: string) {}
 
@@ -136,6 +142,16 @@ export class ChatManager {
       });
       client.on(CryptoEvent.KeysChanged, () => { void this.refreshEncryption(); });
       client.on(CryptoEvent.UserTrustStatusChanged, () => { void this.refreshEncryption(); });
+      // När enheten fått nyckeln till säkerhetskopian (t.ex. efter emoji-verifiering från en annan
+      // enhet): hämta äldre meddelandenycklar direkt i stället för att vänta på enstaka försök.
+      client.on(CryptoEvent.KeyBackupDecryptionKeyCached, () => {
+        void this.refreshEncryption();
+        void client.getCrypto()?.checkKeyBackupAndEnable().then(() => this.restoreFromBackup());
+      });
+      // Ett meddelande som inte gick att läsa: nyckeln kan finnas i säkerhetskopian, eller hamna där strax.
+      client.on(sdk.MatrixEventEvent.Decrypted, (event) => {
+        if (event.isDecryptionFailure()) this.restoreFromBackup();
+      });
 
       await new Promise<void>((resolve, reject) => {
         const onSync = (state: string, _prev: unknown, data?: { error?: Error }) => {
@@ -173,7 +189,18 @@ export class ChatManager {
     const userId = client.getSafeUserId();
     if (!(await crypto.userHasCrossSigningKeys(userId, true))) return 'ny';
     const status = await crypto.getDeviceVerificationStatus(userId, client.getDeviceId()!);
-    return status?.crossSigningVerified ? 'klar' : 'overifierad';
+    if (!status?.crossSigningVerified) return 'overifierad';
+    if (localStorage.getItem(skipBackupKey(this.trestadUserId))) return 'klar';
+    if (await crypto.getSessionBackupPrivateKey()) return 'klar';
+    // Finns ingen säkerhetskopia på servern finns inget att vänta på.
+    try { if (!(await crypto.getKeyBackupInfo())) return 'klar'; } catch { return 'klar'; }
+    return 'nycklar';
+  }
+
+  /** Använd enheten utan äldre meddelanden (nya meddelanden fungerar som vanligt). */
+  async continueWithoutBackup() {
+    localStorage.setItem(skipBackupKey(this.trestadUserId), '1');
+    await this.refreshEncryption();
   }
 
   async refreshEncryption() {
@@ -228,13 +255,27 @@ export class ChatManager {
     }
     await crypto.checkKeyBackupAndEnable();
     await this.refreshEncryption();
-    // Hämta äldre nycklar från säkerhetskopian. Försök igen en stund senare, eftersom en annan
-    // enhet kan ha nycklar som ännu inte hunnit laddas upp.
-    for (const delay of [0, 10_000, 30_000]) {
+    this.restoreFromBackup();
+  }
+
+  /**
+   * Hämtar äldre meddelandenycklar från säkerhetskopian. Försöker igen en stund senare, eftersom
+   * en annan enhet kan ha nycklar som ännu inte hunnit laddas upp (det sker med några sekunders fördröjning).
+   */
+  private restoreFromBackup() {
+    const client = this.client;
+    if (!client || this.restoring) return;
+    this.restoring = true;
+    const delays = [1_000, 10_000, 30_000, 60_000];
+    delays.forEach((delay, i) => {
       setTimeout(() => {
-        if (this.client) void crypto.restoreKeyBackup().catch((e) => console.warn('Kunde inte hämta äldre nycklar', e));
+        if (i === delays.length - 1) this.restoring = false;
+        if (this.client !== client || this.stopped) return;
+        const crypto = client.getCrypto();
+        void crypto?.getSessionBackupPrivateKey().then((key) => (key ? crypto.restoreKeyBackup() : undefined))
+          .catch((e) => console.warn('Kunde inte hämta äldre nycklar', e));
       }, delay);
-    }
+    });
   }
 
   /**
@@ -282,6 +323,7 @@ export class ChatManager {
     client?.stopClient();
     try { await client?.clearStores(); } catch { /* finns inget att rensa */ }
     localStorage.removeItem(storageKey(this.trestadUserId));
+    localStorage.removeItem(skipBackupKey(this.trestadUserId));
   }
 
   stop() {

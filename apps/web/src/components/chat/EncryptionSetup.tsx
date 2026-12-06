@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { Copy, Download, KeyRound, ShieldCheck } from 'lucide-react';
+import { Copy, Download, KeyRound, Loader2, ShieldCheck } from 'lucide-react';
 import { useChatManager, useChatStatus } from '@/lib/chat/context';
 import { Button, ErrorBox, Field, Input } from '@/components/ui';
 import { DeviceVerification } from './DeviceVerification';
@@ -15,6 +15,7 @@ export function EncryptionSetup() {
   if (status.kind !== 'klar') return null;
   if (status.encryption === 'ny') return <CreateRecoveryKey />;
   if (status.encryption === 'overifierad') return <VerifyThisDevice />;
+  if (status.encryption === 'nycklar') return <WaitForBackupKey />;
   return null;
 }
 
@@ -121,6 +122,56 @@ function ResetIdentity({ onBack }: { onBack: () => void }) {
         <Button type="submit" variant="fara" busy={busy} disabled={!confirm}>Börja om</Button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Enheten är verifierad men saknar nyckeln till säkerhetskopian. Efter en verifiering med
+ * en annan enhet skickas nyckeln oftast inom några sekunder. Annars: återställningsnyckeln.
+ */
+function WaitForBackupKey() {
+  const m = useChatManager()!;
+  const [mode, setMode] = useState<'vanta' | 'nyckel'>('vanta');
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setError(null);
+    try { await m.verifyWithRecoveryKey(key); } catch (err) { setError(err); } finally { setBusy(false); }
+  }
+
+  return (
+    <Panel>
+      <ShieldCheck size={26} className="mb-3 text-natrium" aria-hidden />
+      <h2 className="rubrik text-xl">Enheten är verifierad</h2>
+      {mode === 'vanta' ? (
+        <>
+          <p className="mt-2 flex items-center gap-2 text-dampad" role="status">
+            <Loader2 size={16} className="animate-spin" aria-hidden />
+            Hämtar nyckeln till äldre meddelanden från din andra enhet …
+          </p>
+          <p className="mt-2 text-dampad">Håll den andra enheten inloggad och öppen en liten stund. Händer inget kan du använda återställningsnyckeln i stället.</p>
+          <div className="mt-5 grid gap-2">
+            <Button onClick={() => setMode('nyckel')}>Använd återställningsnyckeln</Button>
+            <button className="mt-2 text-sm text-dampad underline-offset-2 hover:underline" onClick={() => void m.continueWithoutBackup()}>
+              Fortsätt utan äldre meddelanden
+            </button>
+          </div>
+        </>
+      ) : (
+        <form method="post" onSubmit={submit} className="mt-5 grid gap-4">
+          <Field label="Återställningsnyckel" hint="48 tecken i grupper om fyra. Mellanslag spelar ingen roll.">
+            {(id) => <Input id={id} value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} required />}
+          </Field>
+          <ErrorBox error={error} />
+          <div className="flex gap-2">
+            <Button type="button" variant="spok" onClick={() => setMode('vanta')}>Tillbaka</Button>
+            <Button type="submit" variant="primar" busy={busy}>Använd nyckeln</Button>
+          </div>
+        </form>
+      )}
+    </Panel>
   );
 }
 

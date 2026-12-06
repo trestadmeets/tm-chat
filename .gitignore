@@ -14,3 +14,4 @@ dump.rdb
 .dev/
 __pycache__/
 *.pyc
+e2e/skarmbilder/
