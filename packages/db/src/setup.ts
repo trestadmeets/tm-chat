@@ -18,7 +18,7 @@ export async function setupDatabase(opts: { adminUrl: string; appUrl: string; mi
       const exists = await admin`SELECT 1 FROM pg_roles WHERE rolname = ${user}`;
       const verb = exists.length ? 'ALTER' : 'CREATE';
       // Lösenord kan inte parametriseras i CREATE ROLE; citeras säkert via format(%L).
-      const [{ stmt }] = await admin<{ stmt: string }[]>`SELECT format(${`${verb} ROLE ${user} LOGIN PASSWORD %L`}, ${pass}::text) AS stmt`;
+      const { stmt } = (await admin<{ stmt: string }[]>`SELECT format(${`${verb} ROLE ${user} LOGIN PASSWORD %L`}, ${pass}::text) AS stmt`)[0]!;
       await admin.unsafe(stmt);
     }
     const db = await admin`SELECT 1 FROM pg_database WHERE datname = ${dbName}`;
@@ -47,6 +47,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.error('setup är endast avsett för utveckling. Se docs/installation.md för produktion.');
     process.exit(1);
   }
-  await setupDatabase({ adminUrl: DATABASE_ADMIN_URL, appUrl: DATABASE_URL, migratorUrl: DATABASE_MIGRATOR_URL });
-  console.log('Databas och roller klara.');
+  const reset = process.argv.includes('--reset');
+  await setupDatabase({ adminUrl: DATABASE_ADMIN_URL, appUrl: DATABASE_URL, migratorUrl: DATABASE_MIGRATOR_URL, reset });
+  console.log(reset ? 'Databasen är nollställd och rollerna klara.' : 'Databas och roller klara.');
 }

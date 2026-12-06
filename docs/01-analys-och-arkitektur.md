@@ -58,13 +58,13 @@ Kravet på riktig end-to-end-kryptering styr hela arkitekturen. Tre etablerade a
 
 | Del | Val | Motivering |
 |---|---|---|
-| Monorepo | pnpm workspaces + Turborepo | Delade typer och valideringsscheman mellan frontend och backend |
-| Frontend | Next.js 15 (App Router), TypeScript strict | Krav i specifikationen, bra PWA-stöd |
+| Monorepo | pnpm workspaces | Delade typer och valideringsscheman mellan frontend och backend |
+| Frontend | Next.js 16 (App Router), TypeScript strict | Krav i specifikationen, bra PWA-stöd |
 | UI | Tailwind CSS + Radix UI (via shadcn/ui), lucide-ikoner | Tillgängliga, opolerade grundkomponenter som stylas till eget mörkt tema |
 | Klientdata | TanStack Query + Zustand | Server-cache respektive lokalt UI-tillstånd |
 | Backend | Fastify + TypeScript, separat från Next.js | Tydlig säkerhetsgräns, inbyggt WebSocket-stöd, snabb, schemavalidering |
 | Validering | Zod, delade scheman i `packages/shared` | Samma regler i klient och server, men servern är alltid den som avgör |
-| Databas | PostgreSQL 16 + Drizzle ORM | Parametriserade frågor (skydd mot SQL-injektion), typade migreringar, stöd för triggers och constraints |
+| Databas | PostgreSQL 16 + postgres.js, migreringar i ren SQL | Alla frågor är parametriserade via taggade mallar (skydd mot SQL-injektion). Säkerhetsregler ligger som triggers och constraints i SQL-migreringarna. *(Ändrat från Drizzle i fas 2: reglerna är lättare att granska i ren SQL.)* |
 | Cache/realtid | Redis | Rate limiting, pub/sub för WebSocket-händelser, behörighetscache med versionsnummer |
 | Chattransport | Synapse (Matrix-hemserver), privat utan federation | Granskad E2EE, enheter, backup, rum och relationer |
 | Inloggning i Matrix | Synapse JWT-inloggning med kortlivade token från vårt API | Användaren loggar bara in i Trestad. Matrix-konton skapas endast av backend. |
@@ -97,7 +97,7 @@ trestad-meets/
 │  └─ api/            Fastify-backend
 ├─ packages/
 │  ├─ shared/         Zod-scheman, behörighetsnycklar, typer
-│  ├─ db/             Drizzle-schema, migreringar, seed (endast struktur, inga testkonton i produktion)
+│  ├─ db/             SQL-migreringar med säkerhetsregler, grunddata (endast struktur, inga användare)
 │  └─ ui/             Delade UI-komponenter och designtokens
 ├─ infra/
 │  ├─ docker-compose.yml

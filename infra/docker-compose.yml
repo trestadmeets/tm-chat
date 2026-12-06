@@ -1,0 +1,79 @@
+# Trestad Meets – produktion på en server (t.ex. Azure VM i Sweden Central).
+# Starta: docker compose --env-file ../.env up -d --build
+# Endast Caddy (port 80/443) exponeras mot internet.
+name: trestad
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD saknas}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    networks: [intern]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "postgres"], interval: 5s, retries: 10 }
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    networks: [intern]
+
+  # Engångsjobb: skapar databasroller och kör migreringar. Startas före API:t.
+  migrate:
+    build: { context: .., dockerfile: infra/Dockerfile.api }
+    command: ["sh", "-c", "pnpm --filter @tm/db db-setup && pnpm --filter @tm/db migrate"]
+    environment:
+      NODE_ENV: development   # setup.ts vägrar köra i production-läge av försiktighet
+      DATABASE_ADMIN_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/postgres
+      DATABASE_URL: postgres://trestad_app:${DB_APP_PASSWORD}@postgres:5432/trestad
+      DATABASE_MIGRATOR_URL: postgres://trestad_migrator:${DB_MIGRATOR_PASSWORD}@postgres:5432/trestad
+    depends_on: { postgres: { condition: service_healthy } }
+    networks: [intern]
+    restart: "no"
+
+  api:
+    build: { context: .., dockerfile: infra/Dockerfile.api }
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      API_HOST: 0.0.0.0
+      API_PORT: 4000
+      TRUST_PROXY: "true"
+      DATABASE_URL: postgres://trestad_app:${DB_APP_PASSWORD:?DB_APP_PASSWORD saknas}@postgres:5432/trestad
+      REDIS_URL: redis://redis:6379
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?APP_ENCRYPTION_KEY saknas}
+      PUBLIC_ORIGIN: https://${DOMAIN:?DOMAIN saknas}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_started }
+    networks: [intern]
+
+  web:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.web
+      args: { NEXT_PUBLIC_WS_URL: "wss://${DOMAIN}/api/ws" }
+    restart: unless-stopped
+    environment:
+      API_URL: http://api:4000
+    depends_on: [api]
+    networks: [intern]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment: { DOMAIN: "${DOMAIN}" }
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on: [web, api]
+    networks: [intern]
+
+volumes:
+  pgdata:
+  caddydata:
+
+networks:
+  intern:

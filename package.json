@@ -2,7 +2,9 @@
   "name": "tm-chat",
   "private": true,
   "packageManager": "pnpm@10.12.1",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "pnpm -r --parallel --filter ./apps/* dev",
     "build": "pnpm -r build",
@@ -11,6 +13,7 @@
     "db:setup": "pnpm --filter @tm/db db-setup",
     "db:migrate": "pnpm --filter @tm/db migrate",
     "admin:bootstrap-superadmin": "pnpm --filter @tm/api bootstrap-superadmin",
-    "dev:seed": "pnpm --filter @tm/api dev-seed"
+    "dev:seed": "pnpm --filter @tm/api dev-seed",
+    "dev:reset": "pnpm --filter @tm/db db-setup --reset && pnpm db:migrate && pnpm dev:seed"
   }
 }

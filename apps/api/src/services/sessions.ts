@@ -25,6 +25,7 @@ export async function createSession(sql: Sql | Tx, userId: string, opts: { mfaVe
     VALUES (${userId}, ${sha256(token)}, ${csrf}, ${opts.mfaVerified}, ${opts.userAgent?.slice(0, 256) ?? null}, ${opts.ip},
             now() + make_interval(days => ${SESSION_TTL_DAYS}))
     RETURNING id`;
+  await sql`UPDATE users SET last_seen_at = now() WHERE id = ${userId}`;
   return { token, id: row!.id };
 }
 

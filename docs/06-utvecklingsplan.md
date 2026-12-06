@@ -5,7 +5,7 @@ Varje fas avslutas med fungerande, testad kod. Inga attrappknappar eller låtsas
 ## Fas 2 – Grundplattform
 **Mål:** Inloggning, roller och verifiering fungerar fullt ut. Ingen chatt ännu.
 
-1. Monorepo (pnpm, Turborepo), TypeScript strict, ESLint, Prettier, CI (lint, typkontroll, test).
+1. Monorepo (pnpm), TypeScript strict, CI (typkontroll, test, bygge, beroendegranskning). ESLint och Prettier är ännu inte uppsatta.
 2. Docker Compose: PostgreSQL, Redis, Caddy. Synapse förbereds men kopplas in i Fas 3.
 3. Databasschema och migreringar enligt `02-databasmodell.md`, inklusive triggers, CHECK-constraints och databasroller.
 4. Seed som bara skapar **struktur**: roller, behörigheter, kategorier och standardkanaler. **Inga användare och inga testbehörigheter i produktion.** Utvecklingsdata finns i ett separat skript som vägrar köra om `NODE_ENV=production`.

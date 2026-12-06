@@ -1,0 +1,138 @@
+@import '@fontsource-variable/archivo/wdth.css';
+@import 'tailwindcss';
+
+/*
+ * Trestad Meets – designtokens
+ * Asfalt och natriumljus: mörka, svala gråskalor och en enda varm accent
+ * (gatlyktans natriumgula sken) som bara används för aktivt läge, fokus och val.
+ */
+@theme {
+  --font-sans: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif;
+
+  --color-asfalt: var(--c-asfalt);
+  --color-panel: var(--c-panel);
+  --color-upphojd: var(--c-upphojd);
+  --color-linje: var(--c-linje);
+  --color-text: var(--c-text);
+  --color-dampad: var(--c-dampad);
+  --color-svag: var(--c-svag);
+  --color-natrium: var(--c-natrium);
+  --color-natrium-text: var(--c-natrium-text);
+  --color-gront: var(--c-gront);
+  --color-brom: var(--c-brom);
+  --color-varning: var(--c-varning);
+
+  --radius-sm: 4px;
+  --radius-md: 7px;
+  --radius-lg: 12px;
+}
+
+:root,
+[data-theme='mork'] {
+  color-scheme: dark;
+  --c-asfalt: #141517;
+  --c-panel: #1b1d20;
+  --c-upphojd: #24272b;
+  --c-linje: #30343a;
+  --c-text: #e9e7e3;
+  --c-dampad: #9ea2a8;
+  --c-svag: #6b7078;
+  --c-natrium: #e8a33d;
+  --c-natrium-text: #1a1206;
+  --c-gront: #4fb683;
+  --c-brom: #e5484d;
+  --c-varning: #d9b44a;
+}
+
+[data-theme='ljus'] {
+  color-scheme: light;
+  --c-asfalt: #f3f3f1;
+  --c-panel: #ffffff;
+  --c-upphojd: #ebebe8;
+  --c-linje: #d9d9d5;
+  --c-text: #17181a;
+  --c-dampad: #5b5f66;
+  --c-svag: #8a8e95;
+  --c-natrium: #b9761a;
+  --c-natrium-text: #ffffff;
+  --c-gront: #23855a;
+  --c-brom: #c9353a;
+  --c-varning: #8f6d12;
+}
+
+@media (prefers-color-scheme: light) {
+  [data-theme='system'] {
+    color-scheme: light;
+    --c-asfalt: #f3f3f1;
+    --c-panel: #ffffff;
+    --c-upphojd: #ebebe8;
+    --c-linje: #d9d9d5;
+    --c-text: #17181a;
+    --c-dampad: #5b5f66;
+    --c-svag: #8a8e95;
+    --c-natrium: #b9761a;
+    --c-natrium-text: #ffffff;
+    --c-gront: #23855a;
+    --c-brom: #c9353a;
+    --c-varning: #8f6d12;
+  }
+}
+
+html {
+  background: var(--c-asfalt);
+  color: var(--c-text);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: 'tnum' 1;
+}
+
+/* Rubriker i bredare snitt – som text på en instrumentpanel */
+.rubrik {
+  font-stretch: 112%;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--c-natrium);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Aktiv kanal: en smal natriumlinje med svagt sken, som en gatlykta i mörkret */
+.aktiv-kanal {
+  position: relative;
+  background: var(--c-upphojd);
+  color: var(--c-text);
+}
+.aktiv-kanal::before {
+  content: '';
+  position: absolute;
+  left: -8px;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--c-natrium);
+  box-shadow: 0 0 12px 1px color-mix(in srgb, var(--c-natrium) 55%, transparent);
+}
+
+.dialog-in {
+  animation: dialog-in 160ms ease-out;
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+}

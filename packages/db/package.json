@@ -5,13 +5,22 @@
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
-  "exports": { ".": "./src/index.ts" },
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "scripts": {
-    "db-setup": "tsx src/setup.ts",
-    "migrate": "tsx src/migrate-cli.ts",
+    "db-setup": "tsx --env-file-if-exists=../../.env src/setup.ts",
+    "migrate": "tsx --env-file-if-exists=../../.env src/migrate-cli.ts",
     "generate-seed": "tsx src/generate-seed.ts > migrations/0002_grunddata.sql",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": { "@tm/shared": "workspace:*", "postgres": "^3.4.7" },
-  "devDependencies": { "tsx": "^4.20.6", "typescript": "^5.9.3", "@types/node": "^22.18.0" }
+  "dependencies": {
+    "@tm/shared": "workspace:*",
+    "postgres": "^3.4.7",
+    "tsx": "^4.20.6"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "@types/node": "^22.18.0"
+  }
 }
