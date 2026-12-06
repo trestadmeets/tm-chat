@@ -1,0 +1,291 @@
+'use client';
+/**
+ * Den krypterade chatten (Matrix).
+ *
+ * Kryptering och dekryptering sker här i webbläsaren med vodozemac (Rust/WebAssembly)
+ * via matrix-js-sdk. Servern får bara chiffertext. Privata nycklar sparas i webbläsarens
+ * IndexedDB och lämnar aldrig enheten okrypterade.
+ *
+ * Inloggning: Trestad-API:t ger en engångsbiljett (60 s) som byts mot en egen
+ * Matrix-inloggning för just den här enheten.
+ */
+import type { MatrixClient } from 'matrix-js-sdk';
+import type { GeneratedSecretStorageKey } from 'matrix-js-sdk/lib/crypto-api';
+import { api, ApiError } from '@/lib/api';
+
+export type ChatStatus =
+  | { kind: 'startar' }
+  | { kind: 'avstangd' } // chatten är inte konfigurerad på servern
+  | { kind: 'fel'; message: string }
+  | { kind: 'klar'; encryption: EncryptionState };
+
+/**
+ * ny        : kontot har ingen krypteringsidentitet än – återställningsnyckel ska skapas
+ * overifierad: identiteten finns, men den här enheten är inte verifierad
+ * klar      : enheten är verifierad och kan läsa och skicka
+ */
+export type EncryptionState = 'ny' | 'overifierad' | 'klar';
+
+interface StoredLogin { userId: string; deviceId: string; accessToken: string; baseUrl: string }
+
+const storageKey = (trestadUserId: string) => `tm.chatt.${trestadUserId}`;
+
+function deviceName() {
+  const ua = navigator.userAgent;
+  const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Webbläsare';
+  const os = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Mac OS X/.test(ua) ? 'macOS' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : '';
+  return `Trestad Meets – ${browser}${os ? ` på ${os}` : ''}`;
+}
+
+type Listener = () => void;
+
+export class ChatManager {
+  client: MatrixClient | null = null;
+  status: ChatStatus = { kind: 'startar' };
+  private listeners = new Set<Listener>();
+  /** Nyckeln till den krypterade nyckellagringen. Finns bara i minnet medan den behövs. */
+  private secretKey: Uint8Array<ArrayBuffer> | null = null;
+  private stopped = false;
+  /** Sätts bara medan en ny krypteringsidentitet laddas upp (se fetchFn nedan). */
+  private resetPassword: string | null = null;
+  /** Medan en ny återställningsnyckel visas ska vyn inte hoppa vidare till chatten. */
+  private showingRecoveryKey = false;
+
+  constructor(private trestadUserId: string) {}
+
+  subscribe(fn: Listener) {
+    this.listeners.add(fn);
+    return () => { this.listeners.delete(fn); };
+  }
+  private set(status: ChatStatus) {
+    this.status = status;
+    for (const fn of this.listeners) fn();
+  }
+  /** För React: säger till när något i chatten har ändrats som påverkar visningen. */
+  notify() { for (const fn of this.listeners) fn(); }
+
+  private readStored(): StoredLogin | null {
+    try { return JSON.parse(localStorage.getItem(storageKey(this.trestadUserId)) ?? 'null') as StoredLogin | null; } catch { return null; }
+  }
+
+  private async login(): Promise<StoredLogin> {
+    const t = await api<{ homeserverUrl: string; userId: string; loginToken: string }>('/matrix/login', { method: 'POST' });
+    const baseUrl = t.homeserverUrl.replace(/\/$/, '');
+    const res = await fetch(`${baseUrl}/_matrix/client/v3/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'org.matrix.login.jwt', token: t.loginToken, initial_device_display_name: deviceName() }),
+    });
+    const body = await res.json() as { user_id?: string; device_id?: string; access_token?: string; error?: string };
+    if (!res.ok || !body.access_token || !body.device_id || body.user_id !== t.userId) {
+      throw new Error('Inloggningen i chatten misslyckades. Försök igen om en stund.');
+    }
+    const stored = { userId: t.userId, deviceId: body.device_id, accessToken: body.access_token, baseUrl };
+    localStorage.setItem(storageKey(this.trestadUserId), JSON.stringify(stored));
+    return stored;
+  }
+
+  async start(): Promise<void> {
+    try {
+      const sdk = await import('matrix-js-sdk');
+      const { OnlySignedDevicesIsolationMode, CryptoEvent } = await import('matrix-js-sdk/lib/crypto-api');
+      let login = this.readStored();
+      if (!login) login = await this.login();
+      if (this.stopped) return;
+
+      const client = sdk.createClient({
+        baseUrl: login.baseUrl,
+        userId: login.userId,
+        deviceId: login.deviceId,
+        accessToken: login.accessToken,
+        timelineSupport: true,
+        // Chatten har inga lösenord. När en ny krypteringsidentitet ska laddas upp går den
+        // i stället via Trestad-API:t, som kontrollerar lösenordet först.
+        fetchFn: async (input, init) => {
+          const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+          if (this.resetPassword !== null && url.includes('/keys/device_signing/upload')) {
+            const { auth: _auth, ...keys } = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+            try {
+              await api('/matrix/reset-identity', { method: 'POST', body: { password: this.resetPassword, keys } });
+              return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+            } catch (e) {
+              return new Response(JSON.stringify({ errcode: 'M_FORBIDDEN', error: e instanceof Error ? e.message : 'Nekad' }), { status: 403, headers: { 'content-type': 'application/json' } });
+            }
+          }
+          return fetch(input, init);
+        },
+        cryptoCallbacks: {
+          getSecretStorageKey: async ({ keys }) => {
+            const keyId = Object.keys(keys)[0];
+            if (!keyId || !this.secretKey) throw new Error('Återställningsnyckeln behövs');
+            return [keyId, this.secretKey];
+          },
+          cacheSecretStorageKey: (_keyId, _info, key) => { this.secretKey = key; },
+        },
+      });
+      this.client = client;
+      // Varje enhet har sin egen nyckeldatabas i webbläsaren.
+      await client.initRustCrypto({ cryptoDatabasePrefix: `tm-${login.deviceId}` });
+      const crypto = client.getCrypto()!;
+      // Skicka aldrig nycklar till enheter som ägaren inte har verifierat.
+      crypto.setDeviceIsolationMode(new OnlySignedDevicesIsolationMode());
+
+      client.on(sdk.HttpApiEvent.SessionLoggedOut, () => {
+        // Enheten är borttagen på servern (utloggad, återkallad eller inaktiverat konto).
+        void this.wipe().then(() => this.set({ kind: 'fel', message: 'Du har loggats ut från chatten. Ladda om sidan för att logga in igen.' }));
+      });
+      client.on(CryptoEvent.KeysChanged, () => { void this.refreshEncryption(); });
+      client.on(CryptoEvent.UserTrustStatusChanged, () => { void this.refreshEncryption(); });
+
+      await new Promise<void>((resolve, reject) => {
+        const onSync = (state: string, _prev: unknown, data?: { error?: Error }) => {
+          if (state === 'PREPARED' || state === 'SYNCING') { client.off(sdk.ClientEvent.Sync, onSync); resolve(); }
+          if (state === 'ERROR' && data?.error && 'httpStatus' in data.error && (data.error as { httpStatus: number }).httpStatus === 401) {
+            client.off(sdk.ClientEvent.Sync, onSync); reject(data.error);
+          }
+        };
+        client.on(sdk.ClientEvent.Sync, onSync);
+        void client.startClient({ initialSyncLimit: 40, lazyLoadMembers: true });
+      });
+      if (this.stopped) return;
+      this.set({ kind: 'klar', encryption: await this.encryptionState() });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 503) return this.set({ kind: 'avstangd' });
+      const status = (e as { httpStatus?: number }).httpStatus;
+      if (status === 401) {
+        // Sparad inloggning gäller inte längre. Rensa och försök en gång till.
+        await this.wipe();
+        if (!this.stopped && !sessionStorage.getItem('tm.chatt.omstart')) {
+          sessionStorage.setItem('tm.chatt.omstart', '1');
+          return this.start();
+        }
+      }
+      console.error(e);
+      this.set({ kind: 'fel', message: e instanceof Error && /[åäö]/i.test(e.message) ? e.message : 'Chatten kunde inte startas. Ladda om sidan och försök igen.' });
+    } finally {
+      sessionStorage.removeItem('tm.chatt.omstart');
+    }
+  }
+
+  private async encryptionState(): Promise<EncryptionState> {
+    const client = this.client!;
+    const crypto = client.getCrypto()!;
+    const userId = client.getSafeUserId();
+    if (!(await crypto.userHasCrossSigningKeys(userId, true))) return 'ny';
+    const status = await crypto.getDeviceVerificationStatus(userId, client.getDeviceId()!);
+    return status?.crossSigningVerified ? 'klar' : 'overifierad';
+  }
+
+  async refreshEncryption() {
+    if (this.status.kind !== 'klar' || !this.client || this.showingRecoveryKey) return;
+    const encryption = await this.encryptionState();
+    if (encryption !== this.status.encryption) this.set({ kind: 'klar', encryption });
+  }
+
+  /**
+   * Första gången: skapar kontots krypteringsidentitet, en återställningsnyckel och en
+   * krypterad säkerhetskopia av meddelandenycklarna. Returnerar återställningsnyckeln,
+   * som bara visas för användaren och aldrig sparas någonstans av oss.
+   */
+  async setupEncryption(): Promise<string> {
+    const crypto = this.client!.getCrypto()!;
+    const recovery: GeneratedSecretStorageKey = await crypto.createRecoveryKeyFromPassphrase();
+    this.secretKey = recovery.privateKey;
+    this.showingRecoveryKey = true;
+    try {
+      await crypto.bootstrapCrossSigning({ authUploadDeviceSigningKeys: async (makeRequest) => { await makeRequest(null); } });
+      await crypto.bootstrapSecretStorage({ createSecretStorageKey: async () => recovery, setupNewSecretStorage: true, setupNewKeyBackup: true });
+    } catch (e) {
+      this.showingRecoveryKey = false;
+      throw e;
+    } finally {
+      this.secretKey = null;
+    }
+    return recovery.encodedPrivateKey!;
+  }
+
+  /** Användaren har sparat återställningsnyckeln – visa chatten. */
+  async recoveryKeySaved() {
+    this.showingRecoveryKey = false;
+    await this.refreshEncryption();
+  }
+
+  /** Verifierar den här enheten med återställningsnyckeln och hämtar äldre meddelandenycklar från säkerhetskopian. */
+  async verifyWithRecoveryKey(input: string) {
+    const { decodeRecoveryKey } = await import('matrix-js-sdk/lib/crypto-api');
+    const client = this.client!;
+    const crypto = client.getCrypto()!;
+    let key: Uint8Array<ArrayBuffer>;
+    try { key = decodeRecoveryKey(input.trim()); } catch { throw new Error('Det ser inte ut som en återställningsnyckel. Kontrollera att du skrivit av den rätt.'); }
+    const def = await client.secretStorage.getKey();
+    if (!def || !(await client.secretStorage.checkKey(key, def[1]))) throw new Error('Fel återställningsnyckel.');
+    this.secretKey = key;
+    try {
+      await crypto.bootstrapCrossSigning({});
+      await crypto.loadSessionBackupPrivateKeyFromSecretStorage();
+    } finally {
+      this.secretKey = null;
+    }
+    await crypto.checkKeyBackupAndEnable();
+    await this.refreshEncryption();
+    // Hämta äldre nycklar från säkerhetskopian. Försök igen en stund senare, eftersom en annan
+    // enhet kan ha nycklar som ännu inte hunnit laddas upp.
+    for (const delay of [0, 10_000, 30_000]) {
+      setTimeout(() => {
+        if (this.client) void crypto.restoreKeyBackup().catch((e) => console.warn('Kunde inte hämta äldre nycklar', e));
+      }, delay);
+    }
+  }
+
+  /**
+   * Börja om: ny krypteringsidentitet och ny återställningsnyckel. Äldre meddelanden går inte
+   * längre att läsa, och andra ser att identiteten har bytts. Kräver Trestad-lösenordet.
+   */
+  async resetIdentity(password: string): Promise<string> {
+    const crypto = this.client!.getCrypto()!;
+    this.resetPassword = password;
+    this.showingRecoveryKey = true;
+    try {
+      await crypto.resetEncryption(async (makeRequest) => { await makeRequest(null); });
+    } catch (e) {
+      this.showingRecoveryKey = false;
+      const msg = (e as { data?: { error?: string } }).data?.error;
+      throw new Error(msg === 'Fel lösenord.' ? msg : 'Det gick inte att börja om. Kontrollera lösenordet och försök igen.');
+    } finally {
+      this.resetPassword = null;
+    }
+    const recovery = await crypto.createRecoveryKeyFromPassphrase();
+    this.secretKey = recovery.privateKey;
+    this.showingRecoveryKey = true;
+    try {
+      await crypto.bootstrapSecretStorage({ createSecretStorageKey: async () => recovery, setupNewSecretStorage: true });
+    } catch (e) {
+      this.showingRecoveryKey = false;
+      throw e;
+    } finally {
+      this.secretKey = null;
+    }
+    return recovery.encodedPrivateKey!;
+  }
+
+  /** Utloggning från chatten på den här enheten: enheten tas bort och alla lokala nycklar raderas. */
+  async logout() {
+    this.stopped = true;
+    try { await this.client?.logout(true); } catch { /* servern kan redan ha tagit bort enheten */ }
+    await this.wipe();
+  }
+
+  /** Raderar allt lokalt: inloggning, nycklar och cache. */
+  async wipe() {
+    const client = this.client;
+    this.client = null;
+    client?.stopClient();
+    try { await client?.clearStores(); } catch { /* finns inget att rensa */ }
+    localStorage.removeItem(storageKey(this.trestadUserId));
+  }
+
+  stop() {
+    this.stopped = true;
+    this.client?.stopClient();
+  }
+}

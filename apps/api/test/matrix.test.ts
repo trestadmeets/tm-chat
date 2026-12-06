@@ -1,7 +1,30 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createCtx, makeUser, sessionFor, call, type Ctx } from './helpers';
+import { createCtx, makeUser, sessionFor, call, PASSWORD, type Ctx } from './helpers';
 import { MATRIX_TEST_ENV } from './env';
 import { LEVEL } from '../src/services/matrix';
+import { generateKeyPairSync, sign } from 'node:crypto';
+
+/** Kanonisk JSON enligt Matrix: sorterade nycklar, inga mellanslag. */
+const canonical = (v: unknown): string => Array.isArray(v) ? `[${v.map(canonical).join(',')}]`
+  : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(',')}}`
+  : JSON.stringify(v);
+const unpadded = (b: Buffer) => b.toString('base64').replace(/=+$/, '');
+
+/** Skapar en uppsättning korssigneringsnycklar (bara publika delar skickas). */
+function crossSigningKeys(mxid: string) {
+  const kp = () => {
+    const k = generateKeyPairSync('ed25519');
+    const pub = unpadded(k.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32));
+    return { pub, priv: k.privateKey };
+  };
+  const master = kp(); const ssk = kp(); const usk = kp();
+  const key = (usage: string, k: { pub: string }) => ({ user_id: mxid, usage: [usage], keys: { [`ed25519:${k.pub}`]: k.pub } });
+  const signed = (obj: Record<string, unknown>) => ({
+    ...obj,
+    signatures: { [mxid]: { [`ed25519:${master.pub}`]: unpadded(sign(null, Buffer.from(canonical(obj)), master.priv)) } },
+  });
+  return { master_key: key('master', master), self_signing_key: signed(key('self_signing', ssk)), user_signing_key: signed(key('user_signing', usk)) };
+}
 
 /**
  * Chatten mot en riktig Synapse. Visar att medlemskap i de krypterade rummen
@@ -156,6 +179,47 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     expect((await call(ctx, admin, 'POST', `/admin/users/${id}/sessions/revoke`)).statusCode).toBe(200);
     await ctx.deps.matrix!.logoutDevices(id); // väntar in kön
     expect((await mx(u.token, 'GET', '/account/whoami')).status).toBe(401);
+  });
+
+  it('logga ut andra chattenheter kräver lösenord och gäller bara egna enheter', async () => {
+    const id = await makeUser(ctx, 'flerenheter');
+    const a = await chatLogin(id);
+    const b = await chatLogin(id);
+    const other = await chatLogin(await makeUser(ctx, 'grannen'));
+    const bDevice = (await mx(b.token, 'GET', '/account/whoami')).json.device_id as string;
+    const otherDevice = (await mx(other.token, 'GET', '/account/whoami')).json.device_id as string;
+
+    expect((await call(ctx, a.auth, 'POST', '/matrix/devices/delete', { password: 'fel-losenord', deviceIds: [bDevice] })).statusCode).toBe(400);
+    expect((await mx(b.token, 'GET', '/account/whoami')).status).toBe(200);
+
+    const r = await call(ctx, a.auth, 'POST', '/matrix/devices/delete', { password: PASSWORD, deviceIds: [bDevice, otherDevice] });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().removed).toBe(1);
+    expect((await mx(b.token, 'GET', '/account/whoami')).status).toBe(401);
+    expect((await mx(a.token, 'GET', '/account/whoami')).status).toBe(200);
+    expect((await mx(other.token, 'GET', '/account/whoami')).status).toBe(200); // någon annans enhet rörs inte
+  });
+
+  it('börja om med ny krypteringsidentitet: kräver lösenord, bara egna nycklar, och ersätter de gamla', async () => {
+    const u = await chatLogin(await makeUser(ctx, 'borjaom'));
+    // Första gången laddar klienten själv upp sina nycklar.
+    const first = crossSigningKeys(u.mxid);
+    expect((await mx(u.token, 'POST', '/keys/device_signing/upload', first)).status).toBe(200);
+    // Att byta dem direkt mot Matrix kräver något chatten inte har: lösenord i Matrix.
+    expect((await mx(u.token, 'POST', '/keys/device_signing/upload', crossSigningKeys(u.mxid))).status).toBe(401);
+
+    const fresh = crossSigningKeys(u.mxid);
+    expect((await call(ctx, u.auth, 'POST', '/matrix/reset-identity', { password: 'fel-losenord', keys: fresh })).statusCode).toBe(400);
+    const someoneElse = crossSigningKeys('@nagon-annan:localhost');
+    expect((await call(ctx, u.auth, 'POST', '/matrix/reset-identity', { password: PASSWORD, keys: someoneElse })).statusCode).toBe(400);
+    const ok = await call(ctx, u.auth, 'POST', '/matrix/reset-identity', { password: PASSWORD, keys: fresh });
+    expect(ok.statusCode, ok.body).toBe(200);
+
+    const q = await mx(u.token, 'POST', '/keys/query', { device_keys: { [u.mxid]: [] } });
+    const master = (q.json.master_keys as Record<string, { keys: Record<string, string> }>)[u.mxid]!;
+    expect(Object.values(master.keys)).toEqual(Object.values(fresh.master_key.keys));
+    const [log] = await ctx.sql<{ n: number }[]>`SELECT count(*)::int AS n FROM security_log WHERE event = 'chatt.identitet_aterstalld'`;
+    expect(log!.n).toBe(1);
   });
 
   it('namn i chatten kommer från Trestad', async () => {

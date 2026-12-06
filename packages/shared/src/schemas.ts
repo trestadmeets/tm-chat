@@ -84,3 +84,23 @@ export const auditQuery = z.object({
   targetUserId: z.string().uuid().optional(),
   before: z.coerce.number().int().positive().optional(),
 }).strict();
+
+// ─────────── Krypterad chatt ───────────
+const signingKey = z.object({
+  user_id: z.string().max(255),
+  usage: z.array(z.string().max(32)).max(4),
+  keys: z.record(z.string().max(128), z.string().max(128)),
+  signatures: z.record(z.string().max(255), z.record(z.string().max(128), z.string().max(256))).optional(),
+}).strict();
+
+/** Ny krypteringsidentitet (bara publika nycklar). Kräver lösenordet. */
+export const chatResetIdentityBody = z.object({
+  password: z.string().min(1).max(256),
+  keys: z.object({ master_key: signingKey, self_signing_key: signingKey, user_signing_key: signingKey }).strict(),
+}).strict();
+
+/** Logga ut andra enheter från chatten. Kräver lösenordet. */
+export const chatDeleteDevicesBody = z.object({
+  password: z.string().min(1).max(256),
+  deviceIds: z.array(z.string().min(1).max(255)).min(1).max(100),
+}).strict();

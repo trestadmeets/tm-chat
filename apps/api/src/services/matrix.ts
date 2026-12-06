@@ -232,6 +232,24 @@ export class MatrixService {
     if (devices.length) await this.req('POST', '/delete_devices', { devices: devices.map((d) => d.device_id) }, mxid);
   }
 
+  /**
+   * Ny krypteringsidentitet för en användare som tappat återställningsnyckeln och alla enheter.
+   * Bara publika nycklar skickas. Kräver tjänstekontot eftersom chatten saknar lösenord;
+   * lösenordet kontrolleras i stället av Trestad-API:t innan detta anropas.
+   */
+  async uploadSigningKeys(mxid: string, keys: unknown) {
+    await this.req('POST', '/keys/device_signing/upload', keys, mxid);
+  }
+
+  async listDevices(mxid: string) {
+    const { devices } = await this.req<{ devices: { device_id: string; display_name?: string; last_seen_ts?: number }[] }>('GET', '/devices', undefined, mxid);
+    return devices;
+  }
+
+  async deleteDevices(mxid: string, deviceIds: string[]) {
+    await this.req('POST', '/delete_devices', { devices: deviceIds }, mxid);
+  }
+
   /** Inaktiverat eller raderat konto: lämnar alla rum (även DM och grupper) och loggar ut alla enheter. */
   private async removeEverywhereNow(mxid: string) {
     for (const room of await this.joinedRooms(mxid)) {

@@ -8,8 +8,9 @@ import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { SESSION_KEY, useAccountGate, useSession } from '@/lib/session';
 import { Avatar, cx } from './ui';
+import { useChatManager, useUnread } from '@/lib/chat/context';
 
-export interface Channel { id: string; name: string; description: string | null; canRead: boolean; canWrite: boolean; canModerate: boolean; isLocked: boolean }
+export interface Channel { id: string; name: string; description: string | null; canRead: boolean; canWrite: boolean; canModerate: boolean; isLocked: boolean; matrixRoomId: string | null }
 export interface Category { id: number; name: string; channels: Channel[] }
 
 export function useChannels(enabled = true) {
@@ -23,8 +24,11 @@ export function ChannelList({ onNavigate }: { onNavigate?: () => void }) {
   const s = useSession();
   const qc = useQueryClient();
   const router = useRouter();
+  const chat = useChatManager();
 
   async function logout() {
+    // Chatten först: enheten tas bort på servern och alla nycklar raderas från webbläsaren.
+    await chat?.logout().catch(() => {});
     await api('/auth/logout', { method: 'POST' }).catch(() => {});
     qc.setQueryData(SESSION_KEY, null);
     qc.clear();
@@ -56,6 +60,7 @@ export function ChannelList({ onNavigate }: { onNavigate?: () => void }) {
                     >
                       <Hash size={16} className="shrink-0 opacity-70" aria-hidden />
                       <span className="truncate">{ch.name}</span>
+                      <UnreadBadge roomId={ch.matrixRoomId} active={active} />
                       {!ch.canWrite ? <Lock size={13} className="ml-auto shrink-0 opacity-60" aria-label="Endast läsning" /> : null}
                     </Link>
                   </li>
@@ -76,5 +81,19 @@ export function ChannelList({ onNavigate }: { onNavigate?: () => void }) {
         </button>
       </div>
     </div>
+  );
+}
+
+/** Antal olästa. Natriumfärgat när någon nämnt dig. */
+function UnreadBadge({ roomId, active }: { roomId: string | null; active: boolean }) {
+  const { count, highlight } = useUnread(roomId);
+  if (active || count === 0) return null;
+  return (
+    <span
+      className={cx('ml-auto min-w-5 rounded-full px-1.5 text-center text-xs font-semibold leading-5', highlight ? 'bg-natrium text-natrium-text' : 'bg-upphojd text-text')}
+      aria-label={`${count} olästa${highlight ? ', du har nämnts' : ''}`}
+    >
+      {count > 99 ? '99+' : count}
+    </span>
   );
 }

@@ -1,4 +1,5 @@
-# Automatisk HTTPS via Let's Encrypt. /api/* går till Fastify, allt annat till Next.js.
+# Automatisk HTTPS via Let's Encrypt. /api/* går till Fastify, /_matrix/client/* till Synapse,
+# allt annat till Next.js. Synapses adminvägar och federation nås aldrig utifrån.
 {$DOMAIN} {
 	encode zstd gzip
 
@@ -11,6 +12,20 @@
 
 	handle_path /api/* {
 		reverse_proxy api:4000
+	}
+
+	handle /_matrix/client/* {
+		request_body {
+			max_size 52MB
+		}
+		reverse_proxy synapse:8008
+	}
+
+	handle /_synapse/* {
+		respond 404
+	}
+	handle /_matrix/* {
+		respond 404
 	}
 
 	handle {

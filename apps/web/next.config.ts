@@ -1,14 +1,24 @@
 import type { NextConfig } from 'next';
 
 const API_URL = process.env.API_URL ?? 'http://127.0.0.1:4000';
+const MATRIX_URL = process.env.MATRIX_INTERNAL_URL ?? 'http://127.0.0.1:8008';
 
 const config: NextConfig = {
   poweredByHeader: false,
+  // Matrix använder adresser som slutar med snedstreck (t.ex. /pushrules/). De ska skickas vidare oförändrade.
+  skipTrailingSlashRedirect: true,
+  // Chattens synk väntar upp till 30 s på nya händelser. I produktion sköter Caddy detta.
+  experimental: { proxyTimeout: 120_000 },
   reactStrictMode: true,
   transpilePackages: ['@tm/shared'],
   // I utveckling skickas /api/* vidare till Fastify. I produktion gör Caddy detsamma.
   async rewrites() {
-    return [{ source: '/api/:path*', destination: `${API_URL}/:path*` }];
+    // Chatten: bara klient-API:t släpps igenom. Synapses adminvägar (/_synapse) nås aldrig utifrån.
+    return [
+      { source: '/api/:path*', destination: `${API_URL}/:path*` },
+      { source: '/_matrix/client/:path*/', destination: `${MATRIX_URL}/_matrix/client/:path*/` },
+      { source: '/_matrix/client/:path*', destination: `${MATRIX_URL}/_matrix/client/:path*` },
+    ];
   },
   async headers() {
     return [{

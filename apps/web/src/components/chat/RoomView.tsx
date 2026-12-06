@@ -1,0 +1,346 @@
+'use client';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { CornerUpLeft, Pencil, SmilePlus, Trash2, X, Lock, ShieldAlert, SendHorizontal, AlertCircle } from 'lucide-react';
+import { Direction, type MatrixClient, type Room } from 'matrix-js-sdk';
+import { EventShieldColour, EventShieldReason } from 'matrix-js-sdk/lib/crypto-api';
+import { useChatClient, useMembers, useRoomVersion } from '@/lib/chat/context';
+import { buildTimeline, myReactionEventId, type Item, type Message } from '@/lib/chat/timeline';
+import { Avatar, Button, Dialog, cx } from '@/components/ui';
+
+const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '🎉', '👀'];
+const GROUP_MS = 5 * 60_000;
+
+const time = (ts: number) => new Date(ts).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' });
+function dayLabel(ts: number) {
+  const d = new Date(ts); const today = new Date();
+  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((start(today) - start(d)) / 86_400_000);
+  if (diff === 0) return 'Idag';
+  if (diff === 1) return 'Igår';
+  return d.toLocaleDateString('sv-SE', { weekday: 'long', day: 'numeric', month: 'long', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+}
+
+export function RoomView({ room, canWrite, canModerate, emptyText }: { room: Room; canWrite: boolean; canModerate: boolean; emptyText: string }) {
+  const client = useChatClient()!;
+  const members = useMembers();
+  const version = useRoomVersion(room);
+  const me = client.getSafeUserId();
+  const events = room.getLiveTimeline().getEvents();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const items = useMemo(() => buildTimeline(events, { botUserId: members.botUserId, name: members.name }), [version, events.length, members]);
+  const byId = useMemo(() => new Map(items.filter((i): i is Message => i.kind === 'meddelande').map((m) => [m.id, m])), [items]);
+
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [editing, setEditing] = useState<Message | null>(null);
+  const [removing, setRemoving] = useState<Message | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  // Nya medlemmar ser inte historik från före de gick med. Har vi redan nått den punkten finns inget äldre att visa.
+  const first = events[0];
+  const reachedOwnJoin = !!first && ((first.getType() === 'm.room.member' && first.getStateKey() === me && ['invite', 'join'].includes(first.getContent().membership as string)) || first.getType() === 'm.room.create');
+  const canLoadOlder = !reachedOwnJoin && !!room.getLiveTimeline().getPaginationToken(Direction.Backward);
+
+  // Rulla till botten när nya meddelanden kommer, om man redan var längst ner.
+  const scroller = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && atBottom.current) el.scrollTop = el.scrollHeight;
+  }, [items.length]);
+  const onScroll = () => {
+    const el = scroller.current;
+    if (el) atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  };
+
+  // Läskvitto: markerar rummet som läst när man ser det.
+  const last = events[events.length - 1];
+  useEffect(() => {
+    if (!last || last.getSender() === me || !last.getId() || last.getId()!.startsWith('~')) return;
+    if (document.visibilityState !== 'visible') return;
+    void client.sendReadReceipt(last).catch(() => {});
+  }, [client, last, me]);
+
+  async function loadOlder() {
+    setLoadingOlder(true);
+    const el = scroller.current;
+    const before = el ? el.scrollHeight - el.scrollTop : 0;
+    try { await client.scrollback(room, 30); } finally { setLoadingOlder(false); }
+    requestAnimationFrame(() => { if (el) el.scrollTop = el.scrollHeight - before; });
+  }
+
+  async function toggleReaction(m: Message, key: string) {
+    const mine = myReactionEventId(events, m.id, key, me);
+    if (mine) await client.redactEvent(room.roomId, mine);
+    else await client.sendEvent(room.roomId, 'm.reaction' as never, { 'm.relates_to': { rel_type: 'm.annotation', event_id: m.id, key } } as never);
+  }
+
+  const typing = room.getMembers().filter((mm) => mm.typing && mm.userId !== me).map((mm) => members.name(mm.userId));
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-3 pb-2 pt-4 sm:px-5" role="log" aria-live="polite" aria-label="Meddelanden">
+        {canLoadOlder ? (
+          <div className="mb-3 text-center"><Button size="sm" variant="spok" busy={loadingOlder} onClick={loadOlder}>Visa äldre meddelanden</Button></div>
+        ) : null}
+        {items.length === 0 ? <p className="px-2 py-10 text-center text-dampad">{emptyText}</p> : null}
+        <ol className="grid">
+          {items.map((it, i) => {
+            const prev = items[i - 1];
+            const newDay = !prev || new Date(prev.ts).toDateString() !== new Date(it.ts).toDateString();
+            const grouped = !newDay && it.kind === 'meddelande' && prev?.kind === 'meddelande' && prev.sender === it.sender && it.ts - prev.ts < GROUP_MS && !it.replyTo;
+            return (
+              <li key={it.id || i}>
+                {newDay ? <DayDivider label={dayLabel(it.ts)} /> : null}
+                {it.kind === 'system' ? (
+                  <p className="py-1 pl-12 text-sm text-svag">{it.text} · {time(it.ts)}</p>
+                ) : (
+                  <MessageRow
+                    m={it} grouped={grouped} me={me} name={members.name} replied={it.replyTo ? byId.get(it.replyTo) ?? null : null}
+                    canWrite={canWrite} canRemove={it.sender === me || canModerate} client={client}
+                    onReply={() => { setEditing(null); setReplyTo(it); }}
+                    onEdit={() => { setReplyTo(null); setEditing(it); }}
+                    onRemove={() => setRemoving(it)}
+                    onReact={(k) => void toggleReaction(it, k)}
+                  />
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+      <p className="h-5 px-5 text-xs text-dampad" aria-live="polite">
+        {typing.length === 1 ? `${typing[0]} skriver …` : typing.length > 1 ? `${typing.slice(0, 2).join(' och ')}${typing.length > 2 ? ' med flera' : ''} skriver …` : ''}
+      </p>
+      {canWrite ? (
+        <Composer
+          key={editing?.id ?? 'ny'} client={client} room={room} name={members.name}
+          replyTo={replyTo} editing={editing}
+          onDone={() => { setReplyTo(null); setEditing(null); atBottom.current = true; }}
+          onCancel={() => { setReplyTo(null); setEditing(null); }}
+        />
+      ) : (
+        <p className="mx-3 mb-3 flex items-center gap-2 rounded-md border border-linje bg-panel px-4 py-3 text-sm text-dampad sm:mx-5"><Lock size={15} />Du kan läsa men inte skriva här.</p>
+      )}
+      <Dialog open={!!removing} onOpenChange={(v) => { if (!v) setRemoving(null); }} title="Ta bort meddelandet?" description="Meddelandet tas bort för alla. Det går inte att ångra.">
+        <div className="flex justify-end gap-2">
+          <Button variant="spok" onClick={() => setRemoving(null)}>Avbryt</Button>
+          <Button variant="fara" onClick={async () => { const m = removing!; setRemoving(null); await client.redactEvent(room.roomId, m.id); }}>Ta bort</Button>
+        </div>
+      </Dialog>
+    </div>
+  );
+}
+
+function DayDivider({ label }: { label: string }) {
+  return (
+    <div className="my-3 flex items-center gap-3 text-xs font-medium text-svag" role="separator">
+      <span className="h-px flex-1 bg-linje" /><span className="first-letter:uppercase">{label}</span><span className="h-px flex-1 bg-linje" />
+    </div>
+  );
+}
+
+function MessageRow({ m, grouped, me, name, replied, canWrite, canRemove, client, onReply, onEdit, onRemove, onReact }: {
+  m: Message; grouped: boolean; me: string; name: (id: string) => string; replied: Message | null;
+  canWrite: boolean; canRemove: boolean; client: MatrixClient;
+  onReply: () => void; onEdit: () => void; onRemove: () => void; onReact: (key: string) => void;
+}) {
+  const [picker, setPicker] = useState(false);
+  const unverified = useUnverifiedSender(client, m);
+  const mine = m.sender === me;
+  const mentionsMe = m.state === 'ok' && !mine && new RegExp(`@${escapeRe(name(me))}\\b`, 'i').test(m.body);
+  return (
+    <div className={cx('group relative flex gap-3 rounded-md px-2 py-0.5 hover:bg-panel focus-within:bg-panel', grouped ? '' : 'mt-2 pt-1.5', mentionsMe && 'bg-natrium/8 hover:bg-natrium/12')}>
+      <div className="w-8 shrink-0">{grouped ? <span className="invisible block pt-0.5 text-[0.68rem] text-svag group-hover:visible">{time(m.ts)}</span> : <Avatar name={name(m.sender)} />}</div>
+      <div className="min-w-0 flex-1">
+        {!grouped ? (
+          <p className="flex items-baseline gap-2">
+            <span className="font-semibold">{name(m.sender)}</span>
+            <time className="text-xs text-svag" dateTime={new Date(m.ts).toISOString()}>{time(m.ts)}</time>
+          </p>
+        ) : null}
+        {replied || m.replyTo ? (
+          <p className="mb-0.5 flex items-center gap-1.5 truncate border-l-2 border-linje pl-2 text-sm text-dampad">
+            <CornerUpLeft size={13} className="shrink-0" aria-hidden />
+            {replied ? <><span className="font-medium">{name(replied.sender)}</span><span className="truncate">{replied.state === 'ok' ? replied.body : 'Meddelandet kan inte visas'}</span></> : 'Svar på ett äldre meddelande'}
+          </p>
+        ) : null}
+        <Body m={m} />
+        {unverified ? (
+          <p className={cx('mt-0.5 flex items-center gap-1 text-xs', unverified.red ? 'text-brom' : unverified.grey ? 'text-svag' : 'text-varning')}>
+            <ShieldAlert size={13} />{unverified.text}
+          </p>
+        ) : null}
+        {m.failed ? (
+          <p className="mt-0.5 flex items-center gap-1.5 text-xs text-brom">
+            <AlertCircle size={13} />Kunde inte skickas.
+            <button className="underline" onClick={() => void client.resendEvent(m.event, client.getRoom(m.event.getRoomId()!)!)}>Försök igen</button>
+            <button className="underline" onClick={() => client.cancelPendingEvent(m.event)}>Ta bort</button>
+          </p>
+        ) : null}
+        {m.reactions.length ? (
+          <div className="mt-1 flex flex-wrap gap-1">
+            {m.reactions.map((r) => {
+              const minePick = r.senders.includes(me);
+              return (
+                <button
+                  key={r.key} onClick={() => canWrite && onReact(r.key)} disabled={!canWrite}
+                  title={r.senders.map(name).join(', ')}
+                  aria-pressed={minePick}
+                  className={cx('inline-flex h-6 items-center gap-1 rounded-full border px-2 text-sm', minePick ? 'border-natrium/60 bg-natrium/12' : 'border-linje bg-upphojd')}
+                >
+                  <span>{r.key}</span><span className="text-xs text-dampad">{r.senders.length}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+      </div>
+      {m.state === 'ok' && !m.sending && !m.failed ? (
+        <div className="absolute -top-3 right-2 hidden items-center gap-0.5 rounded-md border border-linje bg-upphojd p-0.5 shadow-lg group-hover:flex group-focus-within:flex">
+          {canWrite ? <IconButton label="Reagera" onClick={() => setPicker((v) => !v)}><SmilePlus size={16} /></IconButton> : null}
+          {canWrite ? <IconButton label="Svara" onClick={onReply}><CornerUpLeft size={16} /></IconButton> : null}
+          {mine && canWrite ? <IconButton label="Redigera" onClick={onEdit}><Pencil size={15} /></IconButton> : null}
+          {canRemove ? <IconButton label="Ta bort" onClick={onRemove}><Trash2 size={15} /></IconButton> : null}
+          {picker ? (
+            <div className="absolute right-0 top-8 z-10 flex gap-0.5 rounded-md border border-linje bg-upphojd p-1 shadow-xl">
+              {QUICK_REACTIONS.map((k) => <button key={k} className="rounded p-1 text-lg hover:bg-linje" aria-label={`Reagera med ${k}`} onClick={() => { setPicker(false); onReact(k); }}>{k}</button>)}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Body({ m }: { m: Message }) {
+  if (m.state === 'borttaget') return <p className="italic text-svag">Meddelandet togs bort</p>;
+  if (m.state === 'dekrypterar') return <p className="italic text-svag">Dekrypterar …</p>;
+  if (m.state === 'kan_inte_lasas') {
+    return <p className="italic text-svag" title="Nyckeln till meddelandet finns inte på den här enheten. Det kan bero på att meddelandet skickades innan du gick med eller innan enheten verifierades.">Kan inte läsa meddelandet på den här enheten</p>;
+  }
+  return (
+    <p className={cx('whitespace-pre-wrap break-words', m.sending && 'text-dampad')}>
+      {m.body}
+      {m.edited ? <span className="ml-1.5 text-xs text-svag">(redigerat)</span> : null}
+    </p>
+  );
+}
+
+function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+  return <button onClick={onClick} aria-label={label} title={label} className="grid size-7 place-items-center rounded text-dampad hover:bg-linje hover:text-text">{children}</button>;
+}
+
+const SHIELD_TEXT: Partial<Record<EventShieldReason, string>> = {
+  [EventShieldReason.UNSIGNED_DEVICE]: 'Skickat från en enhet som avsändaren inte har verifierat',
+  [EventShieldReason.UNKNOWN_DEVICE]: 'Skickat från en okänd eller borttagen enhet',
+  [EventShieldReason.AUTHENTICITY_NOT_GUARANTEED]: 'Hämtat från säkerhetskopian – avsändaren kan inte bekräftas på den här enheten',
+  [EventShieldReason.UNVERIFIED_IDENTITY]: 'Avsändarens identitet är inte verifierad',
+  [EventShieldReason.VERIFICATION_VIOLATION]: 'Avsändarens identitet har ändrats',
+  [EventShieldReason.MISMATCHED_SENDER_KEY]: 'Varning: meddelandet kan vara förfalskat',
+  [EventShieldReason.MISMATCHED_SENDER]: 'Varning: meddelandet kan vara förfalskat',
+  [EventShieldReason.SENT_IN_CLEAR]: 'Skickat okrypterat',
+};
+
+/** Varnar när krypteringen inte kan bekräfta vem som skickat meddelandet, och förklarar varför. */
+function useUnverifiedSender(client: MatrixClient, m: Message) {
+  const [warn, setWarn] = useState<{ text: string; red: boolean; grey: boolean } | null>(null);
+  useEffect(() => {
+    if (m.state !== 'ok' || !m.event.isEncrypted() || m.sending) return;
+    let live = true;
+    void client.getCrypto()?.getEncryptionInfoForEvent(m.event).then((info) => {
+      if (!live || !info || info.shieldColour === EventShieldColour.NONE) return;
+      setWarn({
+        text: (info.shieldReason !== null ? SHIELD_TEXT[info.shieldReason] : undefined) ?? 'Krypteringen kan inte bekräfta avsändaren',
+        red: info.shieldColour === EventShieldColour.RED,
+        grey: info.shieldColour === EventShieldColour.GREY,
+      });
+    });
+    return () => { live = false; };
+  }, [client, m.event, m.state, m.sending]);
+  return warn;
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function Composer({ client, room, name, replyTo, editing, onDone, onCancel }: {
+  client: MatrixClient; room: Room; name: (id: string) => string;
+  replyTo: Message | null; editing: Message | null; onDone: () => void; onCancel: () => void;
+}) {
+  const [text, setText] = useState(editing?.body ?? '');
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const typingSent = useRef(0);
+
+  useEffect(() => { if (replyTo || editing) ref.current?.focus(); }, [replyTo, editing]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [text]);
+  useEffect(() => () => { void client.sendTyping(room.roomId, false, 0).catch(() => {}); }, [client, room.roomId]);
+
+  function onChange(v: string) {
+    setText(v);
+    const now = Date.now();
+    if (v && now - typingSent.current > 3000) {
+      typingSent.current = now;
+      void client.sendTyping(room.roomId, true, 5000).catch(() => {});
+    } else if (!v) {
+      typingSent.current = 0;
+      void client.sendTyping(room.roomId, false, 0).catch(() => {});
+    }
+  }
+
+  async function send() {
+    const body = text.trim();
+    if (!body) return;
+    setText('');
+    typingSent.current = 0;
+    void client.sendTyping(room.roomId, false, 0).catch(() => {});
+    onDone();
+    if (editing) {
+      if (body === editing.body) return;
+      await client.sendMessage(room.roomId, {
+        msgtype: 'm.text', body: `* ${body}`,
+        'm.new_content': { msgtype: 'm.text', body },
+        'm.relates_to': { rel_type: 'm.replace', event_id: editing.id },
+      } as never);
+    } else {
+      await client.sendMessage(room.roomId, {
+        msgtype: 'm.text', body,
+        ...(replyTo ? { 'm.relates_to': { 'm.in_reply_to': { event_id: replyTo.id } } } : {}),
+      } as never);
+    }
+  }
+
+  return (
+    <div className="px-3 pb-3 sm:px-5">
+      {replyTo || editing ? (
+        <div className="flex items-center gap-2 rounded-t-md border border-b-0 border-linje bg-panel px-3 py-1.5 text-sm text-dampad">
+          {editing ? <><Pencil size={14} />Redigerar meddelande</> : <><CornerUpLeft size={14} />Svarar <span className="font-medium text-text">{name(replyTo!.sender)}</span><span className="truncate">{replyTo!.body}</span></>}
+          <button className="ml-auto rounded p-0.5 hover:bg-upphojd" aria-label="Avbryt" onClick={() => { setText(''); onCancel(); }}><X size={15} /></button>
+        </div>
+      ) : null}
+      <form
+        method="post"
+        onSubmit={(e) => { e.preventDefault(); void send(); }}
+        className={cx('flex items-end gap-2 border border-linje bg-panel p-1.5 focus-within:border-natrium', replyTo || editing ? 'rounded-b-md' : 'rounded-md')}
+      >
+        <label htmlFor="meddelande" className="sr-only">Meddelande</label>
+        <textarea
+          id="meddelande" ref={ref} rows={1} value={text} maxLength={8000}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); }
+            if (e.key === 'Escape' && (replyTo || editing)) { setText(''); onCancel(); }
+          }}
+          placeholder={editing ? 'Redigera meddelandet' : `Skriv ett meddelande`}
+          className="max-h-[200px] min-h-9 flex-1 resize-none bg-transparent px-2 py-1.5 text-text placeholder:text-svag focus:outline-none"
+        />
+        <Button type="submit" variant="primar" size="md" disabled={!text.trim()} aria-label={editing ? 'Spara' : 'Skicka'}>
+          <SendHorizontal size={17} />
+        </Button>
+      </form>
+      <p className="mt-1 hidden px-1 text-xs text-svag sm:block">Krypterat från din enhet. Enter skickar, Shift+Enter ger ny rad.</p>
+    </div>
+  );
+}

@@ -2,7 +2,9 @@
 import { useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { Menu } from 'lucide-react';
-import { RequireSession } from '@/lib/session';
+import { RequireSession, useAccountGate, useSession } from '@/lib/session';
+import { ChatProvider } from '@/lib/chat/context';
+import { IncomingVerification } from '@/components/chat/DeviceVerification';
 import { Gate } from '@/components/Gate';
 import { Rail } from '@/components/Rail';
 import { ChannelList } from '@/components/ChannelList';
@@ -33,10 +35,23 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
+/** Chatten startar först när kontot är klart (lösenord bytt och tvåstegsverifiering aktiverad om det krävs). */
+function Chat({ children }: { children: ReactNode }) {
+  const s = useSession();
+  const gate = useAccountGate();
+  if (gate) return <>{children}</>;
+  return (
+    <ChatProvider userId={s.user.id}>
+      <IncomingVerification />
+      {children}
+    </ChatProvider>
+  );
+}
+
 export default function AppLayout({ children }: { children: ReactNode }) {
   return (
     <RequireSession>
-      <Gate><Shell>{children}</Shell></Gate>
+      <Gate><Chat><Shell>{children}</Shell></Chat></Gate>
     </RequireSession>
   );
 }
