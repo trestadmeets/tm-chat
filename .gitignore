@@ -12,3 +12,5 @@ test-results/
 dump.rdb
 *.tsbuildinfo
 .dev/
+__pycache__/
+*.pyc
