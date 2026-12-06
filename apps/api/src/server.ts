@@ -1,5 +1,6 @@
 import { loadConfig } from './config';
 import { buildApp, createDeps } from './app';
+import { expireReservations } from './routes/competitions';
 
 const config = loadConfig();
 const deps = createDeps(config);
@@ -24,3 +25,7 @@ if (deps.matrix) {
   void run();
   setInterval(run, 10 * 60_000).unref();
 }
+
+// Tävlingar: reservationer som gått ut släpps var tionde sekund, så att lediga platser syns live.
+// Reglerna gäller ändå utan jobbet – databasen räknar aldrig en utgången reservation som en plats.
+setInterval(() => { void expireReservations(app).catch((err) => app.log.error({ err }, 'Kunde inte släppa utgångna reservationer')); }, 10_000).unref();

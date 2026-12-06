@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { MessagesSquare, ShieldCheck, Settings } from 'lucide-react';
+import { MessagesSquare, ShieldCheck, Settings, Trophy } from 'lucide-react';
 import { useCan, useSession } from '@/lib/session';
 import { Avatar, cx } from './ui';
 
@@ -25,6 +25,7 @@ export function Rail() {
     <nav aria-label="Huvudmeny" className="flex w-[68px] shrink-0 flex-col items-center gap-2 border-r border-linje bg-asfalt py-3">
       <img src="/icon.svg" alt="Trestad Meets" className="mb-2 size-10" />
       {item('/', 'Chatt', <MessagesSquare size={21} />, path === '/' || path.startsWith('/kanal'))}
+      {can('competition.view') ? item('/tavlingar', 'Tävlingar', <Trophy size={21} />, path.startsWith('/tavlingar')) : null}
       {can('admin.panel.access') ? item('/admin', 'Adminpanel', <ShieldCheck size={21} />, path.startsWith('/admin')) : null}
       <div className="mt-auto flex flex-col items-center gap-2">
         {item('/installningar', 'Inställningar', <Settings size={21} />, path.startsWith('/installningar'))}

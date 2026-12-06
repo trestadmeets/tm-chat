@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { requireAuth } from '../plugins/auth';
 
 /**
- * Realtidskanal för app-händelser (behörighetsändringar, utloggning).
+ * Realtidskanal för app-händelser (behörighetsändringar, utloggning, ändringar i tävlingar).
  * Chattmeddelanden går INTE här – de går krypterat via Matrix (Fas 3).
  * Autentiseras med sessionscookien vid uppkopplingen och kontrollerar Origin.
  */
@@ -15,7 +15,7 @@ export default async function wsRoutes(app: FastifyInstance) {
     }
     const sub = app.deps.redisSub();
     const channel = `user:${session.userId}`;
-    void sub.subscribe(channel);
+    void sub.subscribe(channel, 'broadcast');
     sub.on('message', (_ch, msg) => {
       if (socket.readyState === socket.OPEN) socket.send(msg);
       const ev = JSON.parse(msg) as { type: string };

@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
-import { ArrowLeft, Gauge, Users, BadgeCheck, MailPlus, ScrollText } from 'lucide-react';
+import { ArrowLeft, Gauge, Users, BadgeCheck, MailPlus, ScrollText, Trophy } from 'lucide-react';
 import type { Permission } from '@tm/shared';
 import { RequireSession, useCan } from '@/lib/session';
 import { Gate } from '@/components/Gate';
@@ -13,6 +13,7 @@ const NAV: { href: string; label: string; icon: ReactNode; perm: Permission }[] 
   { href: '/admin/anvandare', label: 'Användare', icon: <Users size={18} />, perm: 'user.view' },
   { href: '/admin/verifieringar', label: 'Verifieringar', icon: <BadgeCheck size={18} />, perm: 'verification.manage' },
   { href: '/admin/inbjudningar', label: 'Inbjudningar', icon: <MailPlus size={18} />, perm: 'invitation.manage' },
+  { href: '/admin/tavlingar', label: 'Tävlingar', icon: <Trophy size={18} />, perm: 'competition.payments' },
   { href: '/admin/logg', label: 'Revisionslogg', icon: <ScrollText size={18} />, perm: 'audit.view' },
 ];
 

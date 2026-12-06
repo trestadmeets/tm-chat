@@ -17,6 +17,14 @@ export class EventBus {
     this.listeners.push(fn);
   }
 
+  /**
+   * Till alla inloggade: något i en tävling har ändrats. Innehåller bara id – klienten hämtar
+   * det nya läget själv, med sina egna behörigheter.
+   */
+  async competitionChanged(competitionId: string) {
+    await this.pub.publish('broadcast', JSON.stringify({ type: 'competition.changed', id: competitionId }));
+  }
+
   async toUser(userId: string, event: UserEvent) {
     for (const fn of this.listeners) fn(userId, event);
     await this.pub.publish(`user:${userId}`, JSON.stringify(event));

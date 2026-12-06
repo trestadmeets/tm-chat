@@ -68,9 +68,14 @@ function LiveEvents({ userId }: { userId: string }) {
     const connect = () => {
       ws = new WebSocket(url);
       ws.onmessage = (m) => {
-        const ev = JSON.parse(String(m.data)) as { type: string };
+        const ev = JSON.parse(String(m.data)) as { type: string; id?: string };
         if (ev.type === 'permissions.changed') {
           void qc.invalidateQueries();
+        } else if (ev.type === 'competition.changed' && ev.id) {
+          // Live: potten, platser och betalningar uppdateras hos alla som har tävlingen öppen.
+          void qc.invalidateQueries({ queryKey: ['tavlingar'] });
+          void qc.invalidateQueries({ queryKey: ['tavling', ev.id] });
+          void qc.invalidateQueries({ queryKey: ['tavling-deltagare', ev.id] });
         } else if (ev.type === 'session.revoked' || ev.type === 'account.disabled') {
           qc.setQueryData(SESSION_KEY, null);
           router.replace('/logga-in');

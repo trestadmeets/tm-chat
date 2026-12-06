@@ -72,6 +72,10 @@ pnpm --filter @tm/e2e samtal
 pnpm --filter @tm/e2e verifiering
 ```
 
+```bash
+pnpm --filter @tm/e2e tavling
+```
+
 Skärmbilder hamnar i `e2e/skarmbilder/`.
 
 ### Ändra behörigheter eller roller

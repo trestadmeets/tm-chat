@@ -22,6 +22,12 @@ export const PERMISSIONS = {
   'evening.view': { label: 'Se kvällslistan', category: 'listor', grantRank: 80, requiresVerification: true },
   'season.view': { label: 'Se säsongslistan', category: 'listor', grantRank: 80, requiresVerification: true },
 
+  // Tävlingar
+  'competition.view': { label: 'Se tävlingar', category: 'tavling', grantRank: 80, requiresVerification: true },
+  'competition.join': { label: 'Anmäla sig till tävlingar', category: 'tavling', grantRank: 80, requiresVerification: true },
+  'competition.manage': { label: 'Skapa och ändra tävlingar', category: 'tavling', grantRank: 100, requiresVerification: true },
+  'competition.payments': { label: 'Godkänna och neka betalningar', category: 'tavling', grantRank: 100, requiresVerification: true },
+
   // Moderering
   'moderation.reports.handle': { label: 'Hantera rapporter', category: 'moderering', grantRank: 100, requiresVerification: true },
   'moderation.messages.redact': { label: 'Ta bort meddelanden i tilldelade kanaler', category: 'moderering', grantRank: 100, requiresVerification: true },
@@ -70,6 +76,7 @@ const ADMIN_CORE: Permission[] = [
   'channel.manage', 'group.manage', 'evening.manage', 'season.manage',
   'driver.registry.manage', 'driver.sensitive.read', 'driver.notes.read',
   'invitation.manage', 'audit.view', 'stats.view', 'settings.platform.manage',
+  'competition.view', 'competition.manage', 'competition.payments',
   'role.assign.forare', 'role.assign.kvallslista', 'role.assign.sasongslista', 'role.assign.moderator',
 ];
 
@@ -77,7 +84,7 @@ export const ROLES: Record<RoleKey, {
   name: string; rank: number; requiresVerification: boolean; assignPermission: Permission | null; permissions: Permission[];
 }> = {
   bas: { name: 'BAS', rank: 0, requiresVerification: false, assignPermission: null, permissions: ['profile.edit_own', 'dm.send', 'group.create_private'] },
-  forare: { name: 'FÖRARE', rank: 10, requiresVerification: true, assignPermission: 'role.assign.forare', permissions: ['driver.self.view', 'driver.registry.view'] },
+  forare: { name: 'FÖRARE', rank: 10, requiresVerification: true, assignPermission: 'role.assign.forare', permissions: ['driver.self.view', 'driver.registry.view', 'competition.view', 'competition.join'] },
   kvallslista: { name: 'KVÄLLSLISTA', rank: 10, requiresVerification: true, assignPermission: 'role.assign.kvallslista', permissions: ['evening.view'] },
   sasongslista: { name: 'SÄSONGSLISTA', rank: 10, requiresVerification: true, assignPermission: 'role.assign.sasongslista', permissions: ['season.view'] },
   moderator: { name: 'MODERATOR', rank: 50, requiresVerification: true, assignPermission: 'role.assign.moderator', permissions: ['moderation.reports.handle', 'moderation.messages.redact', 'moderation.warnings.manage', 'admin.panel.access'] },

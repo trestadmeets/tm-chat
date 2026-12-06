@@ -5,7 +5,8 @@
   "scripts": {
     "chatt": "node chat.cjs",
     "samtal": "node samtal.cjs",
-    "verifiering": "node verifiering.cjs"
+    "verifiering": "node verifiering.cjs",
+    "tavling": "node tavling.cjs"
   },
   "dependencies": {
     "playwright": "1.63.0",
