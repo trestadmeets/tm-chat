@@ -1,0 +1,124 @@
+# Fas 1 – Roll- och behörighetsmodell
+
+## 1. Grundprinciper
+
+1. **Alla nya konton får exakt en roll: BAS.** Detta görs i samma transaktion som kontot skapas.
+2. **Inga ansökningar.** Det finns ingen endpoint, tabell, knapp, meny eller formulär där en användare kan ansöka om, begära eller påverka en roll eller verifiering.
+3. **Endast administratörer tilldelar roller,** efter fysisk verifiering. Varje roll tilldelas och återkallas separat.
+4. **Servern avgör alltid.** Frontend döljer bara det användaren ändå inte får göra.
+5. **Roller kombineras additivt.** Effektiva behörigheter är unionen av alla aktiva roller plus individuella `allow`, minus individuella `deny`. Deny vinner.
+6. **Villkorade roller:** FÖRARE, KVÄLLSLISTA och SÄSONGSLISTA ger bara behörigheter när verifieringsstatusen är `verifierad`. Om verifieringen återkallas slutar rollerna verka direkt, även innan de formellt tas bort.
+7. **Utbyggbart:** Nya roller och nya behörighetsnycklar läggs till som data i databasen, inte som kod med `if role === ...`.
+
+## 2. Roller
+
+| Roll | Rank | Kräver verifiering | Kan tilldelas av | Tilldelas automatiskt |
+|---|---|---|---|---|
+| BAS | 0 | Nej | Systemet vid registrering | **Ja, endast denna** |
+| FÖRARE | 10 | Ja | Administratör, Superadmin | Nej |
+| KVÄLLSLISTA | 10 | Ja | Administratör, Superadmin | Nej |
+| SÄSONGSLISTA | 10 | Ja | Administratör, Superadmin | Nej |
+| MODERATOR | 50 | Ja | Administratör, Superadmin | Nej |
+| ADMINISTRATÖR | 80 | Ja | **Endast Superadmin** | Nej |
+| SUPERADMIN | 100 | Ja | **Endast Superadmin** (den första skapas via CLI vid installation) | Nej |
+
+**Regler för att hantera andra användare:**
+- Ingen får ändra sina egna roller, behörigheter eller sin egen verifiering, inte ens en superadmin. Detta är spärrat både i koden och i databasen.
+- En administratör får bara hantera användare med lägre högsta rank än sin egen. En administratör kan alltså inte ändra en annan administratör.
+- Den sista aktiva superadmin kan inte tas bort eller inaktiveras.
+
+## 3. Behörighetsnycklar och standardtilldelning
+
+✓ = ingår i rollen. Behörigheterna är kumulativa i praktiken eftersom användaren alltid har BAS.
+
+| Behörighet | BAS | FÖR | KVÄ | SÄS | MOD | ADM | SUP |
+|---|---|---|---|---|---|---|---|
+| `profile.edit_own` | ✓ | | | | | | |
+| `channel.public.read` / `.write` (ALLMÄNT, bl.a. Fordonsfrågor) | ✓ | | | | | | |
+| `dm.send` | ✓ | | | | | | |
+| `group.create_private` | ✓ | | | | | | |
+| `channel.driver.read` / `.write` (Förarchatt, Intern information) | | ✓ | | | | ✓ | ✓ |
+| `driver.self.view` (egen förarprofil) | | ✓ | | | | | |
+| `driver.registry.view` (lista förare, utan reg.nr och kontaktuppgifter) | | ✓ | | | | ✓ | ✓ |
+| `evening.view` + kanalen Kvällsplanering | | | ✓ | | | ✓ | ✓ |
+| `season.view` + kanalen Säsongsinformation | | | | ✓ | | ✓ | ✓ |
+| `moderation.reports.handle` | | | | | ✓ | ✓ | ✓ |
+| `moderation.messages.redact` (i tilldelade kanaler) | | | | | ✓ | ✓ | ✓ |
+| `moderation.warnings.manage` | | | | | ✓ | ✓ | ✓ |
+| `channel.moderator.read` (Moderatorchatt) | | | | | ✓ | ✓ | ✓ |
+| `admin.panel.access` | | | | | ✓ (begränsad vy) | ✓ | ✓ |
+| `user.manage` (skapa, redigera, inaktivera) | | | | | | ✓ | ✓ |
+| `verification.manage` | | | | | | ✓ | ✓ |
+| `role.assign.forare` / `.kvallslista` / `.sasongslista` / `.moderator` | | | | | | ✓ | ✓ |
+| `role.assign.administrator` / `.superadmin` | | | | | | | ✓ |
+| `permission.override.manage` | | | | | | ✓ | ✓ |
+| `channel.manage` / `group.manage` | | | | | | ✓ | ✓ |
+| `evening.manage` / `season.manage` | | | | | | ✓ | ✓ |
+| `driver.registry.manage`, `driver.sensitive.read` (reg.nr, kontakt), `driver.notes.read` | | | | | | ✓ | ✓ |
+| `invitation.manage` | | | | | | ✓ | ✓ |
+| `audit.view`, `stats.view` | | | | | | ✓ | ✓ |
+| `channel.admin.read` (Administratörschatt) | | | | | | ✓ | ✓ |
+| `settings.platform.manage` | | | | | | ✓ | ✓ |
+| `settings.security.manage`, `settings.system.manage` | | | | | | | ✓ |
+
+Exakt vem som ser vad i varje kanal styrs av `channel_role_access` och kan ändras per kanal i adminpanelen. Tabellen ovan visar standardstrukturen.
+
+**Obs:** KVÄLLSLISTA och SÄSONGSLISTA ger **läsåtkomst**. Bara de med `evening.manage` och `season.manage` kan lägga till personer eller ändra status. Ingen kan lägga till sig själv, inte heller administratörer (CHECK-constraint).
+
+## 4. Så beräknas åtkomst vid varje anrop
+
+```
+effektiva_behörigheter(user) =
+    om user.status != 'aktiv'  → ∅
+    roller = aktiva user_roles (revoked_at IS NULL)
+    om verifiering != 'verifierad' → ta bort roller med requires_verification
+    P = ∪ role_permissions(roller) ∪ overrides(allow)
+    P = P − overrides(deny)
+```
+
+- Resultatet cachas i Redis med nyckeln `perm:{userId}:{perm_version}`. Varje rolländring räknar upp `users.perm_version` i samma transaktion, så att gammal cache aldrig används.
+- **Varje** skyddad endpoint deklarerar en behörighet: `route.get('/evenings', { requires: 'evening.view' }, …)`. En startkontroll gör att servern vägrar starta om någon route saknar deklaration, så att en route aldrig kan vara oskyddad av misstag.
+- Objektnivå kontrolleras separat. Exempel: att läsa en kanal kräver både rätt behörighet och åtkomst till just den kanalen.
+
+## 5. Omedelbar återkallning
+
+När en roll återkallas sker följande i ordning:
+1. Transaktion: `user_roles.revoked_at` sätts, `perm_version` räknas upp och en post skrivs i revisionsloggen.
+2. Behörighetscachen blir ogiltig direkt (ny version).
+3. En WebSocket-händelse `permissions.changed` skickas till användarens öppna sessioner. Klienten hämtar om behörigheter och stänger skyddade vyer.
+4. Avstämningsjobbet tar bort användaren från berörda Matrix-rum (kick). Övriga klienter roterar då rummets Megolm-nyckel automatiskt, så att användaren inte kan läsa nya meddelanden.
+5. Övriga roller påverkas inte. Att ta bort KVÄLLSLISTA rör inte SÄSONGSLISTA och tvärtom.
+
+## 6. Verifieringsflöde (endast administratör)
+
+```
+Registrering via inbjudan ──► BAS + status "ej_verifierad"
+                                        │  (admin träffar personen fysiskt)
+                                        ▼
+       Adminpanel → Verifieringar → öppna användaren
+         ├─ [Markera väntar på fysisk verifiering]   (valfritt, bara admin)
+         ├─ [Verifiera person]          → "verifierad"
+         ├─ [Avslå verifiering]         → "avslagen"
+         └─ [Återkalla verifiering]     → "aterkallad" (alla villkorade roller slutar verka)
+       Separata reglage, aktiva först när personen är verifierad:
+         ☐ FÖRARE   ☐ KVÄLLSLISTA   ☐ SÄSONGSLISTA   ☐ MODERATOR
+       Varje ändring: bekräftelsedialog + valfri intern anteckning → revisionslogg
+```
+
+Verifieringsöversikten i adminpanelen har flikar för: Ej verifierade · Verifierade · Förare · Kvällslistan · Säsongslistan · Avslagna · Återkallade. Varje rad visar profilbild, namn, användarnamn, roller, status, datum för senaste verifiering och ansvarig administratör.
+
+## 7. Säkerhetstester som skrivs (krav för godkänd fas)
+
+Varje test körs mot det riktiga API:t och den riktiga databasen.
+
+1. En BAS-användare som anropar varje admin-endpoint får `403`. Testet loopar över **alla** registrerade routes, inte en handplockad lista.
+2. En BAS-användare som skickar `roles`, `permissions`, `verification` eller `isAdmin` i sin egen profiluppdatering: fälten avvisas (strikt schema, `additionalProperties: false`) och ingenting ändras.
+3. En BAS-användare som anropar `POST /admin/users/{egetId}/roles` med en stulen eller förfalskad CSRF-token eller session får `403`.
+4. En administratör som försöker tilldela sig själv en roll får `403` från API:t. Ett direkt SQL-försök stoppas av CHECK-constrainten.
+5. En administratör som försöker tilldela ADMINISTRATÖR får `403`.
+6. Att tilldela FÖRARE till en ej verifierad användare stoppas av API:t och av triggern.
+7. När verifieringen återkallas förlorar användaren åtkomst till förarkanaler och listor direkt i nästa anrop.
+8. Att ta bort KVÄLLSLISTA lämnar SÄSONGSLISTA och FÖRARE orörda.
+9. **Anti-ansökningstest:** Route-registret, OpenAPI-specifikationen och de svenska översättningssträngarna söks igenom efter mönster som `apply`, `request-role`, `ansök` och `begär behörighet`. Ett fynd gör att CI fallerar.
+10. Revisionsloggen: `UPDATE` och `DELETE` som applikationsrollen misslyckas, och hashkedjan valideras.
+11. En inbjudningslänk kan inte ge någon annan roll än BAS, inte ens om parametrar läggs till.
