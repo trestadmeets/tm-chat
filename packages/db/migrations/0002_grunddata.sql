@@ -2,9 +2,9 @@
 -- Grunddata: behörigheter, roller, kanalkategorier och standardkanaler. Inga användare.
 
 INSERT INTO permissions (key, label, category, grant_rank, requires_verification) VALUES
-  ('profile.edit_own', 'Redigera egen profil', 'grund', 80, false),
-  ('dm.send', 'Skicka direktmeddelanden', 'grund', 80, false),
-  ('group.create_private', 'Skapa privata gruppchattar', 'grund', 80, false),
+  ('profile.edit_own', 'Redigera egen profil', 'grund', 80, true),
+  ('dm.send', 'Skicka direktmeddelanden', 'grund', 80, true),
+  ('group.create_private', 'Skapa privata gruppchattar', 'grund', 80, true),
   ('driver.self.view', 'Se egen förarinformation', 'forare', 80, true),
   ('driver.registry.view', 'Se förarregistret', 'forare', 80, true),
   ('evening.view', 'Se kvällslistan', 'listor', 80, true),

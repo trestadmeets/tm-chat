@@ -16,7 +16,7 @@
    ```bash
    pnpm dev:reset
    ```
-   Kommandot **raderar** utvecklingsdatabasen och skapar den på nytt. Testkontona är `admin` (superadmin), `erik`, `sara`, `ali`, `maja` och `johan`, alla med lösenordet `utveckling-1234`. Skriptet vägrar köra i produktion.
+   Kommandot **raderar** utvecklingsdatabasen och skapar den på nytt. Testkontona är `admin` (superadmin), `erik` och `sara` (förare med listor), `ali` (moderator), `johan` (verifierad utan roller) och `maja` (inte verifierad, ser bara väntevyn), alla med lösenordet `utveckling-1234`. Skriptet vägrar köra i produktion.
 4. Starta API och webb:
    ```bash
    pnpm dev
@@ -66,6 +66,10 @@ pnpm --filter @tm/e2e chatt
 
 ```bash
 pnpm --filter @tm/e2e samtal
+```
+
+```bash
+pnpm --filter @tm/e2e verifiering
 ```
 
 Skärmbilder hamnar i `e2e/skarmbilder/`.

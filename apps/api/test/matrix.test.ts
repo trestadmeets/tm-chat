@@ -71,7 +71,7 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
 
   it('skapar ett krypterat rum per kanal, där nya medlemmar inte ser äldre historik', async () => {
     expect(rooms.size).toBe(12);
-    const bas = await chatLogin(await makeUser(ctx, 'rumkoll'));
+    const bas = await chatLogin(await makeUser(ctx, 'rumkoll', { verified: true }));
     const room = rooms.get('Fordonsfrågor')!;
     const state = (await mx(bas.token, 'GET', `/rooms/${encodeURIComponent(room)}/state`)).json as unknown as { type: string; content: Record<string, unknown> }[];
     expect(state.find((e) => e.type === 'm.room.encryption')?.content.algorithm).toBe('m.megolm.v1.aes-sha2');
@@ -79,8 +79,68 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     expect(state.find((e) => e.type === 'm.room.join_rules')?.content.join_rule).toBe('invite');
   });
 
-  it('BAS kommer bara in i ALLMÄNT-kanalerna', async () => {
-    const bas = await chatLogin(await makeUser(ctx, 'basperson'));
+  it('inte verifierad på plats: ingen chatt, inga kanaler, inga samtal – oavsett vad klienten skickar', async () => {
+    const id = await makeUser(ctx, 'overifierad');
+    const auth = await sessionFor(ctx, id);
+    const other = await makeUser(ctx, 'verifierad-granne', { verified: true });
+    for (const [method, url, body] of [
+      ['POST', '/matrix/login', undefined], ['GET', '/matrix/members', undefined], ['GET', '/channels', undefined],
+      ['GET', '/conversations', undefined], ['GET', '/conversations/people', undefined],
+      ['POST', '/conversations/dm', { userId: other }], ['POST', '/conversations/groups', { name: 'X', memberIds: [other] }],
+    ] as const) {
+      expect((await call(ctx, auth, method, url, body)).statusCode, `${method} ${url}`).toBe(403);
+    }
+    const session = (await call(ctx, auth, 'GET', '/auth/session')).json();
+    expect(session.permissions).toEqual([]);
+    expect(session.verification).toBe('ej_verifierad');
+    // Inte ens databasen ger något: inga kanaler, och ingen kan lägga till personen i ett samtal.
+    expect(await ctx.sql`SELECT * FROM user_channel_access(${id})`).toHaveLength(0);
+    const dm = (await call(ctx, await sessionFor(ctx, other), 'POST', '/conversations/dm', { userId: id }));
+    expect(dm.statusCode).toBe(400);
+    // Inte heller ett individuellt undantag från en administratör öppnar en kanal.
+    const ch = (await ctx.sql<{ id: string }[]>`SELECT id FROM channels WHERE name = 'Fordonsfrågor'`)[0]!.id;
+    await ctx.sql`INSERT INTO channel_user_access (channel_id, user_id, effect, can_read, can_write, granted_by) VALUES (${ch}, ${id}, 'allow', true, true, ${ctx.superadminId})`;
+    expect(await ctx.sql`SELECT * FROM user_channel_access(${id})`).toHaveLength(0);
+    // Personen syns inte heller som någon man kan skriva till.
+    const people = (await call(ctx, await sessionFor(ctx, other), 'GET', '/conversations/people?q=overifierad')).json().people;
+    expect(people).toHaveLength(0);
+  });
+
+  it('QR-koden: bara för den som väntar på verifiering, signerad, tidsbegränsad, och den verifierar ingen', async () => {
+    const id = await makeUser(ctx, 'qrperson');
+    const auth = await sessionFor(ctx, id);
+    const r = await call(ctx, auth, 'GET', '/me/id-code');
+    expect(r.statusCode, r.body).toBe(200);
+    const { code } = r.json();
+    const admin = await sessionFor(ctx, ctx.superadminId);
+    // Bara den som får hantera verifieringar kan slå upp koden.
+    const someone = await sessionFor(ctx, await makeUser(ctx, 'nyfiken', { roles: ['forare'] }));
+    expect((await call(ctx, someone, 'POST', '/admin/verifications/scan', { code })).statusCode).toBe(403);
+    expect((await call(ctx, auth, 'POST', '/admin/verifications/scan', { code })).statusCode).toBe(403);
+    const scan = await call(ctx, admin, 'POST', '/admin/verifications/scan', { code });
+    expect(scan.statusCode, scan.body).toBe(200);
+    expect(scan.json().user.id).toBe(id);
+    // Skanningen ändrar ingenting.
+    expect((await ctx.sql<{ status: string }[]>`SELECT status FROM user_verifications WHERE user_id = ${id}`)[0]!.status).toBe('ej_verifierad');
+    // Förfalskad kod: annat användar-id med samma signatur, eller förlängd giltighet.
+    const [pre, , exp, sig] = code.split('.');
+    expect((await call(ctx, admin, 'POST', '/admin/verifications/scan', { code: `${pre}.${ctx.superadminId}.${exp}.${sig}` })).statusCode).toBe(400);
+    expect((await call(ctx, admin, 'POST', '/admin/verifications/scan', { code: `${pre}.${id}.${Number(exp) + 3600}.${sig}` })).statusCode).toBe(400);
+    // Utgången kod
+    const { issueIdCode } = await import('../src/services/idcode');
+    const old = issueIdCode(ctx.deps.config.APP_ENCRYPTION_KEY, id, Date.now() - 10 * 60_000).code;
+    expect((await call(ctx, admin, 'POST', '/admin/verifications/scan', { code: old })).statusCode).toBe(400);
+    // Verifierade får ingen kod.
+    expect((await call(ctx, await sessionFor(ctx, ctx.superadminId), 'GET', '/me/id-code')).statusCode).toBe(409);
+    const [log] = await ctx.sql<{ n: number }[]>`SELECT count(*)::int AS n FROM audit_log WHERE action = 'verifiering.qr_skannad' AND target_user_id = ${id}`;
+    expect(log!.n).toBe(1);
+    // Efter verifiering på plats: tillgång direkt.
+    expect((await call(ctx, admin, 'POST', `/admin/users/${id}/verification`, { action: 'verifiera', note: 'Träffades på plats' })).statusCode).toBe(200);
+    expect((await call(ctx, auth, 'GET', '/channels')).statusCode).toBe(200);
+  });
+
+  it('verifierad utan roller kommer bara in i ALLMÄNT-kanalerna', async () => {
+    const bas = await chatLogin(await makeUser(ctx, 'basperson', { verified: true }));
     const j = await joined(bas.token);
     expect(j.has(rooms.get('Fordonsfrågor')!)).toBe(true);
     expect(j.has(rooms.get('Köp och sälj')!)).toBe(true);
@@ -98,9 +158,14 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     const r = await call(ctx, admin, 'POST', `/admin/users/${id}/verification`, { action: 'aterkalla', note: 'Test' });
     expect(r.statusCode, r.body).toBe(200);
     await ctx.deps.matrix!.reconcileUser(id);
-    const j = await joined(driver.token);
-    expect(j.has(rooms.get('Förarchatt')!)).toBe(false);
-    expect(j.has(rooms.get('Fordonsfrågor')!)).toBe(true);
+    // Utan verifiering finns ingen chatt alls: enheterna loggas ut och personen lämnar alla rum.
+    expect((await mx(driver.token, 'GET', '/account/whoami')).status).toBe(401);
+    expect((await call(ctx, driver.auth, 'POST', '/matrix/login')).statusCode).toBe(403);
+    const watcher = await chatLogin(await makeUser(ctx, 'forarvakt', { roles: ['forare'] }));
+    for (const n of ['Förarchatt', 'Fordonsfrågor']) {
+      const members = (await mx(watcher.token, 'GET', `/rooms/${encodeURIComponent(rooms.get(n)!)}/joined_members`)).json.joined as Record<string, unknown>;
+      expect(Object.keys(members), n).not.toContain(driver.mxid);
+    }
   });
 
   it('läsrättighet utan skrivrätt: förare kan läsa men inte skriva i Intern information', async () => {
@@ -126,7 +191,7 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
   });
 
   it('ingen kan gå förbi Trestad genom att prata direkt med Matrix', async () => {
-    const bas = await chatLogin(await makeUser(ctx, 'fuskare'));
+    const bas = await chatLogin(await makeUser(ctx, 'fuskare', { verified: true }));
     const pub = encodeURIComponent(rooms.get('Fordonsfrågor')!);
     const internal = encodeURIComponent(rooms.get('Förarchatt')!);
     // Gå med i en kanal man inte har behörighet till
@@ -134,7 +199,7 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     // Skapa egna rum
     expect((await mx(bas.token, 'POST', '/createRoom', { name: 'eget' })).status).toBe(403);
     // Bjuda in någon
-    const other = await chatLogin(await makeUser(ctx, 'annan'));
+    const other = await chatLogin(await makeUser(ctx, 'annan', { verified: true }));
     expect((await mx(bas.token, 'POST', `/rooms/${pub}/invite`, { user_id: other.mxid })).status).toBe(403);
     // Höja sin egen nivå, öppna rummet eller stänga av historikskyddet
     const pl = (await mx(bas.token, 'GET', `/rooms/${pub}/state/m.room.power_levels/`)).json as { users: Record<string, number> };
@@ -167,13 +232,13 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     // Ett inaktiverat konto får ingen ny biljett
     expect((await call(ctx, u.auth, 'POST', '/matrix/login')).statusCode).toBe(401);
     // Rummen: ingen av kanalerna har personen kvar som medlem
-    const watcher = await chatLogin(await makeUser(ctx, 'observator'));
+    const watcher = await chatLogin(await makeUser(ctx, 'observator', { verified: true }));
     const members = (await mx(watcher.token, 'GET', `/rooms/${encodeURIComponent(rooms.get('Fordonsfrågor')!)}/joined_members`)).json.joined as Record<string, unknown>;
     expect(Object.keys(members)).not.toContain(u.mxid);
   });
 
   it('återkallade sessioner loggar också ut chatten', async () => {
-    const id = await makeUser(ctx, 'aterkallas');
+    const id = await makeUser(ctx, 'aterkallas', { verified: true });
     const u = await chatLogin(id);
     const admin = await sessionFor(ctx, ctx.superadminId);
     expect((await call(ctx, admin, 'POST', `/admin/users/${id}/sessions/revoke`)).statusCode).toBe(200);
@@ -182,10 +247,10 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
   });
 
   it('logga ut andra chattenheter kräver lösenord och gäller bara egna enheter', async () => {
-    const id = await makeUser(ctx, 'flerenheter');
+    const id = await makeUser(ctx, 'flerenheter', { verified: true });
     const a = await chatLogin(id);
     const b = await chatLogin(id);
-    const other = await chatLogin(await makeUser(ctx, 'grannen'));
+    const other = await chatLogin(await makeUser(ctx, 'grannen', { verified: true }));
     const bDevice = (await mx(b.token, 'GET', '/account/whoami')).json.device_id as string;
     const otherDevice = (await mx(other.token, 'GET', '/account/whoami')).json.device_id as string;
 
@@ -201,7 +266,7 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
   });
 
   it('börja om med ny krypteringsidentitet: kräver lösenord, bara egna nycklar, och ersätter de gamla', async () => {
-    const u = await chatLogin(await makeUser(ctx, 'borjaom'));
+    const u = await chatLogin(await makeUser(ctx, 'borjaom', { verified: true }));
     // Första gången laddar klienten själv upp sina nycklar.
     const first = crossSigningKeys(u.mxid);
     expect((await mx(u.token, 'POST', '/keys/device_signing/upload', first)).status).toBe(200);
@@ -224,10 +289,10 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
 
   // ─────────── Direktmeddelanden och grupper ───────────
   it('direktmeddelande: bara de två kommer in, och samma DM återanvänds', async () => {
-    const a = await chatLogin(await makeUser(ctx, 'dm-a'));
-    const bId = await makeUser(ctx, 'dm-b');
+    const a = await chatLogin(await makeUser(ctx, 'dm-a', { verified: true }));
+    const bId = await makeUser(ctx, 'dm-b', { verified: true });
     const b = await chatLogin(bId);
-    const outsider = await chatLogin(await makeUser(ctx, 'dm-c'));
+    const outsider = await chatLogin(await makeUser(ctx, 'dm-c', { verified: true }));
     const r = await call(ctx, a.auth, 'POST', '/conversations/dm', { userId: bId });
     expect(r.statusCode, r.body).toBe(200);
     const id = r.json().id;
@@ -252,11 +317,11 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
   });
 
   it('gruppchatt: ägaren styr namn och medlemmar, andra kan bara lämna', async () => {
-    const ownerId = await makeUser(ctx, 'grupp-agare');
+    const ownerId = await makeUser(ctx, 'grupp-agare', { verified: true });
     const owner = await chatLogin(ownerId);
-    const memberId = await makeUser(ctx, 'grupp-medlem');
+    const memberId = await makeUser(ctx, 'grupp-medlem', { verified: true });
     const member = await chatLogin(memberId);
-    const extraId = await makeUser(ctx, 'grupp-extra');
+    const extraId = await makeUser(ctx, 'grupp-extra', { verified: true });
     const extra = await chatLogin(extraId);
 
     const r = await call(ctx, owner.auth, 'POST', '/conversations/groups', { name: 'Bilresa', memberIds: [memberId] });
@@ -294,23 +359,23 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
   });
 
   it('den som saknar behörigheten kan inte skapa grupper eller DM, inte heller med manipulerade anrop', async () => {
-    const id = await makeUser(ctx, 'utan-grupp');
+    const id = await makeUser(ctx, 'utan-grupp', { verified: true });
     const admin = await sessionFor(ctx, ctx.superadminId);
     for (const permission of ['group.create_private', 'dm.send']) {
       const o = await call(ctx, admin, 'POST', `/admin/users/${id}/overrides`, { permission, effect: 'deny' });
       expect(o.statusCode, o.body).toBeLessThan(300);
     }
     const u = await chatLogin(id);
-    const other = await makeUser(ctx, 'nagon');
+    const other = await makeUser(ctx, 'nagon', { verified: true });
     expect((await call(ctx, u.auth, 'POST', '/conversations/groups', { name: 'X', memberIds: [other] })).statusCode).toBe(403);
     expect((await call(ctx, u.auth, 'POST', '/conversations/dm', { userId: other })).statusCode).toBe(403);
     expect((await call(ctx, u.auth, 'GET', '/conversations/people')).statusCode).toBe(403);
   });
 
   it('inaktiverat konto lämnar även sina DM', async () => {
-    const aId = await makeUser(ctx, 'dm-inaktiv');
+    const aId = await makeUser(ctx, 'dm-inaktiv', { verified: true });
     const a = await chatLogin(aId);
-    const b = await chatLogin(await makeUser(ctx, 'dm-kvar'));
+    const b = await chatLogin(await makeUser(ctx, 'dm-kvar', { verified: true }));
     const r = await call(ctx, b.auth, 'POST', '/conversations/dm', { userId: aId });
     const room = (await ctx.sql<{ matrixRoomId: string }[]>`SELECT matrix_room_id FROM channels WHERE id = ${r.json().id}`)[0]!.matrixRoomId;
     const admin = await sessionFor(ctx, ctx.superadminId);
@@ -323,14 +388,14 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
   });
 
   it('namn i chatten kommer från Trestad', async () => {
-    const u = await chatLogin(await makeUser(ctx, 'namnkoll'));
+    const u = await chatLogin(await makeUser(ctx, 'namnkoll', { verified: true }));
     const r = await call(ctx, u.auth, 'GET', '/matrix/members');
     const me = r.json().members.find((m: { matrixUserId: string }) => m.matrixUserId === u.mxid);
     expect(me.displayName).toBe('NAMNKOLL');
   });
 
   it('kanallistan visar rum-id bara för kanaler man får läsa', async () => {
-    const u = await chatLogin(await makeUser(ctx, 'listkoll'));
+    const u = await chatLogin(await makeUser(ctx, 'listkoll', { verified: true }));
     const r = await call(ctx, u.auth, 'GET', '/channels');
     const all = r.json().categories.flatMap((c: { channels: { name: string; matrixRoomId: string | null }[] }) => c.channels);
     expect(all.find((c: { name: string }) => c.name === 'Fordonsfrågor').matrixRoomId).toBe(rooms.get('Fordonsfrågor'));
@@ -345,7 +410,7 @@ describe('Chatten utan Synapse', () => {
       const auth = await sessionFor(ctx, ctx.superadminId);
       expect((await call(ctx, auth, 'POST', '/matrix/login')).statusCode).toBe(503);
       // Inga samtal skapas i databasen när de inte kan skapas i chatten
-      const other = await makeUser(ctx, 'ingenchatt');
+      const other = await makeUser(ctx, 'ingenchatt', { verified: true });
       expect((await call(ctx, auth, 'POST', '/conversations/dm', { userId: other })).statusCode).toBe(503);
       expect((await call(ctx, auth, 'POST', '/conversations/groups', { name: 'X', memberIds: [other] })).statusCode).toBe(503);
       const [n] = await ctx.sql<{ n: number }[]>`SELECT count(*)::int AS n FROM channels WHERE kind <> 'kanal'`;

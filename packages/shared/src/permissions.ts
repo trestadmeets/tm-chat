@@ -7,13 +7,14 @@
  *
  * grantRank: lägsta rank en administratör behöver för att ge behörigheten
  *            som individuellt undantag (allow). 100 = endast superadmin.
- * requiresVerification: gäller bara när användaren är fysiskt verifierad.
+ * requiresVerification: gäller bara när användaren är fysiskt verifierad (även när den kommer från en roll).
+ * En person som inte är verifierad har därför inga behörigheter alls, och ser inga kanaler eller samtal.
  */
 export const PERMISSIONS = {
   // Grundläggande (BAS)
-  'profile.edit_own': { label: 'Redigera egen profil', category: 'grund', grantRank: 80, requiresVerification: false },
-  'dm.send': { label: 'Skicka direktmeddelanden', category: 'grund', grantRank: 80, requiresVerification: false },
-  'group.create_private': { label: 'Skapa privata gruppchattar', category: 'grund', grantRank: 80, requiresVerification: false },
+  'profile.edit_own': { label: 'Redigera egen profil', category: 'grund', grantRank: 80, requiresVerification: true },
+  'dm.send': { label: 'Skicka direktmeddelanden', category: 'grund', grantRank: 80, requiresVerification: true },
+  'group.create_private': { label: 'Skapa privata gruppchattar', category: 'grund', grantRank: 80, requiresVerification: true },
 
   // Förare och listor
   'driver.self.view': { label: 'Se egen förarinformation', category: 'forare', grantRank: 80, requiresVerification: true },

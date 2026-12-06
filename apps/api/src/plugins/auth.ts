@@ -11,11 +11,12 @@ import { ipPrefix, safeEqual } from '../crypto';
  * Varje route MÅSTE deklarera sin åtkomstnivå i config.access.
  * Servern vägrar starta om någon route saknar deklaration.
  *  - 'public'          : ingen inloggning (inloggning, registrering, hälsokontroll)
- *  - 'authenticated'   : inloggad användare
+ *  - 'authenticated'   : inloggad användare (även om personen ännu inte är verifierad)
+ *  - 'verified'        : inloggad och fysiskt verifierad av en administratör
  *  - { permission }    : inloggad + behörigheten (kontrolleras mot effektiva behörigheter)
  * allowIncompleteAccount: route får användas även när lösenordsbyte eller MFA-aktivering krävs.
  */
-export type Access = 'public' | 'authenticated' | { permission: Permission };
+export type Access = 'public' | 'authenticated' | 'verified' | { permission: Permission };
 
 declare module 'fastify' {
   interface FastifyContextConfig {
@@ -97,6 +98,9 @@ export default fp(async function authPlugin(app: FastifyInstance) {
       }
     }
 
+    if (access === 'verified' && !req.auth.eff.verified) {
+      throw new HttpError(403, 'ej_verifierad', 'Du behöver verifieras på plats av en administratör.');
+    }
     if (typeof access === 'object' && !req.auth.eff.permissions.includes(access.permission)) {
       throw forbidden();
     }

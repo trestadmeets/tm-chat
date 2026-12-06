@@ -11,11 +11,16 @@ import { activeRoles, call, createCtx, makeUser, sessionFor, type Auth, type Ctx
 let ctx: Ctx;
 let bas: Auth;
 let basId: string;
+/** Verifierad på plats, men bara BAS. */
+let member: Auth;
+let memberId: string;
 
 beforeAll(async () => {
   ctx = await createCtx();
   basId = await makeUser(ctx, 'vanlig');
   bas = await sessionFor(ctx, basId);
+  memberId = await makeUser(ctx, 'medlem', { verified: true });
+  member = await sessionFor(ctx, memberId);
 });
 afterAll(async () => ctx?.close());
 
@@ -23,9 +28,8 @@ const fill = (url: string, id: string) => url.replace(/:id\b/g, id).replace(/:ro
   .replace(/:permission\b/g, 'evening.view').replace(/:code\b/g, 'x'.repeat(30)).replace(/:[a-zA-Z]+/g, id);
 
 describe('1. BAS-användare når inga skyddade routes', () => {
-  it('varje route som kräver en behörighet ger 403 för BAS – även mot sitt eget id', async () => {
-    const basPerms: string[] = ROLES.bas.permissions;
-    const protectedRoutes = ctx.app.registeredRoutes.filter((r) => typeof r.access === 'object' && !basPerms.includes(r.access.permission));
+  it('varje route som kräver verifiering eller en behörighet ger 403 för den som inte är verifierad – även mot sitt eget id', async () => {
+    const protectedRoutes = ctx.app.registeredRoutes.filter((r) => typeof r.access === 'object' || r.access === 'verified');
     expect(protectedRoutes.length).toBeGreaterThan(15);
     for (const r of protectedRoutes) {
       for (const target of [basId, ctx.superadminId]) {
@@ -44,11 +48,24 @@ describe('1. BAS-användare når inga skyddade routes', () => {
     }
   });
 
-  it('BAS har endast grundbehörigheter', async () => {
+  it('inte verifierad på plats: inga behörigheter alls', async () => {
     const res = await call(ctx, bas, 'GET', '/auth/session');
     expect(res.json().roles).toEqual(['bas']);
-    expect(res.json().permissions.sort()).toEqual([...ROLES.bas.permissions].sort());
+    expect(res.json().permissions).toEqual([]);
     expect(res.json().verification).toBe('ej_verifierad');
+  });
+
+  it('verifierad med bara BAS: endast grundbehörigheterna', async () => {
+    const res = await call(ctx, member, 'GET', '/auth/session');
+    expect(res.json().roles).toEqual(['bas']);
+    expect(res.json().permissions.sort()).toEqual([...ROLES.bas.permissions].sort());
+  });
+
+  it('inte ens ett individuellt undantag ger behörighet till den som inte är verifierad', async () => {
+    const a = await sessionFor(ctx, ctx.superadminId);
+    expect((await call(ctx, a, 'POST', `/admin/users/${basId}/overrides`, { permission: 'dm.send', effect: 'allow' })).statusCode).toBeLessThan(300);
+    expect((await call(ctx, bas, 'GET', '/auth/session')).json().permissions).toEqual([]);
+    expect((await call(ctx, bas, 'GET', '/conversations/people')).statusCode).toBe(403);
   });
 });
 
@@ -57,15 +74,19 @@ describe('2. Manipulerade profilanrop', () => {
     { roles: ['superadmin'] }, { verification: 'verifierad' }, { isAdmin: true }, { permissions: ['user.manage'] },
     { displayName: 'Ok', role: 'forare' }, { status: 'aktiv', displayName: 'X' },
   ])('avvisar %o med 400 och ändrar ingenting', async (payload) => {
-    const res = await call(ctx, bas, 'PATCH', '/me/profile', payload);
+    // Den som inte är verifierad får inte ens ändra sin profil.
+    expect((await call(ctx, bas, 'PATCH', '/me/profile', payload)).statusCode).toBe(403);
+    // Den som är verifierad får sitt manipulerade anrop avvisat.
+    const res = await call(ctx, member, 'PATCH', '/me/profile', payload);
     expect(res.statusCode).toBe(400);
     expect(await activeRoles(ctx, basId)).toEqual(['bas']);
+    expect(await activeRoles(ctx, memberId)).toEqual(['bas']);
     const [v] = await ctx.sql`SELECT status FROM user_verifications WHERE user_id = ${basId}`;
     expect(v!.status).toBe('ej_verifierad');
   });
 
   it('tillåter giltig profiländring', async () => {
-    const res = await call(ctx, bas, 'PATCH', '/me/profile', { displayName: 'Vanlig Användare' });
+    const res = await call(ctx, member, 'PATCH', '/me/profile', { displayName: 'Vanlig Användare' });
     expect(res.statusCode).toBe(200);
   });
 });
@@ -208,12 +229,12 @@ describe('7. Återkallad verifiering slutar gälla omedelbart', () => {
     const s = await sessionFor(ctx, ctx.superadminId);
     expect((await call(ctx, s, 'POST', `/admin/users/${id}/verification`, { action: 'aterkalla', note: 'Test' })).statusCode).toBe(200);
 
-    const after = await names();
-    expect(after).not.toContain('Förarchatt');
-    expect(after).not.toContain('Kvällsplanering');
-    expect(after).toContain('Fordonsfrågor'); // BAS-kanalen finns kvar
+    // Utan verifiering syns ingenting alls – inte heller de allmänna kanalerna.
+    const after = await call(ctx, driver, 'GET', '/channels');
+    expect(after.statusCode).toBe(403);
+    expect(after.json().error).toBe('ej_verifierad');
     const sess = (await call(ctx, driver, 'GET', '/auth/session')).json();
-    expect(sess.permissions).not.toContain('evening.view');
+    expect(sess.permissions).toEqual([]);
     expect(sess.roles).toEqual(['bas']);
     expect(await activeRoles(ctx, id)).toEqual(['bas']);
   });

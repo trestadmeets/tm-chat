@@ -26,7 +26,8 @@ try {
     ] as const;
     const ids: Record<string, string> = {};
     for (const [u, n] of people) ids[u] = await createAccount(tx, { username: u, displayName: n, passwordHash: h });
-    for (const u of ['erik', 'sara', 'ali']) {
+    // johan: verifierad men utan roller. maja: väntar på verifiering och ser därför ingenting.
+    for (const u of ['erik', 'sara', 'ali', 'johan']) {
       await tx`UPDATE user_verifications SET status = 'verifierad', changed_by = ${admin}, verified_at = now(), verified_by = ${admin} WHERE user_id = ${ids[u]!}`;
     }
     await tx`UPDATE user_verifications SET status = 'vantar_fysisk_verifiering', changed_by = ${admin} WHERE user_id = ${ids.maja!}`;

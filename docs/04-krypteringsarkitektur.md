@@ -133,7 +133,7 @@ Användare kan verifiera varandra med emoji-jämförelse eller QR-kod. Verifiera
 Inget av detta kan göras i det tysta, och inget av det ger tillgång till meddelanden som redan skickats.
 
 **Tester**
-- `apps/api/test/matrix.test.ts` kör mot en riktig Synapse: rum och behörigheter, att BAS bara når allmänna kanaler, att rollbyten och inaktivering slår igenom direkt, att förfalskade JWT och försök att gå runt API:t stoppas, DM och grupper.
+- `apps/api/test/matrix.test.ts` kör mot en riktig Synapse: rum och behörigheter, att den som inte är verifierad inte får någon chatt alls och att verifierade utan roller bara når allmänna kanaler, att rollbyten och inaktivering slår igenom direkt, att förfalskade JWT och försök att gå runt API:t stoppas, DM och grupper.
 - `e2e/` innehåller webbläsartester med flera samtidiga användare och enheter. De kontrollerar bland annat direkt i Synapses databas att ingen klartext finns där.
 
 **Inte klart än:** krypterade bilagor, fästa meddelanden, förslag vid @omnämnanden, lokal sökning i meddelanden, gruppbild, verifiering av andra användare (bara egna enheter verifieras i dag) och QR-verifiering.

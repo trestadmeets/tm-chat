@@ -9,7 +9,7 @@ import { requireAuth } from '../plugins/auth';
  * medlemskapet i de krypterade Matrix-rummen.
  */
 export default async function channelRoutes(app: FastifyInstance) {
-  app.get('/', { config: { access: 'authenticated' } }, async (req) => {
+  app.get('/', { config: { access: 'verified' } }, async (req) => {
     const { session, eff } = requireAuth(req);
     const showHidden = eff.permissions.includes('channel.manage');
     const rows = await app.sql<{

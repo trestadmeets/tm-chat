@@ -48,12 +48,12 @@ export default async function conversationRoutes(app: FastifyInstance) {
     return c;
   }
   async function activeUsers(tx: Tx, ids: string[]) {
-    const rows = await tx<{ id: string }[]>`SELECT id FROM users WHERE id = ANY(${ids}::uuid[]) AND status = 'aktiv'`;
-    if (rows.length !== new Set(ids).size) throw new HttpError(400, 'ogiltig_indata', 'En eller flera personer finns inte eller är inte aktiva.');
+    const rows = await tx<{ id: string }[]>`SELECT id FROM users WHERE id = ANY(${ids}::uuid[]) AND user_is_verified(id)`;
+    if (rows.length !== new Set(ids).size) throw new HttpError(400, 'ogiltig_indata', 'En eller flera personer finns inte, är inte aktiva eller är inte verifierade.');
   }
 
   // ─────────── Mina samtal ───────────
-  app.get('/', { config: { access: 'authenticated' } }, async (req) => {
+  app.get('/', { config: { access: 'verified' } }, async (req) => {
     const { session } = requireAuth(req);
     const rows = await sql<{ id: string; kind: string; name: string; description: string | null; matrixRoomId: string | null; isOwner: boolean; members: MemberRow[] }[]>`
       SELECT c.id, c.kind, c.name, c.description, c.matrix_room_id, m.is_owner,
@@ -80,7 +80,7 @@ export default async function conversationRoutes(app: FastifyInstance) {
     const rows = await sql`
       SELECT u.id, p.display_name, u.username
       FROM users u JOIN user_profiles p ON p.user_id = u.id
-      WHERE u.status = 'aktiv' AND u.id <> ${session.userId}
+      WHERE user_is_verified(u.id) AND u.id <> ${session.userId}
         AND (p.display_name ILIKE ${pattern} OR u.username ILIKE ${pattern})
       ORDER BY p.display_name LIMIT 20`;
     return { people: rows };
@@ -128,7 +128,7 @@ export default async function conversationRoutes(app: FastifyInstance) {
   });
 
   // ─────────── Ändra namn och beskrivning ───────────
-  app.patch<{ Params: { id: string } }>('/:id', { config: { access: 'authenticated' } }, async (req) => {
+  app.patch<{ Params: { id: string } }>('/:id', { config: { access: 'verified' } }, async (req) => {
     const { session, eff } = requireAuth(req);
     if (!matrix) throw chatOff();
     const b = parse(updateGroupBody, req.body);
@@ -148,7 +148,7 @@ export default async function conversationRoutes(app: FastifyInstance) {
   });
 
   // ─────────── Lägg till medlemmar ───────────
-  app.post<{ Params: { id: string } }>('/:id/members', { config: { access: 'authenticated' } }, async (req) => {
+  app.post<{ Params: { id: string } }>('/:id/members', { config: { access: 'verified' } }, async (req) => {
     const { session, eff } = requireAuth(req);
     if (!matrix) throw chatOff();
     const b = parse(addMembersBody, req.body);
@@ -168,7 +168,7 @@ export default async function conversationRoutes(app: FastifyInstance) {
   });
 
   // ─────────── Ta bort medlem, eller lämna själv ───────────
-  app.delete<{ Params: { id: string; userId: string } }>('/:id/members/:userId', { config: { access: 'authenticated' } }, async (req) => {
+  app.delete<{ Params: { id: string; userId: string } }>('/:id/members/:userId', { config: { access: 'verified' } }, async (req) => {
     const { session, eff } = requireAuth(req);
     if (!matrix) throw chatOff();
     if (!UUID_RE.test(req.params.userId)) throw notFound('Personen hittades inte');

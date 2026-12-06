@@ -194,10 +194,12 @@ export class MatrixService {
   }
 
   private async reconcileUserNow(userId: string) {
-    const [u] = await this.sql<{ status: string; matrixUserId: string | null }[]>`SELECT status, matrix_user_id FROM users WHERE id = ${userId}`;
+    const [u] = await this.sql<{ verified: boolean; matrixUserId: string | null }[]>`
+      SELECT user_is_verified(id) AS verified, matrix_user_id FROM users WHERE id = ${userId}`;
     if (!u?.matrixUserId) return; // Har aldrig öppnat chatten – inget att synka.
     const mxid = u.matrixUserId;
-    if (u.status !== 'aktiv') {
+    // Inaktiverat konto eller återkallad verifiering: ut ur alla rum och alla enheter loggas ut.
+    if (!u.verified) {
       await this.removeEverywhereNow(mxid);
       return;
     }

@@ -16,7 +16,7 @@ const chatOff = () => new HttpError(503, 'chatt_avstangd', 'Chatten är inte i g
 export default async function matrixRoutes(app: FastifyInstance) {
   const { matrix } = app.deps;
 
-  app.post('/login', { config: { access: 'authenticated', rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
+  app.post('/login', { config: { access: 'verified', rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
     const { session } = requireAuth(req);
     if (!matrix) throw chatOff();
     const userId = await matrix.ensureUser(session.userId);
@@ -30,7 +30,7 @@ export default async function matrixRoutes(app: FastifyInstance) {
    * Namn för chattens deltagare. Namnen kommer från Trestad, inte från Matrix,
    * så ingen kan byta visningsnamn i chatten och utge sig för att vara någon annan.
    */
-  app.get('/members', { config: { access: 'authenticated' } }, async () => {
+  app.get('/members', { config: { access: 'verified' } }, async () => {
     if (!matrix) throw chatOff();
     const rows = await app.sql<{ matrixUserId: string; displayName: string; username: string; status: string }[]>`
       SELECT u.matrix_user_id, p.display_name, u.username, u.status
@@ -56,7 +56,7 @@ export default async function matrixRoutes(app: FastifyInstance) {
    * Börja om med en ny krypteringsidentitet. Bara för den som tappat återställningsnyckeln och
    * alla inloggade enheter. Äldre meddelanden går då inte att läsa, och andra ser att identiteten bytts.
    */
-  app.post('/reset-identity', { config: { access: 'authenticated', rateLimit: { max: 5, timeWindow: '15 minutes' } } }, async (req) => {
+  app.post('/reset-identity', { config: { access: 'verified', rateLimit: { max: 5, timeWindow: '15 minutes' } } }, async (req) => {
     const { session } = requireAuth(req);
     if (!matrix) throw chatOff();
     const b = parse(chatResetIdentityBody, req.body);
@@ -71,7 +71,7 @@ export default async function matrixRoutes(app: FastifyInstance) {
   });
 
   /** Logga ut andra enheter från chatten. */
-  app.post('/devices/delete', { config: { access: 'authenticated', rateLimit: { max: 10, timeWindow: '15 minutes' } } }, async (req) => {
+  app.post('/devices/delete', { config: { access: 'verified', rateLimit: { max: 10, timeWindow: '15 minutes' } } }, async (req) => {
     const { session } = requireAuth(req);
     if (!matrix) throw chatOff();
     const b = parse(chatDeleteDevicesBody, req.body);

@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 import { api } from '@/lib/api';
+import { ScanIdCodeButton } from '@/components/admin/ScanIdCode';
 import { date, dateTime, roleName } from '@/lib/text';
 import { Avatar, Empty, ErrorBox, Input, PageHeader, Roles, VerificationStatus, cx } from '@/components/ui';
 
@@ -38,7 +39,7 @@ function Verifications() {
 
   return (
     <>
-      <PageHeader title="Verifieringar" description="Alla som har träffats och verifierats fysiskt, och vilka behörigheter de har fått. Öppna en person för att ändra något." />
+      <PageHeader title="Verifieringar" description="Alla som har träffats och verifierats fysiskt, och vilka behörigheter de har fått. Skanna personens QR-kod på plats, eller öppna en person för att ändra något." actions={<ScanIdCodeButton />} />
       <div role="tablist" aria-label="Urval" className="mb-5 flex gap-1 overflow-x-auto border-b border-linje">
         {TABS.map(([k, label]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => router.replace(`/admin/verifieringar?tab=${k}`)}

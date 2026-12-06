@@ -8,7 +8,8 @@
 4. **Servern avgör alltid.** Frontend döljer bara det användaren ändå inte får göra.
 5. **Roller kombineras additivt.** Effektiva behörigheter är unionen av alla aktiva roller plus individuella `allow`, minus individuella `deny`. Deny vinner.
 6. **Villkorade roller:** FÖRARE, KVÄLLSLISTA och SÄSONGSLISTA ger bara behörigheter när verifieringsstatusen är `verifierad`. Om verifieringen återkallas slutar rollerna verka direkt, även innan de formellt tas bort.
-7. **Utbyggbart:** Nya roller och nya behörighetsnycklar läggs till som data i databasen, inte som kod med `if role === ...`.
+7. **Ingenting syns före fysisk verifiering.** En person som inte är verifierad ser bara en väntevy med texten "Kontakta en administratör för verifiering på plats" och en personlig QR-kod. Servern lämnar inte ut kanaler, samtal, chatt eller några behörigheter till personen, inte ens via individuella undantag. Efter verifieringen får personen de allmänna kanalerna, direktmeddelanden och grupper (BAS), och administratören ger därefter de roller personen ska ha.
+8. **Utbyggbart:** Nya roller och nya behörighetsnycklar läggs till som data i databasen, inte som kod med `if role === ...`.
 
 ## 2. Roller
 
@@ -29,7 +30,7 @@
 
 ## 3. Behörighetsnycklar och standardtilldelning
 
-✓ = ingår i rollen. Behörigheterna är kumulativa i praktiken eftersom användaren alltid har BAS.
+✓ = ingår i rollen. Behörigheterna är kumulativa i praktiken eftersom användaren alltid har BAS. **Även BAS-behörigheterna och de allmänna kanalerna gäller först när personen är fysiskt verifierad.**
 
 | Behörighet | BAS | FÖR | KVÄ | SÄS | MOD | ADM | SUP |
 |---|---|---|---|---|---|---|---|
@@ -92,10 +93,10 @@ När en roll återkallas sker följande i ordning:
 ## 6. Verifieringsflöde (endast administratör)
 
 ```
-Registrering via inbjudan ──► BAS + status "ej_verifierad"
+Registrering via inbjudan ──► BAS + status "ej_verifierad"  (appen visar bara väntevyn + QR-kod)
                                         │  (admin träffar personen fysiskt)
                                         ▼
-       Adminpanel → Verifieringar → öppna användaren
+       Adminpanel → Verifieringar → [Skanna QR-kod] eller öppna användaren
          ├─ [Markera väntar på fysisk verifiering]   (valfritt, bara admin)
          ├─ [Verifiera person]          → "verifierad"
          ├─ [Avslå verifiering]         → "avslagen"
@@ -104,6 +105,8 @@ Registrering via inbjudan ──► BAS + status "ej_verifierad"
          ☐ FÖRARE   ☐ KVÄLLSLISTA   ☐ SÄSONGSLISTA   ☐ MODERATOR
        Varje ändring: bekräftelsedialog + valfri intern anteckning → revisionslogg
 ```
+
+**QR-koden** identifierar bara personen. Den är signerad av servern, gäller i fem minuter (en gammal skärmbild fungerar inte) och kan bara slås upp av den som har behörigheten `verification.manage`. Skanningen ändrar ingenting och loggas i revisionsloggen. Administratören kontrollerar sedan personen på plats och trycker på Verifiera person. Det är ingen ansökan: användaren kan inte skicka något med koden.
 
 Verifieringsöversikten i adminpanelen har flikar för: Ej verifierade · Verifierade · Förare · Kvällslistan · Säsongslistan · Avslagna · Återkallade. Varje rad visar profilbild, namn, användarnamn, roller, status, datum för senaste verifiering och ansvarig administratör.
 

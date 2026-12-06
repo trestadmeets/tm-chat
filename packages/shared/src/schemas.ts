@@ -48,6 +48,8 @@ export const reasonBody = z.object({ reason: note }).strict();
 
 const verificationActionKeys = Object.keys(VERIFICATION_ACTIONS) as [VerificationAction, ...VerificationAction[]];
 export const verificationBody = z.object({ action: z.enum(verificationActionKeys), note }).strict();
+/** QR-koden som en administratör skannar vid fysisk verifiering. */
+export const scanIdCodeBody = z.object({ code: z.string().min(10).max(200) }).strict();
 
 export const assignRoleBody = z.object({
   role: z.enum(ASSIGNABLE_ROLE_KEYS as [string, ...string[]]),
