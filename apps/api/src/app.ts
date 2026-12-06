@@ -1,0 +1,104 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import cookie from '@fastify/cookie';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
+import websocket from '@fastify/websocket';
+import { Redis } from 'ioredis';
+import type { Config } from './config';
+import { createSql, type Sql } from './db';
+import { FieldCipher } from './crypto';
+import { HttpError } from './errors';
+import { PermissionService } from './services/permissions';
+import { EventBus } from './services/events';
+import authPlugin from './plugins/auth';
+import authRoutes from './routes/auth';
+import meRoutes from './routes/me';
+import channelRoutes from './routes/channels';
+import adminRoutes from './routes/admin';
+import wsRoutes from './routes/ws';
+
+export interface Deps {
+  config: Config;
+  sql: Sql;
+  redis: Redis;
+  redisSub: () => Redis;
+  permissionService: PermissionService;
+  events: EventBus;
+  cipher: FieldCipher;
+}
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    deps: Deps;
+    sql: Sql;
+  }
+}
+
+export function createDeps(config: Config): Deps {
+  const sql = createSql(config.DATABASE_URL);
+  const redis = new Redis(config.REDIS_URL, { maxRetriesPerRequest: 2 });
+  return {
+    config,
+    sql,
+    redis,
+    redisSub: () => new Redis(config.REDIS_URL),
+    permissionService: new PermissionService(sql, redis),
+    events: new EventBus(redis),
+    cipher: new FieldCipher(config.APP_ENCRYPTION_KEY),
+  };
+}
+
+export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: opts.logger ?? false,
+    trustProxy: deps.config.TRUST_PROXY === 'true',
+    bodyLimit: 64 * 1024,
+    // Loggar aldrig cookies eller lösenord
+    disableRequestLogging: false,
+  });
+  app.decorate('deps', deps);
+  app.decorate('sql', deps.sql);
+
+  await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } } });
+  await app.register(cookie);
+  await app.register(rateLimit, {
+    global: true,
+    max: 300,
+    timeWindow: '1 minute',
+    redis: deps.redis,
+    nameSpace: 'rl:',
+    errorResponseBuilder: (_req, ctx) => ({
+      statusCode: 429,
+      error: 'for_manga_anrop',
+      message: `För många anrop. Försök igen om ${Math.ceil(ctx.ttl / 1000)} sekunder.`,
+    }),
+  });
+  await app.register(websocket);
+  await app.register(authPlugin);
+
+  app.setErrorHandler((err, req, reply) => {
+    if (err instanceof HttpError) {
+      return reply.status(err.status).send({ error: err.code, message: err.message, details: err.details });
+    }
+    const e = err as { statusCode?: number; code?: string; message: string; error?: string };
+    if (e.statusCode === 429) return reply.status(429).send({ error: 'for_manga_anrop', message: e.message });
+    // Postgres-fel från säkerhetstriggers och constraints
+    if (e.code === '42501') return reply.status(403).send({ error: 'atkomst_nekad', message: e.message });
+    if (e.code === '23514') return reply.status(409).send({ error: 'regel_bruten', message: e.message });
+    if (e.code === '23505') return reply.status(409).send({ error: 'finns_redan', message: 'Det finns redan en post med dessa uppgifter.' });
+    if (e.statusCode && e.statusCode >= 400 && e.statusCode < 500) {
+      return reply.status(e.statusCode).send({ error: 'ogiltig_begaran', message: 'Ogiltig begäran' });
+    }
+    req.log.error(err);
+    return reply.status(500).send({ error: 'serverfel', message: 'Ett oväntat fel inträffade.' });
+  });
+  app.setNotFoundHandler((_req, reply) => reply.status(404).send({ error: 'hittades_inte', message: 'Hittades inte' }));
+
+  app.get('/health', { config: { access: 'public' } }, async () => ({ ok: true }));
+  await app.register(authRoutes, { prefix: '/auth' });
+  await app.register(meRoutes, { prefix: '/me' });
+  await app.register(channelRoutes, { prefix: '/channels' });
+  await app.register(adminRoutes, { prefix: '/admin' });
+  await app.register(wsRoutes);
+  return app;
+}
