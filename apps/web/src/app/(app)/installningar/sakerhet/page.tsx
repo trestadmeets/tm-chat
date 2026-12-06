@@ -6,6 +6,7 @@ import { api } from '@/lib/api';
 import { SESSION_KEY, useAccountGate, useSession } from '@/lib/session';
 import { dateTime } from '@/lib/text';
 import { Button, ErrorBox, Field, Input } from '@/components/ui';
+import { ChatDevices } from '@/components/chat/ChatDevices';
 
 function Section({ title, children, lead }: { title: string; lead?: string; children: React.ReactNode }) {
   return (
@@ -175,6 +176,11 @@ export default function SecuritySettings() {
         </Section>
       ) : null}
       {!gate ? <Section title="Inloggade enheter" lead="Logga ut enheter du inte känner igen."><Sessions /></Section> : null}
+      {!gate ? (
+        <Section title="Enheter i chatten" lead="Varje enhet har egna krypteringsnycklar. Bara verifierade enheter får nycklar till nya meddelanden.">
+          <ChatDevices />
+        </Section>
+      ) : null}
     </div>
   );
 }

@@ -9,11 +9,20 @@ import { revokeAllSessions } from '../services/sessions';
 import { beginEnrollment, confirmEnrollment, disableMfa, verifySecondFactor } from '../services/mfa';
 import { MFA_REQUIRED_RANK } from '../services/permissions';
 import { audit, securityLog } from '../services/audit';
+import { issueIdCode } from '../services/idcode';
 
 export default async function meRoutes(app: FastifyInstance) {
   const sql = app.sql;
   const { cipher } = app.deps;
   const incomplete = { access: 'authenticated' as const, allowIncompleteAccount: true };
+
+  // Personlig QR-kod att visa för en administratör vid fysisk verifiering. Bara för den som
+  // ännu inte är verifierad. Koden ändrar ingenting – den visar bara vem man är.
+  app.get('/id-code', { config: { access: 'authenticated', rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
+    const { session, eff } = requireAuth(req);
+    if (eff.verified) throw new HttpError(409, 'redan_verifierad', 'Du är redan verifierad.');
+    return issueIdCode(app.deps.config.APP_ENCRYPTION_KEY, session.userId);
+  });
 
   // Endast visningsnamn, statusrad och tema. Schemat är strikt: fält som
   // "roles", "verification" eller "isAdmin" avvisas med 400.

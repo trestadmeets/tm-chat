@@ -30,6 +30,34 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Starta Synapse (för chattesterna)
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          SYNAPSE_DB_PASSWORD: ci-synapse
+          MATRIX_SERVER_NAME: localhost
+          MATRIX_PUBLIC_BASEURL: http://127.0.0.1:8008/
+          MATRIX_JWT_SECRET: ci-jwt-secret-0123456789abcdef0123456789
+          MATRIX_AS_TOKEN: ci-as-token-0123456789abcdef0123456789
+          MATRIX_HS_TOKEN: ci-hs-token-0123456789abcdef0123456789
+          SYNAPSE_MACAROON_SECRET: ci-macaroon
+          SYNAPSE_FORM_SECRET: ci-form
+          SYNAPSE_RC_LOGIN_PER_SECOND: "50"
+          SYNAPSE_RC_LOGIN_BURST: "500"
+        run: |
+          python -m venv /tmp/synapse-venv
+          /tmp/synapse-venv/bin/pip install -q "matrix-synapse[postgres]==1.166.0" authlib
+          sh infra/synapse/init-db.sh
+          /tmp/synapse-venv/bin/python infra/synapse/render.py /tmp/synapse
+          cd /tmp/synapse
+          PYTHONPATH=$GITHUB_WORKSPACE/infra/synapse/modules /tmp/synapse-venv/bin/python -m synapse.app.homeserver -c homeserver.yaml --generate-keys
+          PYTHONPATH=$GITHUB_WORKSPACE/infra/synapse/modules nohup /tmp/synapse-venv/bin/python -m synapse.app.homeserver -c homeserver.yaml > /tmp/synapse.log 2>&1 &
+          for i in $(seq 60); do curl -fsS http://127.0.0.1:8008/health && exit 0; sleep 2; done
+          cat /tmp/synapse.log; exit 1
       - name: Typkontroll
         run: pnpm typecheck
       - name: Kontrollera att grunddata är genererad från koden
@@ -41,6 +69,13 @@ jobs:
         env:
           TEST_DATABASE_ADMIN_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
           TEST_REDIS_URL: redis://127.0.0.1:6379/15
+          TEST_MATRIX_URL: http://127.0.0.1:8008
+          TEST_MATRIX_SERVER_NAME: localhost
+          TEST_MATRIX_JWT_SECRET: ci-jwt-secret-0123456789abcdef0123456789
+          TEST_MATRIX_AS_TOKEN: ci-as-token-0123456789abcdef0123456789
+      - name: Synapse-logg vid fel
+        if: failure()
+        run: tail -n 200 /tmp/synapse.log || true
       - name: Bygg webbappen
         run: pnpm --filter @tm/web build
       - name: Sårbarhetskontroll av beroenden

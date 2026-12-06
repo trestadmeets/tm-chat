@@ -8,7 +8,8 @@
 4. **Servern avgör alltid.** Frontend döljer bara det användaren ändå inte får göra.
 5. **Roller kombineras additivt.** Effektiva behörigheter är unionen av alla aktiva roller plus individuella `allow`, minus individuella `deny`. Deny vinner.
 6. **Villkorade roller:** FÖRARE, KVÄLLSLISTA och SÄSONGSLISTA ger bara behörigheter när verifieringsstatusen är `verifierad`. Om verifieringen återkallas slutar rollerna verka direkt, även innan de formellt tas bort.
-7. **Utbyggbart:** Nya roller och nya behörighetsnycklar läggs till som data i databasen, inte som kod med `if role === ...`.
+7. **Ingenting syns före fysisk verifiering.** En person som inte är verifierad ser bara en väntevy med texten "Kontakta en administratör för verifiering på plats" och en personlig QR-kod. Servern lämnar inte ut kanaler, samtal, chatt eller några behörigheter till personen, inte ens via individuella undantag. Efter verifieringen får personen de allmänna kanalerna, direktmeddelanden och grupper (BAS), och administratören ger därefter de roller personen ska ha.
+8. **Utbyggbart:** Nya roller och nya behörighetsnycklar läggs till som data i databasen, inte som kod med `if role === ...`.
 
 ## 2. Roller
 
@@ -29,7 +30,7 @@
 
 ## 3. Behörighetsnycklar och standardtilldelning
 
-✓ = ingår i rollen. Behörigheterna är kumulativa i praktiken eftersom användaren alltid har BAS.
+✓ = ingår i rollen. Behörigheterna är kumulativa i praktiken eftersom användaren alltid har BAS. **Även BAS-behörigheterna och de allmänna kanalerna gäller först när personen är fysiskt verifierad.**
 
 | Behörighet | BAS | FÖR | KVÄ | SÄS | MOD | ADM | SUP |
 |---|---|---|---|---|---|---|---|
@@ -39,6 +40,7 @@
 | `group.create_private` | ✓ | | | | | | |
 | `channel.driver.read` / `.write` (Förarchatt, Intern information) | | ✓ | | | | ✓ | ✓ |
 | `driver.self.view` (egen förarprofil) | | ✓ | | | | | |
+| `competition.view` / `competition.join` (se tävlingar, anmäla sig) | | ✓ | | | | ✓ (view) | ✓ (view) |
 | `driver.registry.view` (lista förare, utan reg.nr och kontaktuppgifter) | | ✓ | | | | ✓ | ✓ |
 | `evening.view` + kanalen Kvällsplanering | | | ✓ | | | ✓ | ✓ |
 | `season.view` + kanalen Säsongsinformation | | | | ✓ | | ✓ | ✓ |
@@ -56,6 +58,7 @@
 | `evening.manage` / `season.manage` | | | | | | ✓ | ✓ |
 | `driver.registry.manage`, `driver.sensitive.read` (reg.nr, kontakt), `driver.notes.read` | | | | | | ✓ | ✓ |
 | `invitation.manage` | | | | | | ✓ | ✓ |
+| `competition.manage` (öppna och ändra event, serviceavgift) / `competition.payments` (skanna, godkänna, neka) | | | | | | ✓ | ✓ |
 | `audit.view`, `stats.view` | | | | | | ✓ | ✓ |
 | `channel.admin.read` (Administratörschatt) | | | | | | ✓ | ✓ |
 | `settings.platform.manage` | | | | | | ✓ | ✓ |
@@ -92,10 +95,10 @@ När en roll återkallas sker följande i ordning:
 ## 6. Verifieringsflöde (endast administratör)
 
 ```
-Registrering via inbjudan ──► BAS + status "ej_verifierad"
+Registrering via inbjudan ──► BAS + status "ej_verifierad"  (appen visar bara väntevyn + QR-kod)
                                         │  (admin träffar personen fysiskt)
                                         ▼
-       Adminpanel → Verifieringar → öppna användaren
+       Adminpanel → Verifieringar → [Skanna QR-kod] eller öppna användaren
          ├─ [Markera väntar på fysisk verifiering]   (valfritt, bara admin)
          ├─ [Verifiera person]          → "verifierad"
          ├─ [Avslå verifiering]         → "avslagen"
@@ -105,9 +108,34 @@ Registrering via inbjudan ──► BAS + status "ej_verifierad"
        Varje ändring: bekräftelsedialog + valfri intern anteckning → revisionslogg
 ```
 
+**QR-koden** identifierar bara personen. Den är signerad av servern, gäller i fem minuter (en gammal skärmbild fungerar inte) och kan bara slås upp av den som har behörigheten `verification.manage`. Skanningen ändrar ingenting och loggas i revisionsloggen. Administratören kontrollerar sedan personen på plats och trycker på Verifiera person. Det är ingen ansökan: användaren kan inte skicka något med koden.
+
 Verifieringsöversikten i adminpanelen har flikar för: Ej verifierade · Verifierade · Förare · Kvällslistan · Säsongslistan · Avslagna · Återkallade. Varje rad visar profilbild, namn, användarnamn, roller, status, datum för senaste verifiering och ansvarig administratör.
 
-## 7. Säkerhetstester som skrivs (krav för godkänd fas)
+## 7. Tävlingar (buy-in och prispott)
+
+Administratörer öppnar ett event med namn, beskrivning, buy-in, serviceavgift i procent och (valfritt) max antal förare. Prispotten räknas fram av databasen: summan av godkända buy-ins minus serviceavgiften (avgiften avrundas nedåt till hela kronor). Alla med tillgång ser potten och antal betalda live; bara crew ser inbetalt, avgift, reservationer och registreringsnummer.
+
+```
+Förare: Gå med → bilmärke, bilmodell, reg.nr → OBS: platsen reserveras i 5 minuter
+        → QR-kod + "Kontakta crew för betalning" + nedräkning
+Crew:   Skanna betalning → förare, bil, reg.nr, belopp, tid kvar → Godkänn / Neka
+        Ingen betalning inom 5 minuter → platsen släpps, föraren har ingen plats
+```
+
+Reglerna ligger i databasen (triggern `competition_entry_rules`), inte bara i API:t:
+
+- Bara fysiskt verifierade med rollen FÖRARE kan anmäla sig, och bara medan anmälan är öppen.
+- En anmälan börjar alltid som reserverad; reservationstiden sätts av databasen till exakt fem minuter och kan inte förlängas.
+- En aktiv anmälan per person och tävling. Den sista platsen kan inte tas av två samtidigt (raden för tävlingen låses).
+- Bara någon annan än föraren kan godkänna eller neka – inte heller en administratör kan godkänna sin egen betalning. En utgången reservation kan inte godkännas.
+- Buy-in kan inte ändras när någon har betalat. Belopp, bil och förare kan inte ändras i efterhand.
+- Registreringsnumret lagras krypterat (AES-256-GCM) och visas bara för crew.
+- Betalkoden är signerad av servern och gäller bara under reservationen. Skanning, godkännande, nekande, nya event och ändringar loggas i revisionsloggen.
+
+Det finns ingen ansökan om förarrollen här: den som inte är förare ser inga tävlingar alls.
+
+## 8. Säkerhetstester som skrivs (krav för godkänd fas)
 
 Varje test körs mot det riktiga API:t och den riktiga databasen.
 

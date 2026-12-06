@@ -1,13 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import type postgres from 'postgres';
-import { auditQuery, createInvitationBody, verificationTabQuery, PERMISSIONS, ROLES, ASSIGNABLE_ROLE_KEYS, type Permission } from '@tm/shared';
+import { auditQuery, createInvitationBody, scanIdCodeBody, verificationTabQuery, PERMISSIONS, ROLES, ASSIGNABLE_ROLE_KEYS, type Permission } from '@tm/shared';
 import { parse } from '../../validate';
 import { withTx } from '../../db';
-import { notFound } from '../../errors';
+import { HttpError, notFound } from '../../errors';
 import { requireAuth } from '../../plugins/auth';
 import { randomToken, sha256 } from '../../crypto';
 import { audit } from '../../services/audit';
 import { likePattern, UUID_RE } from '../../services/admin';
+import { readIdCode } from '../../services/idcode';
 
 export default async function miscRoutes(app: FastifyInstance) {
   const sql = app.sql;
@@ -103,6 +104,22 @@ export default async function miscRoutes(app: FastifyInstance) {
       avslagna: sql`AND v.status = 'avslagen'`,
     }[q.tab];
     return { tab: q.tab, rows: await base(where) };
+  });
+
+  // ─────────── Skanna personens QR-kod vid fysisk verifiering ───────────
+  // Ger bara tillbaka vem koden tillhör. Själva verifieringen görs sedan med en vanlig åtgärd.
+  app.post('/verifications/scan', { config: { access: { permission: 'verification.manage' }, rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
+    const { session } = requireAuth(req);
+    const { code } = parse(scanIdCodeBody, req.body);
+    const userId = readIdCode(app.deps.config.APP_ENCRYPTION_KEY, code);
+    if (!userId) throw new HttpError(400, 'ogiltig_kod', 'Koden är ogiltig eller har gått ut. Be personen visa en ny.');
+    const [u] = await sql<{ id: string; username: string; displayName: string; verification: string }[]>`
+      SELECT u.id, u.username, p.display_name, v.status AS verification
+      FROM users u JOIN user_profiles p ON p.user_id = u.id JOIN user_verifications v ON v.user_id = u.id
+      WHERE u.id = ${userId} AND u.status = 'aktiv'`;
+    if (!u) throw notFound();
+    await audit(sql, { actorId: session.userId, action: 'verifiering.qr_skannad', targetUserId: u.id, targetType: 'user', targetId: u.id, ip: req.ipPrefix });
+    return { user: u };
   });
 
   // ─────────── Inbjudningar (ger alltid endast BAS) ───────────

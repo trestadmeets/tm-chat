@@ -1,0 +1,159 @@
+// Tävling från början till slut: admin öppnar ett event, förare anmäler sig och får en QR-kod,
+// crew skannar koden och godkänner eller nekar. Prispotten uppdateras live hos alla.
+// Kör mot en nyåterställd utvecklingsmiljö (pnpm dev:reset).
+const crypto = require('node:crypto');
+const { chromium } = require('playwright');
+const { BASE, shot } = require('./common.cjs');
+const S = shot('tavling-');
+const log = (...a) => console.log(...a);
+const fail = (m) => { throw new Error(m); };
+
+/** TOTP (SHA1, 6 siffror, 30 s) – samma som en autentiseringsapp. */
+function totp(base32) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const ch of base32.replace(/=+$/, '').toUpperCase()) bits += alphabet.indexOf(ch).toString(2).padStart(5, '0');
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const h = crypto.createHmac('sha1', key).update(counter).digest();
+  const o = h[h.length - 1] & 0xf;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0');
+}
+
+async function login(browser, username, viewport) {
+  const ctx = await browser.newContext({ viewport: viewport ?? { width: 1360, height: 860 }, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  page.errors = [];
+  page.on('pageerror', (e) => page.errors.push(e.message));
+  await page.goto(`${BASE}/logga-in`);
+  await page.waitForSelector('button:has-text("Logga in"):not([disabled])');
+  await page.getByLabel('Användarnamn').fill(username);
+  await page.getByLabel('Lösenord').fill('utveckling-1234');
+  await page.getByRole('button', { name: 'Logga in' }).click();
+  await page.waitForURL((u) => !u.pathname.startsWith('/logga-in'));
+  return page;
+}
+
+async function crewScan(admin, code) {
+  await admin.getByRole('button', { name: 'Skanna betalning' }).first().click();
+  await admin.getByLabel('Eller klistra in koden').fill(code);
+  await admin.getByRole('button', { name: 'Sök upp' }).click();
+  await admin.getByTestId('betalning').waitFor();
+}
+
+async function join(page, carMake, carModel, regPlate) {
+  await page.getByLabel('Bilmärke').fill(carMake);
+  await page.getByLabel('Bilmodell').fill(carModel);
+  await page.getByLabel('Registreringsnummer').fill(regPlate);
+  await page.getByRole('button', { name: 'Reservera plats' }).click();
+  await page.getByText('Kontakta crew för betalning').waitFor();
+  const qr = page.getByTestId('betal-qr');
+  await qr.waitFor();
+  const code = await qr.getAttribute('data-code');
+  if (!/^TMB1\./.test(code)) fail(`Oväntad betalkod: ${code}`);
+  return code;
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  const name = `Kvällsstegen ${Date.now() % 10000}`;
+
+  // ── Admin: tvåstegsverifiering och nytt event ──
+  const admin = await login(browser, 'admin');
+  await admin.goto(`${BASE}/installningar/sakerhet`);
+  await admin.getByRole('button', { name: 'Aktivera tvåstegsverifiering' }).click();
+  const secret = (await admin.getByText(/^Nyckel:/).textContent()).replace('Nyckel:', '').trim();
+  await admin.getByLabel('Kod från appen').fill(totp(secret));
+  await admin.getByRole('button', { name: 'Aktivera', exact: true }).click();
+  await admin.getByText('Aktiverad.').first().waitFor();
+
+  await admin.goto(`${BASE}/admin/tavlingar`);
+  await admin.getByRole('button', { name: 'Nytt event' }).click();
+  await admin.getByLabel('Namn på eventet').fill(name);
+  await admin.getByLabel('Beskrivning').fill('Stegen körs efter mörkrets inbrott. Samling 21:00.');
+  await admin.getByLabel('Buy-in (kr)').fill('300');
+  await admin.getByLabel('Serviceavgift (%)').fill('10');
+  await admin.getByLabel('Max antal förare').fill('3');
+  await admin.getByText('2 700 kr i prispott').waitFor(); // förhandsberäkningen för 10 förare
+  await admin.screenshot({ path: S + '01-nytt-event.png' });
+  await admin.getByRole('button', { name: 'Öppna eventet' }).click();
+  await admin.waitForURL(/\/admin\/tavlingar\/[0-9a-f-]{36}$/);
+  await admin.getByRole('heading', { name }).waitFor();
+  log('Admin öppnade eventet med buy-in 300 kr och 10 % serviceavgift: OK');
+
+  // ── Erik (förare, mobil): anmäler sig ──
+  const mobile = { width: 390, height: 844 };
+  const erik = await login(browser, 'erik', mobile);
+  await erik.getByRole('link', { name: 'Tävlingar' }).click();
+  await erik.getByRole('link', { name: new RegExp(name) }).click();
+  await erik.getByTestId('prispott').waitFor();
+  if ((await erik.getByTestId('prispott').textContent()).trim() !== '0 kr') fail('Potten borde vara 0 kr');
+  // OBS om reservationen syns innan man anmäler sig.
+  await erik.getByText(/Din plats reserveras i\s*5 minuter/).waitFor();
+  await erik.screenshot({ path: S + '02-ga-med.png', fullPage: true });
+  const erikCode = await join(erik, 'Volvo', '240', 'abc 123');
+  await erik.getByText(/Din plats reserveras i\s*5 minuter/).waitFor();
+  const t = await erik.getByTestId('nedrakning').textContent();
+  if (!/^[45]:\d\d$/.test(t)) fail(`Nedräkningen visar ${t}`);
+  await erik.screenshot({ path: S + '03-qr.png', fullPage: true });
+  log(`Förare fick QR-kod och nedräkning (${t}) med OBS om 5 minuter: OK`);
+
+  // ── Crew: skannar och godkänner ──
+  await crewScan(admin, erikCode);
+  const card = admin.getByTestId('betalning');
+  await card.getByText('ABC123').waitFor();
+  await card.getByText('300 kr').waitFor();
+  await card.getByText('Volvo 240').waitFor();
+  await admin.screenshot({ path: S + '04-skannad.png' });
+  await admin.getByRole('button', { name: 'Godkänn' }).click();
+  await admin.getByText('Erik Johansson är med. Betalningen är godkänd.').waitFor();
+  await admin.keyboard.press('Escape');
+  await admin.getByTestId('statistik').getByText('270 kr').waitFor();
+  log('Crew skannade och godkände, potten 270 kr (300 kr minus 10 %): OK');
+
+  // Föraren ser det direkt, utan att ladda om.
+  await erik.getByText('Du är med!').waitFor({ timeout: 15000 });
+  if ((await erik.getByTestId('prispott').textContent()).trim() !== '270 kr') fail('Potten uppdaterades inte live hos föraren');
+  await erik.screenshot({ path: S + '05-med.png', fullPage: true });
+  log('Föraren ser "Du är med!" och potten 270 kr live: OK');
+
+  // ── Sara: anmäler sig, crew nekar ──
+  const sara = await login(browser, 'sara', mobile);
+  await sara.goto(`${BASE}/tavlingar`);
+  await sara.getByRole('link', { name: new RegExp(name) }).click();
+  const saraCode = await join(sara, 'Saab', '900', 'XYZ-789');
+  await crewScan(admin, saraCode);
+  await admin.getByRole('button', { name: 'Neka' }).click();
+  await admin.getByText('Betalningen för Sara Lind nekades.').waitFor();
+  await admin.keyboard.press('Escape');
+  await sara.getByText('Betalningen nekades').waitFor({ timeout: 15000 });
+  log('Crew nekade, föraren ser det och har ingen plats: OK');
+
+  // Samma kod igen går inte att godkänna.
+  await crewScan(admin, saraCode);
+  if (await admin.getByRole('button', { name: 'Godkänn' }).count()) fail('Nekad anmälan kan godkännas igen');
+  await admin.keyboard.press('Escape');
+
+  // En förfalskad kod avvisas.
+  await admin.getByRole('button', { name: 'Skanna betalning' }).first().click();
+  await admin.getByLabel('Eller klistra in koden').fill(saraCode.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A')));
+  await admin.getByRole('button', { name: 'Sök upp' }).click();
+  await admin.getByText('Det här är ingen giltig betalningskod.').waitFor();
+  await admin.keyboard.press('Escape');
+  log('Redan avgjord och förfalskad kod kan inte godkännas: OK');
+
+  await admin.getByRole('table').getByText('ABC123').waitFor();
+  await admin.screenshot({ path: S + '06-admin.png', fullPage: true });
+
+  // ── Johan: verifierad men inte förare – ser inga tävlingar ──
+  const johan = await login(browser, 'johan');
+  if (await johan.getByRole('link', { name: 'Tävlingar' }).count()) fail('Johan ser Tävlingar utan förarroll');
+  const status = await johan.evaluate(async () => (await fetch('/api/competitions')).status);
+  if (status !== 403) fail(`/api/competitions gav ${status} för johan`);
+  log('Utan förarroll syns inga tävlingar, inte heller via API:t: OK');
+
+  for (const p of [admin, erik, sara, johan]) if (p.errors.length) log('Sidfel:', p.errors.slice(0, 3));
+  await browser.close();
+  log('Klart.');
+})().catch((e) => { console.error(e); process.exit(1); });

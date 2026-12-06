@@ -10,7 +10,8 @@ export function proxy(request: NextRequest) {
   const ws = process.env.NEXT_PUBLIC_WS_URL ? new URL(process.env.NEXT_PUBLIC_WS_URL).origin : '';
   const csp = [
     `default-src 'self'`,
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? ` 'unsafe-eval'` : ''}`,
+    // wasm-unsafe-eval: krypteringen (vodozemac) körs som WebAssembly. Tillåter inte eval av JavaScript.
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval'${isDev ? ` 'unsafe-eval'` : ''}`,
     `style-src-elem 'self' ${isDev ? `'unsafe-inline'` : `'nonce-${nonce}'`}`,
     `style-src-attr 'unsafe-inline'`,
     `img-src 'self' blob: data:`,
@@ -33,7 +34,7 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [{
-    source: '/((?!api|_next/static|_next/image|favicon.ico|icon.svg|manifest.webmanifest).*)',
+    source: '/((?!api|_matrix|_next/static|_next/image|favicon.ico|icon.svg|manifest.webmanifest).*)',
     missing: [{ type: 'header', key: 'next-router-prefetch' }, { type: 'header', key: 'purpose', value: 'prefetch' }],
   }],
 };

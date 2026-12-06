@@ -58,7 +58,7 @@ Säker lagring (SSSS) på servern
 - Användaren kan själv logga ut och ta bort en enhet under **Inställningar → Säkerhet → Enheter**.
 - En administratör kan **återkalla alla sessioner och enheter** för en användare och inaktivera kontot, utan att läsa ett enda meddelande. Backend gör tre saker:
   1. Trestad-sessioner återkallas.
-  2. Matrix-enheter och access-token raderas via Synapse Admin API.
+  2. Användarens Matrix-enheter och access-token raderas (via Application Service-API:t, inte Synapse Admin API, som inte används alls).
   3. Användaren tas bort ur alla rum.
 
   Övriga medlemmars klienter roterar då Megolm-nycklarna, så att nya meddelanden inte kan läsas med de gamla nycklarna.
@@ -84,9 +84,10 @@ Användare kan verifiera varandra med emoji-jämförelse eller QR-kod. Verifiera
 
 **Motåtgärder:**
 - Trestad-backend erbjuder ingen funktion för att gå med i andras DM.
-- Synapse Admin API nås bara internt (ej exponerat via Caddy).
-- All användning av Admin API loggas i revisionsloggen.
-- Klienten varnar tydligt vid nya medlemmar och overifierade enheter.
+- Det finns inga administratörskonton i Synapse. `/_synapse/*` och federation nås inte utifrån.
+- Klienten skickar bara nycklar till enheter som ägaren har korssignerat.
+- Klienten varnar och stoppar skrivfältet när en medlems krypteringsidentitet byts, tills användaren bekräftat (se §11).
+- Tjänstekontot ska aldrig ha någon krypteringsenhet. Får det en, stoppar klienten chatten helt (se §11).
 
 ## 9. Begränsningar med E2EE som du måste känna till
 
@@ -107,3 +108,33 @@ Användare kan verifiera varandra med emoji-jämförelse eller QR-kod. Verifiera
 | Trestad-databasen | Nattlig `pg_dump` + WAL-arkivering, krypterad med `age` innan den lämnar servern, lagrad i EU, retention 30 dagar |
 | Synapse-databas och media | Samma metod. Innehållet är redan chiffertext. |
 | Test | Återställningsövning varje kvartal (Fas 6 innehåller den första) |
+
+## 11. Så är det byggt (Fas 3)
+
+**Server**
+- Synapse körs privat: ingen federation, ingen registrering, inga lösenord. Den enda inloggningen är en JWT som Trestad-API:t utfärdar (giltig i 60 sekunder) till en inloggad, aktiv användare.
+- Matrix-id:t är `@tm-<Trestad-id>:<domän>` och ändras aldrig. Namn och bild hämtas från Trestad, inte från Matrix.
+- Trestad-API:t styr rum och medlemskap via ett tjänstekonto (Application Service). En Synapse-modul (`infra/synapse/modules/trestad_rules.py`) ser till att **bara tjänstekontot** kan skapa rum, bjuda in, ändra behörighetsnivåer, kryptering, synlighet för historik och anslutningsregler. Ingen kan gå med i ett rum utan inbjudan.
+- Vem som ska vara med i ett rum räknas ut i Trestads databas (`user_channel_access` för kanaler, `user_conversations` för DM och grupper). Ändras en roll, en verifiering eller en individuell behörighet, eller inaktiveras kontot, stäms rummen av direkt. Dessutom stäms allt av vid start och var tionde minut.
+- Rum skapas med kryptering, endast inbjudan och historik synlig från att man gått med. Megolm-nyckeln byts efter 500 meddelanden eller en vecka, och alltid när någon lämnar.
+
+**Klient**
+- matrix-js-sdk med rust-kryptot (vodozemac). Nycklarna lagras i webbläsarens IndexedDB och raderas vid utloggning.
+- Första gången skapas korssigneringsnycklar, en återställningsnyckel och en krypterad säkerhetskopia av meddelandenycklarna.
+- En ny enhet verifieras med återställningsnyckeln eller med emoji-jämförelse mot en redan verifierad enhet. Efter verifieringen hämtas nyckeln till säkerhetskopian och äldre meddelanden låses upp.
+- "Börja om" (ny identitet utan återställningsnyckel) kräver Trestad-lösenordet och går via API:t, som loggar händelsen. Äldre meddelanden blir oläsbara.
+- Enheter listas under Inställningar → Säkerhet. Att logga ut en annan enhet kräver lösenordet.
+
+**Kvarvarande risk: den som kontrollerar servern.** Tjänstekontots nyckel ger tekniskt sett möjlighet att agera som vilken användare som helst gentemot Synapse. Det används bara för medlemskap och rumsinställningar, men en angripare med full serveråtkomst skulle kunna:
+1. *Lägga till en enhet för en användare.* Andra klienter skickar inga nycklar till den, eftersom den inte är korssignerad.
+2. *Byta en användares krypteringsidentitet.* Alla som chattar med personen får en varning och måste bekräfta innan de kan skriva igen. Ingen äldre historik följer med.
+3. *Ge tjänstekontot en enhet.* Klienten stoppar då chatten helt med ett larm.
+
+Inget av detta kan göras i det tysta, och inget av det ger tillgång till meddelanden som redan skickats.
+
+**Tester**
+- `apps/api/test/matrix.test.ts` kör mot en riktig Synapse: rum och behörigheter, att den som inte är verifierad inte får någon chatt alls och att verifierade utan roller bara når allmänna kanaler, att rollbyten och inaktivering slår igenom direkt, att förfalskade JWT och försök att gå runt API:t stoppas, DM och grupper.
+- `e2e/` innehåller webbläsartester med flera samtidiga användare och enheter. De kontrollerar bland annat direkt i Synapses databas att ingen klartext finns där.
+
+**Inte klart än:** krypterade bilagor, fästa meddelanden, förslag vid @omnämnanden, lokal sökning i meddelanden, gruppbild, verifiering av andra användare (bara egna enheter verifieras i dag) och QR-verifiering.
+

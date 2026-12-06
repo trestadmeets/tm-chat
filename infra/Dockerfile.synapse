@@ -1,0 +1,6 @@
+# Synapse med Trestads regler. Konfigurationen skapas från mallarna vid varje start,
+# så att hemligheter bara finns i miljön och aldrig i avbildningen.
+FROM matrixdotorg/synapse:v1.166.0
+COPY infra/synapse/ /trestad/
+ENV PYTHONPATH=/trestad/modules
+ENTRYPOINT ["/trestad/entrypoint.sh"]

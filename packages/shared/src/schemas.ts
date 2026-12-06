@@ -48,6 +48,8 @@ export const reasonBody = z.object({ reason: note }).strict();
 
 const verificationActionKeys = Object.keys(VERIFICATION_ACTIONS) as [VerificationAction, ...VerificationAction[]];
 export const verificationBody = z.object({ action: z.enum(verificationActionKeys), note }).strict();
+/** QR-koden som en administratör skannar vid fysisk verifiering. */
+export const scanIdCodeBody = z.object({ code: z.string().min(10).max(200) }).strict();
 
 export const assignRoleBody = z.object({
   role: z.enum(ASSIGNABLE_ROLE_KEYS as [string, ...string[]]),
@@ -84,3 +86,72 @@ export const auditQuery = z.object({
   targetUserId: z.string().uuid().optional(),
   before: z.coerce.number().int().positive().optional(),
 }).strict();
+
+// ─────────── Krypterad chatt ───────────
+const signingKey = z.object({
+  user_id: z.string().max(255),
+  usage: z.array(z.string().max(32)).max(4),
+  keys: z.record(z.string().max(128), z.string().max(128)),
+  signatures: z.record(z.string().max(255), z.record(z.string().max(128), z.string().max(256))).optional(),
+}).strict();
+
+/** Ny krypteringsidentitet (bara publika nycklar). Kräver lösenordet. */
+export const chatResetIdentityBody = z.object({
+  password: z.string().min(1).max(256),
+  keys: z.object({ master_key: signingKey, self_signing_key: signingKey, user_signing_key: signingKey }).strict(),
+}).strict();
+
+/** Logga ut andra enheter från chatten. Kräver lösenordet. */
+export const chatDeleteDevicesBody = z.object({
+  password: z.string().min(1).max(256),
+  deviceIds: z.array(z.string().min(1).max(255)).min(1).max(100),
+}).strict();
+
+// ─────────── Direktmeddelanden och grupper ───────────
+const conversationName = z.string().trim().min(1, 'Ange ett namn').max(80);
+const conversationDescription = z.string().trim().max(1024).nullable().optional();
+
+export const peopleQuery = z.object({ q: z.string().trim().max(64).optional() }).strict();
+export const createDmBody = z.object({ userId: z.uuid() }).strict();
+export const createGroupBody = z.object({
+  name: conversationName,
+  description: conversationDescription,
+  memberIds: z.array(z.uuid()).min(1, 'Välj minst en person').max(49),
+}).strict();
+export const updateGroupBody = z.object({ name: conversationName.optional(), description: conversationDescription }).strict();
+export const addMembersBody = z.object({ userIds: z.array(z.uuid()).min(1).max(49) }).strict();
+
+// ─────────── Tävlingar ───────────
+/** Belopp i hela kronor. Lagras som öre. */
+const kronor = z.number().int('Ange hela kronor').min(1, 'Buy-in måste vara minst 1 kr').max(1_000_000);
+/** Serviceavgift i procent med högst två decimaler, 0–50 %. */
+const feePercent = z.number().min(0).max(50, 'Högst 50 %').refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, 'Högst två decimaler');
+const competitionName = z.string().trim().min(2, 'Ange ett namn').max(80);
+const competitionDescription = z.string().trim().max(2000).nullable().optional();
+
+export const createCompetitionBody = z.object({
+  name: competitionName,
+  description: competitionDescription,
+  buyIn: kronor,
+  serviceFeePercent: feePercent,
+  maxEntries: z.number().int().min(1).max(10000).nullable().optional(),
+}).strict();
+export const updateCompetitionBody = z.object({
+  name: competitionName.optional(),
+  description: competitionDescription,
+  buyIn: kronor.optional(),
+  serviceFeePercent: feePercent.optional(),
+  maxEntries: z.number().int().min(1).max(10000).nullable().optional(),
+  status: z.enum(['oppen', 'stangd', 'avslutad']).optional(),
+}).strict();
+
+/** Registreringsnummer: bokstäver och siffror, mellanslag och bindestreck tas bort. */
+export const normalizePlate = (v: string) => v.toUpperCase().replace(/[\s-]/g, '');
+export const joinCompetitionBody = z.object({
+  carMake: z.string().trim().min(1, 'Ange bilmärke').max(40),
+  carModel: z.string().trim().min(1, 'Ange bilmodell').max(40),
+  regPlate: z.string().transform(normalizePlate).pipe(z.string().regex(/^[A-ZÅÄÖ0-9]{2,10}$/, 'Ange registreringsnumret med bokstäver och siffror')),
+}).strict();
+
+export const scanPaymentBody = z.object({ code: z.string().min(10).max(200) }).strict();
+export const paymentDecisionBody = z.object({ decision: z.enum(['godkann', 'neka']) }).strict();

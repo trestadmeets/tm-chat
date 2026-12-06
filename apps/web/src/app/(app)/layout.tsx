@@ -2,8 +2,11 @@
 import { useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { Menu } from 'lucide-react';
-import { RequireSession } from '@/lib/session';
+import { RequireSession, useAccountGate, useSession } from '@/lib/session';
+import { ChatProvider } from '@/lib/chat/context';
+import { IncomingVerification } from '@/components/chat/DeviceVerification';
 import { Gate } from '@/components/Gate';
+import { AwaitingVerification } from '@/components/AwaitingVerification';
 import { Rail } from '@/components/Rail';
 import { ChannelList } from '@/components/ChannelList';
 import { cx } from '@/components/ui';
@@ -33,10 +36,35 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
+/** Chatten startar först när kontot är klart (lösenord bytt och tvåstegsverifiering aktiverad om det krävs). */
+function Chat({ children }: { children: ReactNode }) {
+  const s = useSession();
+  const gate = useAccountGate();
+  if (gate) return <>{children}</>;
+  return (
+    <ChatProvider userId={s.user.id}>
+      <IncomingVerification />
+      {children}
+    </ChatProvider>
+  );
+}
+
+/**
+ * Den som inte är fysiskt verifierad ser bara väntevyn (och, om det krävs, sidan där man byter
+ * sitt tillfälliga lösenord). Servern stoppar ändå allt annat; detta är bara vad som visas.
+ */
+function Verified({ children }: { children: ReactNode }) {
+  const s = useSession();
+  const gate = useAccountGate();
+  if (s.verification === 'verifierad') return <Chat><Shell>{children}</Shell></Chat>;
+  if (gate) return <main className="min-h-dvh bg-asfalt">{children}</main>;
+  return <AwaitingVerification />;
+}
+
 export default function AppLayout({ children }: { children: ReactNode }) {
   return (
     <RequireSession>
-      <Gate><Shell>{children}</Shell></Gate>
+      <Gate><Verified>{children}</Verified></Gate>
     </RequireSession>
   );
 }

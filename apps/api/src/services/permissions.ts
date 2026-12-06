@@ -2,7 +2,8 @@ import type { Redis } from 'ioredis';
 import type { Permission, RoleKey } from '@tm/shared';
 import type { Sql, Tx } from '../db';
 
-export interface Effective { permissions: Permission[]; roles: RoleKey[]; rank: number }
+/** verified: aktivt konto som en administratör har verifierat fysiskt. Utan det syns ingenting i appen. */
+export interface Effective { permissions: Permission[]; roles: RoleKey[]; rank: number; verified: boolean }
 
 /**
  * Effektiva behörigheter beräknas av databasfunktionen effective_permissions()
@@ -14,7 +15,7 @@ export class PermissionService {
   constructor(private sql: Sql, private redis: Redis) {}
 
   async get(userId: string, permVersion: number): Promise<Effective> {
-    const key = `perm:${userId}:${permVersion}`;
+    const key = `perm2:${userId}:${permVersion}`;
     const cached = await this.redis.get(key);
     if (cached) return JSON.parse(cached) as Effective;
     const eff = await PermissionService.compute(this.sql, userId);
@@ -25,7 +26,9 @@ export class PermissionService {
   static async compute(sql: Sql | Tx, userId: string): Promise<Effective> {
     const perms = await sql<{ key: Permission }[]>`SELECT key FROM effective_permissions(${userId}) ORDER BY key`;
     const roles = await sql<{ key: RoleKey; rank: number }[]>`SELECT key, rank FROM effective_roles(${userId}) ORDER BY rank`;
+    const [v] = await sql<{ ok: boolean }[]>`SELECT user_is_verified(${userId}) AS ok`;
     return {
+      verified: v!.ok,
       permissions: perms.map((p) => p.key),
       roles: roles.map((r) => r.key),
       rank: roles.reduce((m, r) => Math.max(m, r.rank), 0),

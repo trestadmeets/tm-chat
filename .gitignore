@@ -11,3 +11,7 @@ playwright-report/
 test-results/
 dump.rdb
 *.tsbuildinfo
+.dev/
+__pycache__/
+*.pyc
+e2e/skarmbilder/

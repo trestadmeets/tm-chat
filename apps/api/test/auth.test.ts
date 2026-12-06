@@ -145,7 +145,9 @@ describe('Konto skapat av administratör', () => {
     const a = await authFromLogin(await login('skapad', temp));
     expect((await call(ctx, a, 'GET', '/channels')).json().error).toBe('byt_losenord');
     expect((await call(ctx, a, 'POST', '/me/password', { currentPassword: temp, newPassword: 'ett-nytt-langt-losenord' })).statusCode).toBe(200);
-    expect((await call(ctx, a, 'GET', '/channels')).statusCode).toBe(200);
+    // Lösenordet är bytt, men ingenting syns förrän personen verifierats på plats.
+    expect((await call(ctx, a, 'GET', '/auth/session')).statusCode).toBe(200);
+    expect((await call(ctx, a, 'GET', '/channels')).json().error).toBe('ej_verifierad');
   });
 });
 

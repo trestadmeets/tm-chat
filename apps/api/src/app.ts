@@ -10,12 +10,16 @@ import { FieldCipher } from './crypto';
 import { HttpError } from './errors';
 import { PermissionService } from './services/permissions';
 import { EventBus } from './services/events';
+import { MatrixService, matrixConfigFrom } from './services/matrix';
 import authPlugin from './plugins/auth';
 import authRoutes from './routes/auth';
 import meRoutes from './routes/me';
 import channelRoutes from './routes/channels';
 import adminRoutes from './routes/admin';
 import wsRoutes from './routes/ws';
+import matrixRoutes from './routes/matrix';
+import conversationRoutes from './routes/conversations';
+import competitionRoutes from './routes/competitions';
 
 export interface Deps {
   config: Config;
@@ -25,6 +29,8 @@ export interface Deps {
   permissionService: PermissionService;
   events: EventBus;
   cipher: FieldCipher;
+  /** null när chatten inte är konfigurerad */
+  matrix: MatrixService | null;
 }
 
 declare module 'fastify' {
@@ -37,14 +43,25 @@ declare module 'fastify' {
 export function createDeps(config: Config): Deps {
   const sql = createSql(config.DATABASE_URL);
   const redis = new Redis(config.REDIS_URL, { maxRetriesPerRequest: 2 });
+  const events = new EventBus(redis);
+  const mcfg = matrixConfigFrom(config);
+  const matrix = mcfg ? new MatrixService(mcfg, sql) : null;
+  if (matrix) {
+    // Rolländringar, inaktiverade konton och återkallade sessioner slår igenom i chatten direkt.
+    events.onUserEvent((userId, event) => {
+      const job = event.type === 'session.revoked' ? matrix.logoutDevices(userId) : matrix.reconcileUser(userId);
+      job.catch((err) => console.error('Matrix-synk misslyckades', userId, err));
+    });
+  }
   return {
     config,
     sql,
     redis,
     redisSub: () => new Redis(config.REDIS_URL),
     permissionService: new PermissionService(sql, redis),
-    events: new EventBus(redis),
+    events,
     cipher: new FieldCipher(config.APP_ENCRYPTION_KEY),
+    matrix,
   };
 }
 
@@ -99,6 +116,9 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Pro
   await app.register(meRoutes, { prefix: '/me' });
   await app.register(channelRoutes, { prefix: '/channels' });
   await app.register(adminRoutes, { prefix: '/admin' });
+  await app.register(matrixRoutes, { prefix: '/matrix' });
+  await app.register(conversationRoutes, { prefix: '/conversations' });
+  await app.register(competitionRoutes, { prefix: '/competitions' });
   await app.register(wsRoutes);
   return app;
 }

@@ -9,6 +9,13 @@ const schema = z.object({
   API_PORT: z.coerce.number().int().default(4000),
   API_HOST: z.string().default('127.0.0.1'),
   TRUST_PROXY: z.enum(['true', 'false']).default('false'),
+  // Matrix (krypterad chatt). Saknas MATRIX_INTERNAL_URL är chatten avstängd.
+  MATRIX_INTERNAL_URL: z.string().url().optional(),
+  MATRIX_SERVER_NAME: z.string().min(1).optional(),
+  MATRIX_PUBLIC_BASEURL: z.string().url().optional(),
+  MATRIX_BOT_LOCALPART: z.string().regex(/^[a-z0-9._=-]+$/).default('trestad'),
+  MATRIX_JWT_SECRET: z.string().min(32).optional(),
+  MATRIX_AS_TOKEN: z.string().min(32).optional(),
 });
 
 export type Config = z.infer<typeof schema> & { isProd: boolean; cookieName: string; secureCookies: boolean };
@@ -20,6 +27,11 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new Error(`Felaktig konfiguration:\n${msg}`);
   }
   const c = parsed.data;
+  const matrixKeys = ['MATRIX_INTERNAL_URL', 'MATRIX_SERVER_NAME', 'MATRIX_PUBLIC_BASEURL', 'MATRIX_JWT_SECRET', 'MATRIX_AS_TOKEN'] as const;
+  const setKeys = matrixKeys.filter((k) => c[k]);
+  if (setKeys.length > 0 && setKeys.length < matrixKeys.length) {
+    throw new Error(`Felaktig konfiguration: Matrix kräver alla av ${matrixKeys.join(', ')}`);
+  }
   const secure = c.PUBLIC_ORIGIN.startsWith('https://');
   if (c.NODE_ENV === 'production' && !secure) throw new Error('PUBLIC_ORIGIN måste använda https i produktion');
   return {

@@ -1,0 +1,15 @@
+{
+  "name": "@tm/e2e",
+  "private": true,
+  "description": "Webbl\u00e4sartester av den krypterade chatten mot en k\u00f6rande utvecklingsmilj\u00f6.",
+  "scripts": {
+    "chatt": "node chat.cjs",
+    "samtal": "node samtal.cjs",
+    "verifiering": "node verifiering.cjs",
+    "tavling": "node tavling.cjs"
+  },
+  "dependencies": {
+    "playwright": "1.63.0",
+    "postgres": "^3.4.7"
+  }
+}
