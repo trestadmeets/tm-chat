@@ -1,0 +1,32 @@
+import { z } from 'zod';
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  DATABASE_URL: z.string().url(),
+  REDIS_URL: z.string().url(),
+  APP_ENCRYPTION_KEY: z.string().refine((v) => Buffer.from(v, 'base64').length === 32, 'APP_ENCRYPTION_KEY måste vara 32 byte i base64'),
+  PUBLIC_ORIGIN: z.string().url(),
+  API_PORT: z.coerce.number().int().default(4000),
+  API_HOST: z.string().default('127.0.0.1'),
+  TRUST_PROXY: z.enum(['true', 'false']).default('false'),
+});
+
+export type Config = z.infer<typeof schema> & { isProd: boolean; cookieName: string; secureCookies: boolean };
+
+export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
+  const parsed = schema.safeParse(env);
+  if (!parsed.success) {
+    const msg = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('\n');
+    throw new Error(`Felaktig konfiguration:\n${msg}`);
+  }
+  const c = parsed.data;
+  const secure = c.PUBLIC_ORIGIN.startsWith('https://');
+  if (c.NODE_ENV === 'production' && !secure) throw new Error('PUBLIC_ORIGIN måste använda https i produktion');
+  return {
+    ...c,
+    isProd: c.NODE_ENV === 'production',
+    secureCookies: secure,
+    // __Host- kräver Secure och fungerar därför bara över https
+    cookieName: secure ? '__Host-tm_session' : 'tm_session',
+  };
+}

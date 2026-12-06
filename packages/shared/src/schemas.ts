@@ -1,0 +1,86 @@
+import { z } from 'zod';
+import { ASSIGNABLE_ROLE_KEYS, PERMISSION_KEYS, VERIFICATION_ACTIONS, type VerificationAction } from './permissions';
+
+/**
+ * Alla scheman är .strict(): okända fält (t.ex. "roles", "isAdmin") avvisas
+ * med 400 i stället för att ignoreras tyst.
+ */
+export const username = z.string().trim().toLowerCase()
+  .regex(/^[a-z0-9_.-]{3,32}$/, 'Användarnamnet får bara innehålla a–z, 0–9, _ . - och vara 3–32 tecken');
+export const password = z.string().min(12, 'Lösenordet måste vara minst 12 tecken').max(256);
+export const displayName = z.string().trim().min(1, 'Ange ett namn').max(64);
+export const totpCode = z.string().trim().regex(/^\d{6}$/, 'Ange den sexsiffriga koden');
+export const recoveryCode = z.string().trim().regex(/^[a-z0-9]{5}-[a-z0-9]{5}$/i);
+const note = z.string().trim().max(1000).optional();
+
+export const loginBody = z.object({
+  username: z.string().trim().toLowerCase().min(1).max(64),
+  password: z.string().min(1).max(256),
+  totp: z.union([totpCode, recoveryCode]).optional(),
+}).strict();
+
+export const registerBody = z.object({
+  invite: z.string().min(20).max(128),
+  username,
+  displayName,
+  email: z.string().trim().toLowerCase().email().max(254).optional(),
+  password,
+}).strict();
+
+export const updateOwnProfileBody = z.object({
+  displayName: displayName.optional(),
+  statusText: z.string().trim().max(128).nullable().optional(),
+  theme: z.enum(['mork', 'ljus', 'system']).optional(),
+}).strict();
+
+export const changePasswordBody = z.object({ currentPassword: z.string().min(1).max(256), newPassword: password }).strict();
+export const mfaEnableBody = z.object({ code: totpCode }).strict();
+export const mfaDisableBody = z.object({ password: z.string().min(1).max(256), code: totpCode }).strict();
+
+export const adminCreateUserBody = z.object({
+  username, displayName, email: z.string().trim().toLowerCase().email().max(254).optional(),
+}).strict();
+export const adminUpdateUserBody = z.object({
+  displayName: displayName.optional(),
+  email: z.string().trim().toLowerCase().email().max(254).nullable().optional(),
+}).strict();
+export const reasonBody = z.object({ reason: note }).strict();
+
+const verificationActionKeys = Object.keys(VERIFICATION_ACTIONS) as [VerificationAction, ...VerificationAction[]];
+export const verificationBody = z.object({ action: z.enum(verificationActionKeys), note }).strict();
+
+export const assignRoleBody = z.object({
+  role: z.enum(ASSIGNABLE_ROLE_KEYS as [string, ...string[]]),
+  note,
+}).strict();
+
+export const overrideBody = z.object({
+  permission: z.enum(PERMISSION_KEYS as [string, ...string[]]),
+  effect: z.enum(['allow', 'deny']),
+}).strict();
+
+export const createInvitationBody = z.object({
+  email: z.string().trim().toLowerCase().email().max(254).optional(),
+  maxUses: z.number().int().min(1).max(100).default(1),
+  expiresInHours: z.number().int().min(1).max(24 * 30).default(72),
+}).strict();
+
+export const userListQuery = z.object({
+  q: z.string().trim().max(64).optional(),
+  role: z.string().max(32).optional(),
+  status: z.enum(['aktiv', 'inaktiverad', 'raderad']).optional(),
+  verification: z.string().max(32).optional(),
+  page: z.coerce.number().int().min(1).max(10000).default(1),
+}).strict();
+
+export const verificationTabQuery = z.object({
+  tab: z.enum(['ej_verifierade', 'verifierade', 'forare', 'kvallslista', 'sasongslista', 'avslagna', 'aterkallade']).default('ej_verifierade'),
+  q: z.string().trim().max(64).optional(),
+}).strict();
+
+export const auditQuery = z.object({
+  q: z.string().trim().max(64).optional(),
+  action: z.string().max(64).optional(),
+  targetUserId: z.string().uuid().optional(),
+  before: z.coerce.number().int().positive().optional(),
+}).strict();
