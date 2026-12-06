@@ -6,9 +6,19 @@ export type UserEvent =
   | { type: 'session.revoked' }
   | { type: 'account.disabled' };
 
+type Listener = (userId: string, event: UserEvent) => void;
+
 export class EventBus {
+  private listeners: Listener[] = [];
   constructor(private pub: Redis) {}
+
+  /** Lyssnare i samma process, t.ex. synken av rumsmedlemskap i Matrix. */
+  onUserEvent(fn: Listener) {
+    this.listeners.push(fn);
+  }
+
   async toUser(userId: string, event: UserEvent) {
+    for (const fn of this.listeners) fn(userId, event);
     await this.pub.publish(`user:${userId}`, JSON.stringify(event));
   }
 }

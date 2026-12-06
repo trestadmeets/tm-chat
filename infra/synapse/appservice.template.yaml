@@ -1,0 +1,14 @@
+# Trestads tjänstekonto. Skapar Matrix-konton och rum och sköter medlemskap
+# när roller ändras. Tokens är hemliga och finns bara i API:t och Synapse.
+id: trestad
+url: null
+as_token: "${MATRIX_AS_TOKEN}"
+hs_token: "${MATRIX_HS_TOKEN}"
+sender_localpart: "${MATRIX_BOT_LOCALPART}"
+rate_limited: false
+namespaces:
+  users:
+    - exclusive: false
+      regex: "@.*:${MATRIX_SERVER_NAME_REGEX}"
+  aliases: []
+  rooms: []

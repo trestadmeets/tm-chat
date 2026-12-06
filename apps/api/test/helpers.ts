@@ -22,7 +22,7 @@ export interface Ctx {
   close: () => Promise<void>;
 }
 
-export async function createCtx(): Promise<Ctx> {
+export async function createCtx(opts: { env?: Record<string, string> } = {}): Promise<Ctx> {
   const name = `tm_test_${randomBytes(4).toString('hex')}`;
   const admin = postgres(TEST_ENV.adminUrl, { max: 1, onnotice: () => {} });
   await admin.unsafe(`CREATE DATABASE ${name} TEMPLATE ${TEST_ENV.template} OWNER ${TEST_ENV.migratorUser}`);
@@ -35,6 +35,7 @@ export async function createCtx(): Promise<Ctx> {
     REDIS_URL: TEST_ENV.redisUrl,
     APP_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
     PUBLIC_ORIGIN: ORIGIN,
+    ...opts.env,
   });
   const deps = createDeps(config);
   await deps.redis.flushdb();
