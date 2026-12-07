@@ -30,6 +30,11 @@ export class EventBus {
     await this.pub.publish('broadcast', JSON.stringify({ type: 'poll.changed', id: pollId }));
   }
 
+  /** Till alla inloggade: en lista har ändrats. Bara vilken lista – klienten hämtar med sina egna behörigheter. */
+  async listChanged(list: 'kvallar' | 'sasonger' | 'forare') {
+    await this.pub.publish('broadcast', JSON.stringify({ type: 'list.changed', list }));
+  }
+
   async toUser(userId: string, event: UserEvent) {
     for (const fn of this.listeners) fn(userId, event);
     await this.pub.publish(`user:${userId}`, JSON.stringify(event));

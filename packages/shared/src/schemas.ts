@@ -236,3 +236,87 @@ export const pollBallotBody = z.object({
   iv: b64u(10, 30),
   ciphertext: b64u(16, 400),
 }).strict();
+
+// ─────────── Listor (Fas 4) ───────────
+export const EVENING_STATUS = { planerad: 'Planerad', bekraftad: 'Bekräftad', genomford: 'Genomförd', installd: 'Inställd' } as const;
+export const EVENING_PART = { forare: 'Förare', deltagare: 'Deltagare' } as const;
+export const EVENING_PARTICIPANT_STATUS = { anmald_av_admin: 'Anmäld', bekraftad: 'Bekräftad', reserv: 'Reserv', franvarande: 'Frånvarande' } as const;
+export const SEASON_STATUS = { kommande: 'Kommande', aktiv: 'Aktiv', avslutad: 'Avslutad' } as const;
+export const SEASON_PARTICIPANT_STATUS = { aktiv: 'Aktiv', inaktiv: 'Inaktiv' } as const;
+export const DRIVER_STATUS = { aktiv: 'Aktiv', vilande: 'Vilande', avstangd: 'Avstängd' } as const;
+
+const keys = <T extends Record<string, string>>(o: T) => Object.keys(o) as [keyof T & string, ...(keyof T & string)[]];
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Ange datum som ÅÅÅÅ-MM-DD')
+  .refine((v) => { const d = new Date(`${v}T00:00:00Z`); return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(v); }, 'Datumet finns inte');
+/** Valfri text: saknas → ändras inte (undefined), tom → tas bort (null). */
+const optText = (max: number) => z.string().trim().max(max).nullable().optional().transform((v) => (v === undefined ? undefined : v || null));
+
+export const listPeopleQuery = z.object({ q: z.string().trim().max(64).optional(), role: z.enum(['forare']).optional() }).strict();
+
+export const eveningQuery = z.object({
+  from: isoDate.optional(), to: isoDate.optional(), status: z.enum(keys(EVENING_STATUS)).optional(),
+}).strict();
+export const createEveningBody = z.object({
+  date: isoDate,
+  title: z.string().trim().min(1, 'Ange en titel').max(100),
+  description: optText(2000),
+  internalNote: optText(2000),
+}).strict();
+export const updateEveningBody = z.object({
+  date: isoDate.optional(),
+  title: z.string().trim().min(1, 'Ange en titel').max(100).optional(),
+  description: optText(2000),
+  internalNote: optText(2000),
+  status: z.enum(keys(EVENING_STATUS)).optional(),
+}).strict();
+export const addEveningParticipantBody = z.object({
+  userId: z.uuid(),
+  part: z.enum(keys(EVENING_PART)),
+  status: z.enum(keys(EVENING_PARTICIPANT_STATUS)).default('anmald_av_admin'),
+  note: optText(300),
+}).strict();
+export const updateEveningParticipantBody = z.object({
+  part: z.enum(keys(EVENING_PART)).optional(),
+  status: z.enum(keys(EVENING_PARTICIPANT_STATUS)).optional(),
+  note: optText(300),
+}).strict();
+
+export const seasonQuery = z.object({ q: z.string().trim().max(64).optional(), status: z.enum(keys(SEASON_STATUS)).optional() }).strict();
+export const createSeasonBody = z.object({
+  name: z.string().trim().min(1, 'Ange ett namn').max(80),
+  description: optText(2000),
+  startsOn: isoDate,
+  endsOn: isoDate,
+}).strict().refine((b) => b.endsOn >= b.startsOn, { message: 'Slutdatum kan inte vara före startdatum', path: ['endsOn'] });
+export const updateSeasonBody = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  description: optText(2000),
+  startsOn: isoDate.optional(),
+  endsOn: isoDate.optional(),
+  status: z.enum(keys(SEASON_STATUS)).optional(),
+}).strict();
+export const addSeasonParticipantBody = z.object({
+  userId: z.uuid(), status: z.enum(keys(SEASON_PARTICIPANT_STATUS)).default('aktiv'), note: optText(300),
+}).strict();
+export const updateSeasonParticipantBody = z.object({
+  status: z.enum(keys(SEASON_PARTICIPANT_STATUS)).optional(), note: optText(300),
+}).strict();
+
+export const driverQuery = z.object({ q: z.string().trim().max(64).optional(), status: z.enum(keys(DRIVER_STATUS)).optional() }).strict();
+const plate = z.string().transform(normalizePlate).pipe(z.string().regex(/^[A-ZÅÄÖ0-9]{2,10}$/, 'Ange registreringsnumret med bokstäver och siffror'));
+export const createDriverBody = z.object({
+  userId: z.uuid(),
+  vehicle: z.string().trim().min(1, 'Ange bilmärke').max(60),
+  vehicleModel: z.string().trim().min(1, 'Ange modell').max(60),
+  regNumber: plate.nullable().optional(),
+  contact: optText(200),
+  status: z.enum(keys(DRIVER_STATUS)).default('aktiv'),
+}).strict();
+export const updateDriverBody = z.object({
+  vehicle: z.string().trim().min(1).max(60).optional(),
+  vehicleModel: z.string().trim().min(1).max(60).optional(),
+  regNumber: plate.nullable().optional(),
+  contact: optText(200),
+  status: z.enum(keys(DRIVER_STATUS)).optional(),
+}).strict();
+export const driverNoteBody = z.object({ body: z.string().trim().min(1, 'Skriv något').max(2000) }).strict();

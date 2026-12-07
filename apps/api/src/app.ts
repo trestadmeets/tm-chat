@@ -21,6 +21,7 @@ import matrixRoutes from './routes/matrix';
 import conversationRoutes from './routes/conversations';
 import competitionRoutes from './routes/competitions';
 import pollRoutes from './routes/polls';
+import listRoutes from './routes/lists';
 
 export interface Deps {
   config: Config;
@@ -124,6 +125,7 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Pro
   await app.register(conversationRoutes, { prefix: '/conversations' });
   await app.register(competitionRoutes, { prefix: '/competitions' });
   await app.register(pollRoutes, { prefix: '/polls' });
+  await app.register(listRoutes, { prefix: '/lists' });
   await app.register(wsRoutes);
   return app;
 }
