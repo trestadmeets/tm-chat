@@ -18,6 +18,7 @@
 | R14 | Personuppgifter (GDPR) | Böter, förtroendeskada | Dataminimering (reg.nr och kontakt är valfria och krypteras på fältnivå). Export och radering av egna data. Behandlingsregister. Hosting i EU. Gallringsregler för loggar (förslag: säkerhetslogg 12 månader). |
 | R15 | Beroenden med sårbarheter | Intrång via tredjepartskod | Låsfil, `pnpm audit` och Dependabot i CI. Strix-skanning i CI (finns installerad) för varje pull request. |
 | R16 | Synapse Admin API exponeras | Full kontroll över chattservern | Nås bara på det interna Docker-nätverket. Admin-token finns bara i API-tjänstens miljö. All användning loggas. |
+| R17 | Testmiljöns snabbinloggning hamnar i produktion | Vem som helst loggar in som vilket konto som helst | Routerna `/dev/*` registreras bara med `DEV_SNABBINLOGGNING=på`, och API:t vägrar starta med flaggan om `NODE_ENV` inte är `development` eller om adressen är https. Produktionens compose sätter `NODE_ENV=production`. Testas automatiskt (`dev.test.ts`). |
 
 ## Saker som måste bestämmas innan Fas 2
 

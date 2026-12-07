@@ -1,6 +1,7 @@
 // Fästa meddelanden, @omnämnanden och lokal sökning.
-// Erik äger en grupp och kan fästa; Sara är medlem och kan inte. I en vanlig kanal kan ingen av dem fästa.
+// Admin äger en grupp (bara administratörer skapar grupper) och kan fästa; Sara är medlem och kan inte. I en vanlig kanal kan ingen av dem fästa.
 // Sara nämner Erik med @-förslaget; omnämnandet markeras hos Erik och syns inte i klartext på servern.
+const crypto = require('node:crypto');
 const { chromium } = require('playwright');
 const postgres = require('postgres');
 const { BASE, SYNAPSE_DB_URL, shot } = require('./common.cjs');
@@ -8,7 +9,20 @@ const S = shot('fasta-');
 const log = (...a) => console.log(...a);
 const fail = (m) => { throw new Error(m); };
 
-async function login(browser, username) {
+/** TOTP (SHA1, 6 siffror, 30 s) – samma som en autentiseringsapp. */
+function totp(base32) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const ch of base32.replace(/=+$/, '').toUpperCase()) bits += alphabet.indexOf(ch).toString(2).padStart(5, '0');
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const h = crypto.createHmac('sha1', key).update(counter).digest();
+  const o = h[h.length - 1] & 0xf;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0');
+}
+
+async function login(browser, username, mfa = false) {
   const ctx = await browser.newContext({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   page.errors = [];
@@ -18,7 +32,16 @@ async function login(browser, username) {
   await page.getByLabel('Användarnamn').fill(username);
   await page.getByLabel('Lösenord').fill('utveckling-1234');
   await page.getByRole('button', { name: 'Logga in' }).click();
-  await page.waitForURL(`${BASE}/`);
+  await page.waitForURL((u) => !u.pathname.startsWith('/logga-in'));
+  if (mfa) {
+    await page.goto(`${BASE}/installningar/sakerhet`);
+    await page.getByRole('button', { name: 'Aktivera tvåstegsverifiering' }).click();
+    const secret = (await page.getByText(/^Nyckel:/).textContent()).replace('Nyckel:', '').trim();
+    await page.getByLabel('Kod från appen').fill(totp(secret));
+    await page.getByRole('button', { name: 'Aktivera', exact: true }).click();
+    await page.getByText('Aktiverad.').first().waitFor();
+    await page.goto(`${BASE}/`);
+  }
   await page.getByRole('link', { name: /Fordonsfrågor/ }).click();
   await page.getByRole('button', { name: 'Skapa återställningsnyckel' }).click({ timeout: 60000 });
   await page.getByTestId('aterstallningsnyckel').waitFor({ timeout: 60000 });
@@ -38,7 +61,7 @@ async function send(page, text) {
   const t = Date.now();
   const browser = await chromium.launch();
   const sdb = postgres(SYNAPSE_DB_URL, { max: 1, onnotice: () => {} });
-  const [erik, sara] = await Promise.all([login(browser, 'erik'), login(browser, 'sara')]);
+  const [erik, sara, admin] = await Promise.all([login(browser, 'erik'), login(browser, 'sara'), login(browser, 'admin', true)]);
 
   // ── @-förslag i Fordonsfrågor ──
   const box = sara.locator('textarea#meddelande');
@@ -73,28 +96,28 @@ async function send(page, text) {
   if (await erik.getByRole('button', { name: 'Fäst', exact: true }).count()) fail('Erik kan fästa i en kanal han inte modererar');
   log('Ingen Fäst-knapp i kanal utan moderatorrätt: OK');
 
-  // ── Grupp: Erik fäster ──
-  await erik.getByRole('button', { name: 'Nytt meddelande' }).click();
-  await erik.getByRole('tab', { name: 'Ny grupp' }).click();
-  await erik.getByLabel('Gruppens namn').fill('Tisdagsträffen');
-  await erik.getByPlaceholder('Sök på namn eller användarnamn').fill('Gat');
-  await erik.getByRole('button', { name: /Gatlyktan/ }).click();
-  await erik.getByRole('button', { name: 'Skapa grupp' }).click();
-  await erik.waitForSelector('h1:has-text("Tisdagsträffen")');
+  // ── Grupp: Admin fäster ──
+  await admin.getByRole('button', { name: 'Nytt meddelande' }).click();
+  await admin.getByRole('tab', { name: 'Ny grupp' }).click();
+  await admin.getByLabel('Gruppens namn').fill('Tisdagsträffen');
+  await admin.getByPlaceholder('Sök på namn eller användarnamn').fill('Gat');
+  await admin.getByRole('button', { name: /Gatlyktan/ }).click();
+  await admin.getByRole('button', { name: 'Skapa grupp' }).click();
+  await admin.waitForSelector('h1:has-text("Tisdagsträffen")');
   const rule = `Samling vid hamnen 21:00 ${t}`;
-  await send(erik, rule);
-  for (let i = 0; i < 3; i++) await send(erik, `Fyllnad ${i} ${t}`);
-  await row(erik, rule).hover();
-  await erik.getByRole('button', { name: 'Fäst', exact: true }).click();
+  await send(admin, rule);
+  for (let i = 0; i < 3; i++) await send(admin, `Fyllnad ${i} ${t}`);
+  await row(admin, rule).hover();
+  await admin.getByRole('button', { name: 'Fäst', exact: true }).click();
   const bar = (p) => p.getByTestId('fasta-meddelanden');
-  await bar(erik).getByText(rule).waitFor({ timeout: 20000 });
+  await bar(admin).getByText(rule).waitFor({ timeout: 20000 });
 
   await sara.getByRole('link', { name: /Tisdagsträffen/ }).click({ timeout: 30000 });
   await bar(sara).getByText(rule).waitFor({ timeout: 30000 });
   await sara.screenshot({ path: S + '03-fast-hos-sara.png' });
   await row(sara, rule).hover();
   if (await sara.getByRole('button', { name: 'Fäst', exact: true }).count() || await sara.getByRole('button', { name: 'Lossa', exact: true }).count()) fail('Sara kan fästa i en grupp hon inte äger');
-  log('Erik fäster i sin grupp, Sara ser det men kan inte fästa: OK');
+  log('Admin fäster i sin grupp, Sara ser det men kan inte fästa: OK');
 
   // Klick i fältet hoppar till meddelandet.
   await bar(sara).getByRole('button', { name: /Samling vid hamnen/ }).click();
@@ -121,13 +144,13 @@ async function send(page, text) {
   if (!pin.n) fail('Ingen m.room.pinned_events på servern');
   log('Servern har bara id:t för det fästa meddelandet, ingen klartext: OK');
 
-  // ── Erik lossar ──
-  await bar(erik).getByRole('button', { name: '1 fäst' }).click();
-  await erik.getByRole('dialog', { name: 'Fästa meddelanden' }).getByRole('button', { name: 'Lossa', exact: true }).click();
+  // ── Admin lossar ──
+  await bar(admin).getByRole('button', { name: '1 fäst' }).click();
+  await admin.getByRole('dialog', { name: 'Fästa meddelanden' }).getByRole('button', { name: 'Lossa', exact: true }).click();
   await bar(sara).waitFor({ state: 'detached', timeout: 30000 });
-  log('Erik lossar, fältet försvinner hos Sara: OK');
+  log('Admin lossar, fältet försvinner hos Sara: OK');
 
-  for (const p of [erik, sara]) if (p.errors.length) log('Sidfel:', p.errors.slice(0, 3));
+  for (const p of [erik, sara, admin]) if (p.errors.length) log('Sidfel:', p.errors.slice(0, 3));
   await sdb.end();
   await browser.close();
   log('KLART');

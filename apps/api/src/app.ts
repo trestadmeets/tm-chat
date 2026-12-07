@@ -23,6 +23,7 @@ import competitionRoutes from './routes/competitions';
 import pollRoutes from './routes/polls';
 import listRoutes from './routes/lists';
 import raceRoutes from './routes/race';
+import devRoutes from './routes/dev';
 
 export interface Deps {
   config: Config;
@@ -130,6 +131,10 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Pro
   await app.register(pollRoutes, { prefix: '/polls' });
   await app.register(listRoutes, { prefix: '/lists' });
   await app.register(raceRoutes, { prefix: '/race' });
+  // Bara lokal testning; loadConfig vägrar annars starta med flaggan på.
+  if (deps.config.DEV_SNABBINLOGGNING === 'på' && deps.config.NODE_ENV === 'development' && !deps.config.secureCookies) {
+    await app.register(devRoutes, { prefix: '/dev' });
+  }
   await app.register(wsRoutes);
   return app;
 }

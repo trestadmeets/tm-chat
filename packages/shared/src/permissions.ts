@@ -77,7 +77,7 @@ export type RoleKey = 'bas' | 'forare' | 'kvallslista' | 'sasongslista' | 'moder
 
 const ADMIN_CORE: Permission[] = [
   'driver.registry.view', 'evening.view', 'season.view',
-  'moderation.reports.handle', 'moderation.messages.redact', 'moderation.warnings.manage', 'admin.panel.access', 'group.create_public',
+  'moderation.reports.handle', 'moderation.messages.redact', 'moderation.warnings.manage', 'admin.panel.access', 'group.create_private', 'group.create_public',
   'user.view', 'user.manage', 'verification.manage', 'permission.override.manage',
   'channel.manage', 'group.manage', 'mention.everyone', 'poll.create', 'race.manage', 'evening.manage', 'season.manage',
   'driver.registry.manage', 'driver.sensitive.read', 'driver.notes.read',
@@ -89,11 +89,11 @@ const ADMIN_CORE: Permission[] = [
 export const ROLES: Record<RoleKey, {
   name: string; rank: number; requiresVerification: boolean; assignPermission: Permission | null; permissions: Permission[];
 }> = {
-  bas: { name: 'BAS', rank: 0, requiresVerification: false, assignPermission: null, permissions: ['profile.edit_own', 'dm.send', 'group.create_private'] },
+  bas: { name: 'BAS', rank: 0, requiresVerification: false, assignPermission: null, permissions: ['profile.edit_own', 'dm.send'] },
   forare: { name: 'FÖRARE', rank: 10, requiresVerification: true, assignPermission: 'role.assign.forare', permissions: ['driver.self.view', 'driver.registry.view', 'competition.view', 'competition.join'] },
   kvallslista: { name: 'KVÄLLSLISTA', rank: 10, requiresVerification: true, assignPermission: 'role.assign.kvallslista', permissions: [] },
   sasongslista: { name: 'SÄSONGSLISTA', rank: 10, requiresVerification: true, assignPermission: 'role.assign.sasongslista', permissions: [] },
-  moderator: { name: 'MODERATOR', rank: 50, requiresVerification: true, assignPermission: 'role.assign.moderator', permissions: ['moderation.reports.handle', 'moderation.messages.redact', 'moderation.warnings.manage', 'admin.panel.access', 'group.create_public'] },
+  moderator: { name: 'MODERATOR', rank: 50, requiresVerification: true, assignPermission: 'role.assign.moderator', permissions: ['moderation.reports.handle', 'moderation.messages.redact', 'moderation.warnings.manage', 'admin.panel.access'] },
   administrator: { name: 'ADMINISTRATÖR', rank: 80, requiresVerification: true, assignPermission: 'role.assign.administrator', permissions: ADMIN_CORE },
   superadmin: { name: 'SUPERADMIN', rank: 100, requiresVerification: true, assignPermission: 'role.assign.superadmin', permissions: [...ADMIN_CORE, 'role.assign.administrator', 'role.assign.superadmin', 'settings.security.manage', 'settings.system.manage', 'channel.wipe'] },
 };

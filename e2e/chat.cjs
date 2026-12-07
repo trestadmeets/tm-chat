@@ -127,6 +127,34 @@ async function openChannel(page, name) {
   if (await johan.page.getByRole('link', { name: /Förarlista/ }).count()) throw new Error('BAS ser Förarlista');
   log('BAS ser inte Förarlista: OK');
 
+  // ── Meddelande som kom medan man var borta, från någon man aldrig sett ──
+  // Johan stänger fliken. Kalle loggar in för första gången och skriver. När Johan kommer tillbaka
+  // (samma enhet) var Kalles identitet okänd när meddelandet dekrypterades; det ska ändå bli läsbart.
+  await openChannel(johan.page, 'Bilbyggen');
+  await johan.page.getByRole('button', { name: 'Skapa återställningsnyckel' }).click({ timeout: 60000 });
+  await johan.page.getByTestId('aterstallningsnyckel').waitFor({ timeout: 60000 });
+  await johan.page.getByText('Jag har sparat nyckeln på ett säkert ställe.').click();
+  await johan.page.getByRole('button', { name: 'Fortsätt till chatten' }).click();
+  await johan.page.waitForSelector('textarea#meddelande', { timeout: 60000 });
+  const bilbyggen = new URL(johan.page.url()).pathname;
+  await johan.page.close();
+  const kalle = await login(browser, 'kalle');
+  await openChannel(kalle.page, 'Bilbyggen');
+  await kalle.page.getByRole('button', { name: 'Skapa återställningsnyckel' }).click({ timeout: 60000 });
+  await kalle.page.getByTestId('aterstallningsnyckel').waitFor({ timeout: 60000 });
+  await kalle.page.getByText('Jag har sparat nyckeln på ett säkert ställe.').click();
+  await kalle.page.getByRole('button', { name: 'Fortsätt till chatten' }).click();
+  await kalle.page.waitForSelector('textarea#meddelande', { timeout: 60000 });
+  const away = `Medan du var borta ${started}`;
+  await kalle.page.locator('textarea#meddelande').fill(away);
+  await kalle.page.keyboard.press('Enter');
+  await kalle.page.locator('[data-event-id^="$"]', { hasText: away }).waitFor({ timeout: 30000 });
+  johan.page = await johan.ctx.newPage();
+  johan.page.errors = [];
+  await johan.page.goto(`${BASE}${bilbyggen}`);
+  await johan.page.waitForSelector(`text=${away}`, { timeout: 30000 });
+  log('Meddelande som kom medan man var borta går att läsa när man kommer tillbaka: OK');
+
   // ── Utloggning tar bort chattenheten ──
   await erik2.page.getByRole('button', { name: 'Öppna menyn' }).click();
   await erik2.page.getByRole('button', { name: 'Logga ut' }).click();
@@ -134,7 +162,7 @@ async function openChannel(page, name) {
   const keys = await erik2.page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('tm.chatt')));
   log('Lokala chattuppgifter efter utloggning:', keys.length);
 
-  for (const [n, p] of [['erik', erik.page], ['sara', sara.page], ['erik2', erik2.page], ['johan', johan.page]]) {
+  for (const [n, p] of [['erik', erik.page], ['sara', sara.page], ['erik2', erik2.page], ['johan', johan.page], ['kalle', kalle.page]]) {
     const errs = p.errors.filter((e) => !/401|Failed to load resource|Unable to refresh token/.test(e));
     if (errs.length) log(`Konsolfel (${n}):`, errs.slice(0, 5));
   }

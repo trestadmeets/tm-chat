@@ -35,6 +35,15 @@ DELETE FROM role_permissions rp USING roles r, permissions p
 WHERE rp.role_id = r.id AND rp.permission_id = p.id
   AND ((r.key = 'kvallslista' AND p.key = 'evening.view') OR (r.key = 'sasongslista' AND p.key = 'season.view'));
 
+-- Bara administratörer skapar grupper och kanaler. Befintliga grupper finns kvar.
+DELETE FROM role_permissions rp USING roles r, permissions p
+WHERE rp.role_id = r.id AND rp.permission_id = p.id
+  AND ((r.key = 'bas' AND p.key = 'group.create_private') OR (r.key = 'moderator' AND p.key = 'group.create_public'));
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id FROM roles r, permissions p
+WHERE r.key IN ('administrator', 'superadmin') AND p.key IN ('group.create_private', 'group.create_public')
+ON CONFLICT DO NOTHING;
+
 -- ─────────── Tidsbegränsade roller ───────────
 ALTER TABLE user_roles ADD COLUMN expires_at timestamptz;
 ALTER TABLE user_roles DROP CONSTRAINT aterkallning_komplett;

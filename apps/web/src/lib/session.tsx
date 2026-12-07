@@ -1,5 +1,6 @@
 'use client';
 import { createContext, useContext, useEffect, type ReactNode } from 'react';
+import { TestAccountSwitcher } from '@/components/dev/TestAccounts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import type { Permission, SessionInfo } from '@tm/shared';
@@ -26,6 +27,7 @@ export function RequireSession({ children }: { children: ReactNode }) {
     <Ctx.Provider value={data}>
       <LiveEvents userId={data.user.id} />
       {children}
+      <TestAccountSwitcher current={data.user.username} />
     </Ctx.Provider>
   );
 }

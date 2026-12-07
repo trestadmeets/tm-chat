@@ -1,6 +1,9 @@
 # Bygger API:t och migreringsverktyget. Körs som icke-root-användare.
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
+# pnpm hämtas en gång vid bygget och följer med avbildningen, så att migreringsjobbet inte laddar ner
+# det när det körs (som användaren node, utan nätverk till npm).
+ENV COREPACK_HOME=/app/.corepack COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml tsconfig.base.json ./
 COPY packages ./packages
@@ -10,7 +13,7 @@ RUN pnpm --filter @tm/api build
 
 FROM node:22-bookworm-slim
 WORKDIR /app
-ENV NODE_ENV=production
+ENV NODE_ENV=production COREPACK_HOME=/app/.corepack COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
 COPY --from=build /app /app
 USER node

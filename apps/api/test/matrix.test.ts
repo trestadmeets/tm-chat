@@ -357,21 +357,24 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     expect((await call(ctx, a.auth, 'POST', `/conversations/${id}/members`, { userIds: [outsiderId] })).statusCode).toBe(403);
   });
 
-  it('offentlig grupp: bara moderatorer och admin skapar, alla verifierade kan gå med själva men blir aldrig ägare', async () => {
+  it('grupper: bara administratörer skapar, alla verifierade kan gå med i offentliga själva men blir aldrig ägare', async () => {
     const basId = await makeUser(ctx, 'off-bas', { verified: true });
     const bas = await sessionFor(ctx, basId);
-    const modId = await makeUser(ctx, 'off-mod', { roles: ['moderator'] });
+    const realMod = await sessionFor(ctx, await makeUser(ctx, 'off-mod', { roles: ['moderator'] }));
+    const modId = await makeUser(ctx, 'off-admin', { roles: ['administrator'] });
     const mod = await chatLogin(modId);
     const joinerId = await makeUser(ctx, 'off-ny', { verified: true });
     const joiner = await chatLogin(joinerId);
     const waitingId = await makeUser(ctx, 'off-vantar');
     const waiting = await sessionFor(ctx, waitingId);
 
-    // BAS kan inte skapa en offentlig grupp, eller göra sin privata grupp offentlig
-    expect((await call(ctx, bas, 'POST', '/conversations/groups', { name: 'Allas', visibility: 'offentlig', memberIds: [] })).statusCode).toBe(403);
-    const priv = await call(ctx, bas, 'POST', '/conversations/groups', { name: 'Min', memberIds: [joinerId] });
+    // Varken BAS eller moderatorer kan skapa grupper, privata eller offentliga
+    for (const a of [bas, realMod]) {
+      expect((await call(ctx, a, 'POST', '/conversations/groups', { name: 'Allas', visibility: 'offentlig', memberIds: [] })).statusCode).toBe(403);
+      expect((await call(ctx, a, 'POST', '/conversations/groups', { name: 'Min', memberIds: [joinerId] })).statusCode).toBe(403);
+    }
+    const priv = await call(ctx, mod.auth, 'POST', '/conversations/groups', { name: 'Min', memberIds: [joinerId] });
     expect(priv.statusCode, priv.body).toBe(201);
-    expect((await call(ctx, bas, 'PATCH', `/conversations/${priv.json().id}`, { visibility: 'offentlig' })).statusCode).toBe(403);
     // En privat grupp syns inte i listan och går inte att gå med i
     const extra = await sessionFor(ctx, await makeUser(ctx, 'off-extra', { verified: true }));
     expect((await call(ctx, extra, 'POST', `/conversations/${priv.json().id}/join`)).statusCode).toBe(404);
@@ -421,7 +424,7 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
   });
 
   it('gruppchatt: ägaren styr namn och medlemmar, andra kan bara lämna', async () => {
-    const ownerId = await makeUser(ctx, 'grupp-agare', { verified: true });
+    const ownerId = await makeUser(ctx, 'grupp-agare', { roles: ['administrator'] });
     const owner = await chatLogin(ownerId);
     const memberId = await makeUser(ctx, 'grupp-medlem', { verified: true });
     const member = await chatLogin(memberId);

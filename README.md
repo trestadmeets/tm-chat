@@ -19,6 +19,8 @@ kvällslista, säsongslista, förarregister och adminpanel.
 
 Se [docs/installation.md](docs/installation.md).
 
+Vill du bara klicka runt som de olika rollerna? Starta demon med `docker compose -f infra/docker-compose.demo.yml up --build` och följ [docs/testa-roller.md](docs/testa-roller.md).
+
 ```bash
 pnpm install
 pnpm dev:reset    # skapar utvecklingsdatabas med testkonton
@@ -46,3 +48,4 @@ docs            Planering och dokumentation
 5. [Säkerhetsrisker](docs/05-sakerhetsrisker.md)
 6. [Utvecklingsplan](docs/06-utvecklingsplan.md)
 7. [Installation och drift](docs/installation.md)
+8. [Testa alla roller](docs/testa-roller.md)

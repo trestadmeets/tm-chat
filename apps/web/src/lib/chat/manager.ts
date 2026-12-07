@@ -9,10 +9,13 @@
  * Inloggning: Trestad-API:t ger en engångsbiljett (60 s) som byts mot en egen
  * Matrix-inloggning för just den här enheten.
  */
-import type { MatrixClient } from 'matrix-js-sdk';
+import type { MatrixClient, MatrixEvent } from 'matrix-js-sdk';
 import { clearAttachmentCache } from './attachments';
 import type { GeneratedSecretStorageKey } from 'matrix-js-sdk/lib/crypto-api';
 import { api, ApiError } from '@/lib/api';
+
+/** Nekade för att avsändarens enhet eller identitet inte var känd (än). */
+const TRUST_FAILURES = new Set(['UNSIGNED_SENDER_DEVICE', 'UNKNOWN_SENDER_DEVICE']);
 
 export type ChatStatus =
   | { kind: 'startar' }
@@ -143,8 +146,11 @@ export class ChatManager {
         // Enheten är borttagen på servern (utloggad, återkallad eller inaktiverat konto).
         void this.wipe().then(() => this.set({ kind: 'fel', message: 'Du har loggats ut från chatten. Ladda om sidan för att logga in igen.' }));
       });
-      client.on(CryptoEvent.KeysChanged, () => { void this.refreshEncryption(); });
-      client.on(CryptoEvent.UserTrustStatusChanged, () => { void this.refreshEncryption(); });
+      client.on(CryptoEvent.KeysChanged, () => { void this.refreshEncryption(); this.retryUndecryptable(); });
+      client.on(CryptoEvent.UserTrustStatusChanged, () => { void this.refreshEncryption(); this.retryUndecryptable(); });
+      // Avsändarens enheter och identitet är hämtade: meddelanden som nekades för att avsändaren
+      // ännu var okänd kan läsas nu.
+      client.on(CryptoEvent.DevicesUpdated, () => this.retryUndecryptable());
       // När enheten fått nyckeln till säkerhetskopian (t.ex. efter emoji-verifiering från en annan
       // enhet): hämta äldre meddelandenycklar direkt i stället för att vänta på enstaka försök.
       client.on(CryptoEvent.KeyBackupDecryptionKeyCached, () => {
@@ -153,7 +159,11 @@ export class ChatManager {
       });
       // Ett meddelande som inte gick att läsa: nyckeln kan finnas i säkerhetskopian, eller hamna där strax.
       client.on(sdk.MatrixEventEvent.Decrypted, (event) => {
-        if (event.isDecryptionFailure()) this.restoreFromBackup();
+        if (!event.isDecryptionFailure()) return;
+        this.restoreFromBackup();
+        // Nyckeln finns ofta redan, men avsändarens identitet var inte hämtad när meddelandet kom
+        // (t.ex. när det skickades medan man var borta). Försök igen när den har hunnit hämtas.
+        if (TRUST_FAILURES.has(event.decryptionFailureReason ?? '')) this.retryUndecryptable(2_000);
       });
 
       await new Promise<void>((resolve, reject) => {
@@ -259,6 +269,34 @@ export class ChatManager {
     await crypto.checkKeyBackupAndEnable();
     await this.refreshEncryption();
     this.restoreFromBackup();
+  }
+
+  /**
+   * Försöker läsa olästa meddelanden igen. SDK:n gör det själv när en ny nyckel kommer, men inte när
+   * avsändarens identitet blir känd, och meddelanden från okända eller osignerade enheter nekas.
+   * Varje meddelande provas några gånger; en enhet som faktiskt är osignerad förblir oläsbar.
+   */
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private retries = new WeakMap<object, number>();
+  private retryUndecryptable(delay = 500) {
+    const client = this.client;
+    if (!client || this.retryTimer) return;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      if (this.client !== client || this.stopped) return;
+      // getCrypto() är RustCrypto, som också är SDK:ns CryptoBackend för attemptDecryption.
+      const backend = client.getCrypto() as unknown as Parameters<MatrixEvent['attemptDecryption']>[0] | undefined;
+      if (!backend) return;
+      for (const room of client.getRooms()) {
+        for (const ev of room.getLiveTimeline().getEvents()) {
+          if (!ev.isDecryptionFailure()) continue;
+          const n = this.retries.get(ev) ?? 0;
+          if (n >= 5) continue;
+          this.retries.set(ev, n + 1);
+          void ev.attemptDecryption(backend, { isRetry: true }).catch(() => {});
+        }
+      }
+    }, delay);
   }
 
   /**

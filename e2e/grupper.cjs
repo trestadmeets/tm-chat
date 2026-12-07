@@ -1,5 +1,5 @@
 // Offentliga grupper och gruppbild.
-// Ali (moderator) skapar en offentlig grupp och väljer gruppbild. Johan (bara BAS) hittar den och går med själv.
+// Admin skapar en offentlig grupp och väljer gruppbild (bara administratörer skapar grupper). Johan (bara BAS) hittar den och går med själv.
 // Erik (förare) får inte skapa offentliga grupper. Johan ser inte det som skrevs innan han gick med.
 const crypto = require('node:crypto');
 const { chromium } = require('playwright');
@@ -59,17 +59,17 @@ async function send(page, text) {
 (async () => {
   const t = Date.now();
   const browser = await chromium.launch();
-  const [ali, johan, erik] = await Promise.all([login(browser, 'ali', true), login(browser, 'johan'), login(browser, 'erik')]);
+  // Bara administratörer skapar grupper. "ali" här är utvecklingsadministratören.
+  const [ali, johan, erik] = await Promise.all([login(browser, 'admin', true), login(browser, 'johan'), login(browser, 'erik')]);
 
-  // ── Erik (förare) kan bara skapa privata grupper ──
+  // ── Erik (förare) kan inte skapa grupper, bara skicka direktmeddelanden ──
   await erik.getByRole('button', { name: 'Nytt meddelande' }).click();
-  await erik.getByRole('tab', { name: 'Ny grupp' }).click();
-  await erik.getByLabel('Gruppens namn').waitFor();
-  if (await erik.getByText('Vem kan gå med?').count()) fail('Erik kan välja offentlig grupp');
+  await erik.getByRole('tab', { name: 'Direktmeddelande' }).waitFor();
+  if (await erik.getByRole('tab', { name: 'Ny grupp' }).count()) fail('Erik kan skapa grupper');
   await erik.keyboard.press('Escape');
-  log('Förare utan behörighet kan inte skapa offentliga grupper: OK');
+  log('Bara administratörer kan skapa grupper: OK');
 
-  // ── Ali skapar en offentlig grupp utan medlemmar ──
+  // ── Admin skapar en offentlig grupp utan medlemmar ──
   await ali.getByRole('button', { name: 'Nytt meddelande' }).click();
   await ali.getByRole('tab', { name: 'Ny grupp' }).click();
   await ali.getByLabel('Gruppens namn').fill('Kvällsrundan');
@@ -89,7 +89,7 @@ async function send(page, text) {
   await ali.getByRole('radio', { name: 'Symbol 🏁', checked: true }).waitFor();
   await ali.screenshot({ path: S + '02-gruppbild.png' });
   await ali.keyboard.press('Escape');
-  log('Moderator skapar offentlig grupp och väljer gruppbild: OK');
+  log('Admin skapar offentlig grupp och väljer gruppbild: OK');
 
   // ── Johan hittar gruppen och går med ──
   await johan.getByRole('button', { name: 'Nytt meddelande' }).click();

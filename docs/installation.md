@@ -103,6 +103,10 @@ QR-testet startar Chromium med en låtsaskamera som får en bild av den andra en
 
 Skärmbilder hamnar i `e2e/skarmbilder/`.
 
+### Testa som alla roller
+
+`pnpm dev:reset` skapar ett konto för varje roll. Med `DEV_SNABBINLOGGNING=på` i `.env` loggar du in som vilket av dem som helst med ett klick på inloggningssidan och byter konto med fliken i högerkanten. Det fungerar bara med `NODE_ENV=development` och en http-adress; API:t vägrar annars starta. Se [testa-roller.md](testa-roller.md), som också beskriver en färdig Docker-demo (`infra/docker-compose.demo.yml`).
+
 ### Ändra behörigheter eller roller
 
 Roller och behörigheter definieras i `packages/shared/src/permissions.ts`. Efter en ändring:

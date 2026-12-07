@@ -6,6 +6,7 @@
 import { createSql, withTx } from '../db';
 import { createAccount } from '../services/accounts';
 import { hashPassword } from '../services/passwords';
+import { FieldCipher } from '../crypto';
 
 if (process.env.NODE_ENV === 'production') {
   console.error('dev-seed får aldrig köras i produktion.');
@@ -23,11 +24,14 @@ try {
 
     const people = [
       ['erik', 'Nattugglan'], ['sara', 'Gatlyktan'], ['ali', 'Bromsljuset'], ['maja', 'Kurvan'], ['johan', 'Avgasröret'],
+      // Ett konto per roll, för att klicka runt och se vad varje roll ser (docs/testa-roller.md).
+      ['chef', 'Varvräknaren'], ['kalle', 'Startljuset'], ['stina', 'Säsongaren'], ['nils', 'Nyfiken'],
     ] as const;
     const ids: Record<string, string> = {};
     for (const [u, n] of people) ids[u] = await createAccount(tx, { username: u, displayName: n, passwordHash: h });
     // johan: verifierad men utan roller. maja: väntar på verifiering och ser därför ingenting.
-    for (const u of ['erik', 'sara', 'ali', 'johan']) {
+    // nils: har registrerat sig men inte ens börjat verifieringen.
+    for (const u of ['erik', 'sara', 'ali', 'johan', 'chef', 'kalle', 'stina']) {
       await tx`UPDATE user_verifications SET status = 'verifierad', changed_by = ${admin}, verified_at = now(), verified_by = ${admin} WHERE user_id = ${ids[u]!}`;
     }
     await tx`UPDATE user_verifications SET status = 'vantar_fysisk_verifiering', changed_by = ${admin} WHERE user_id = ${ids.maja!}`;
@@ -36,9 +40,28 @@ try {
     await grant('erik', 'forare'); await grant('erik', 'kvallslista'); await grant('erik', 'sasongslista');
     await grant('sara', 'forare'); await grant('sara', 'kvallslista');
     await grant('ali', 'moderator');
+    await grant('chef', 'administrator');
+    await grant('kalle', 'kvallslista');
+    await grant('stina', 'sasongslista');
+
+    // Några platser i race hubben, sparade krypterade precis som när en administratör lägger in dem.
+    if (process.env.APP_ENCRYPTION_KEY) {
+      const cipher = new FieldCipher(process.env.APP_ENCRYPTION_KEY);
+      await tx`SELECT set_config('tm.actor', ${admin}, true)`;
+      for (const [name, url, address] of [
+        ['GKN', 'https://maps.app.goo.gl/exempelGKN', 'Exempelvägen 1, Trestad'],
+        ['Hamnen', 'https://www.google.com/maps/search/?api=1&query=hamnen', 'Kajgatan 4, Trestad'],
+        ['Industriområdet', 'https://www.google.com/maps/search/?api=1&query=industriomrade', 'Verkstadsgatan 12, Trestad'],
+      ]) {
+        await tx`INSERT INTO race_locations (name_enc, maps_url_enc, address_enc, created_by, updated_by)
+                 VALUES (${cipher.encrypt(name!)}, ${cipher.encrypt(url!)}, ${cipher.encrypt(address!)}, ${admin}, ${admin})`;
+      }
+    }
   });
-  console.log(`Testkonton skapade: admin (superadmin), erik, sara, ali, maja, johan. Lösenord: ${PW}`);
-  console.log('OBS: "admin" och "ali" måste aktivera tvåstegsverifiering vid första inloggningen.');
+  console.log(`Testkonton skapade: admin (superadmin), chef (administratör), ali (moderator), erik, sara (förare),
+  kalle (kvällslista), stina (säsongslista), johan (bara BAS), maja (väntar på verifiering), nils (ej verifierad).
+  Lösenord: ${PW}`);
+  console.log('OBS: admin, chef och ali måste aktivera tvåstegsverifiering vid första inloggningen (om inte snabbinloggningen används).');
 } catch (e) {
   console.error((e as Error).message);
   process.exitCode = 1;
