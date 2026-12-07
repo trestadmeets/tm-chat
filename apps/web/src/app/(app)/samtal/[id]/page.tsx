@@ -2,7 +2,7 @@
 import { use, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { Settings, Users, LogOut, UserMinus, Crown } from 'lucide-react';
+import { Settings, Users, LogOut, UserMinus, Crown, Search } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useCan, useSession } from '@/lib/session';
 import { useRoom } from '@/lib/chat/context';
@@ -17,6 +17,7 @@ export default function ConversationPage({ params }: { params: Promise<{ id: str
   const c = data?.conversations.find((x) => x.id === id);
   const room = useRoom(c?.matrixRoomId);
   const [settings, setSettings] = useState(false);
+  const [search, setSearch] = useState(false);
 
   if (isLoading) return <p className="p-6 text-dampad">Laddar …</p>;
   if (!c) return <div className="p-6"><Empty>Samtalet finns inte, eller så är du inte med i det längre.</Empty></div>;
@@ -29,14 +30,15 @@ export default function ConversationPage({ params }: { params: Promise<{ id: str
         {c.kind === 'privat_grupp' ? (
           <>
             <span className="hidden text-sm text-dampad sm:inline">{c.members.length} medlemmar</span>
-            <Button size="sm" variant="spok" className="ml-auto" onClick={() => setSettings(true)}><Settings size={15} />Gruppen</Button>
           </>
         ) : null}
+        <Button size="sm" variant="spok" className="ml-auto" onClick={() => setSearch((v) => !v)} aria-pressed={search}><Search size={15} />Sök</Button>
+        {c.kind === 'privat_grupp' ? <Button size="sm" variant="spok" onClick={() => setSettings(true)}><Settings size={15} />Gruppen</Button> : null}
       </header>
       <ChatState waitingForRoom={!room} roomLabel="samtalet">
         {room ? (
           <RoomView
-            room={room} canWrite canModerate={c.kind === 'privat_grupp' && c.isOwner}
+            room={room} canWrite canModerate={c.kind === 'privat_grupp' && c.isOwner} searchOpen={search} onSearchClose={() => setSearch(false)}
             emptyText={c.kind === 'dm' ? `Skriv något till ${c.title}. Bara ni två kan läsa det.` : 'Inga meddelanden än. Bara gruppens medlemmar kan läsa det som skrivs här.'}
           />
         ) : null}

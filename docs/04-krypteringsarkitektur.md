@@ -149,5 +149,9 @@ Inget av detta kan göras i det tysta, och inget av det ger tillgång till medde
 - Vem som får fästa styrs av rummets behörighetsnivåer i Synapse: moderatorer och administratörer i kanaler, ägaren i grupper. Klienten visar bara knappen för dem, men det är servern som avgör (testat i `matrix.test.ts`).
 - Ett @omnämnande skrivs som `@Alias` och de omnämndas Matrix-id läggs i `m.mentions`. Båda ligger i det krypterade innehållet. Förslagen hämtas från rummets deltagare och visar bara alias.
 
-**Inte klart än:** lokal sökning i meddelanden, gruppbild, verifiering av andra användare (bara egna enheter verifieras i dag) och QR-verifiering.
+**Sökning**
+- Servern kan inte söka i krypterade meddelanden, och ska inte kunna det. Sökningen sker i webbläsaren bland de meddelanden som redan är dekrypterade i minnet. "Sök längre bakåt" hämtar och dekrypterar äldre historik (bara den som användaren har rätt att läsa).
+- Inget sökindex sparas på disk, och sökorden skickas aldrig till servern.
+
+**Inte klart än:** gruppbild, verifiering av andra användare (bara egna enheter verifieras i dag) och QR-verifiering.
 

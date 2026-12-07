@@ -1,4 +1,4 @@
-// Fästa meddelanden och @omnämnanden.
+// Fästa meddelanden, @omnämnanden och lokal sökning.
 // Erik äger en grupp och kan fästa; Sara är medlem och kan inte. I en vanlig kanal kan ingen av dem fästa.
 // Sara nämner Erik med @-förslaget; omnämnandet markeras hos Erik och syns inte i klartext på servern.
 const { chromium } = require('playwright');
@@ -100,6 +100,19 @@ async function send(page, text) {
   await bar(sara).getByRole('button', { name: /Samling vid hamnen/ }).click();
   await row(sara, rule).waitFor();
   log('Klick på det fästa meddelandet visar det: OK');
+
+  // ── Lokal sökning ──
+  await sara.getByRole('button', { name: 'Sök', exact: true }).click();
+  await sara.getByLabel('Sök i meddelanden').fill('fyllnad 1');
+  await sara.getByTestId('sokresultat-antal').getByText('1 träff').waitFor();
+  await sara.getByLabel('Sök i meddelanden').fill('HAMNEN');
+  await sara.getByTestId('sokresultat').getByRole('button', { name: /Samling vid/ }).click();
+  await sara.screenshot({ path: S + '04-sok.png' });
+  await sara.getByLabel('Sök i meddelanden').fill('finns inte alls');
+  await sara.getByText('Inga träffar.').waitFor();
+  await sara.keyboard.press('Escape');
+  if (await sara.getByRole('search').count()) fail('Escape stängde inte sökningen');
+  log('Lokal sökning hittar dekrypterade meddelanden: OK');
 
   // Servern vet bara vilket id som är fäst, inte vad det står.
   const [leak] = await sdb`SELECT 1 FROM event_json WHERE json LIKE ${'%hamnen%'} OR json LIKE ${'%Nattugglan%'} LIMIT 1`;

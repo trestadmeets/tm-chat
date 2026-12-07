@@ -8,6 +8,7 @@ import { buildTimeline, myReactionEventId, summary, type Item, type Message } fr
 import { MAX_UPLOAD_BYTES, formatSize, sendAttachment } from '@/lib/chat/attachments';
 import { Avatar, Button, Dialog, ErrorBox, cx } from '@/components/ui';
 import { AttachmentView } from './AttachmentView';
+import { SearchPanel } from './Search';
 import { PinnedBar, canPin, pinnedIds, setPinned, MAX_PINNED } from './Pinned';
 import { insertMention, mentionCandidates, mentionQuery, mentionedUserIds, mentionsName, splitMentions, type Mentionable } from '@/lib/chat/mentions';
 
@@ -24,7 +25,9 @@ function dayLabel(ts: number) {
   return d.toLocaleDateString('sv-SE', { weekday: 'long', day: 'numeric', month: 'long', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
 }
 
-export function RoomView({ room, canWrite, canModerate, emptyText }: { room: Room; canWrite: boolean; canModerate: boolean; emptyText: string }) {
+export function RoomView({ room, canWrite, canModerate, emptyText, searchOpen = false, onSearchClose }: {
+  room: Room; canWrite: boolean; canModerate: boolean; emptyText: string; searchOpen?: boolean; onSearchClose?: () => void;
+}) {
   const client = useChatClient()!;
   const members = useMembers();
   const version = useRoomVersion(room);
@@ -100,6 +103,13 @@ export function RoomView({ room, canWrite, canModerate, emptyText }: { room: Roo
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {searchOpen ? (
+        <SearchPanel
+          messages={items.filter((i): i is Message => i.kind === 'meddelande')} name={members.name}
+          canLoadOlder={canLoadOlder} loadOlder={async () => { await client.scrollback(room, 100); }}
+          onJump={(id) => { atBottom.current = false; jumpTo(id); }} onClose={() => onSearchClose?.()}
+        />
+      ) : null}
       <PinnedBar client={client} room={room} ids={pinned} byId={byId} name={members.name} mayPin={mayPin} onJump={jumpTo} />
       <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-3 pb-2 pt-4 sm:px-5" role="log" aria-live="polite" aria-label="Meddelanden">
         {canLoadOlder ? (
