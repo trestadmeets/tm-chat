@@ -4,17 +4,37 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
 export type CompetitionStatus = 'oppen' | 'stangd' | 'avslutad';
+export type CompetitionFormat = 'utslag' | 'lottning';
+export const FORMAT_LABEL: Record<CompetitionFormat, string> = { utslag: 'Utslagsträd', lottning: 'Lottade par' };
 export interface Stats { paid: number; potOre: number; reserved?: number; denied?: number; expired?: number; grossOre?: number; feeOre?: number }
 export interface Competition {
-  id: string; name: string; description: string | null; status: CompetitionStatus; createdAt: string;
+  id: string; name: string; description: string | null; status: CompetitionStatus; format: CompetitionFormat; createdAt: string;
   buyInOre: number; serviceFeePercent: number; maxEntries: number | null; spotsLeft: number | null; stats: Stats;
 }
 export type EntryStatus = 'reserverad' | 'betald' | 'nekad' | 'utgangen' | 'avbokad';
 export interface Entry {
-  id: string; carMake: string; carModel: string; regPlate: string; status: EntryStatus; reservedUntil: string;
+  id: string; alias: string; carMake: string; carModel: string; regPlate: string; status: EntryStatus; reservedUntil: string;
   buyInOre: number; decidedAt: string | null; createdAt: string; paymentCode?: string | null;
 }
-export interface CrewEntry extends Entry { userId: string; displayName: string; username: string; decidedByName: string | null }
+export interface CrewEntry extends Entry { decidedByName: string | null }
+
+export interface Side { entryId: string; alias: string; car: string; mine: boolean }
+export interface Match {
+  id: string; position: number; bye: boolean; winner: 'a' | 'b' | null;
+  a: Side | null; b: Side | null; scoreA: number | null; scoreB: number | null;
+}
+export interface Round { round: number; name: string; matches: Match[] }
+export interface Standing extends Side { place: number; wins: number; losses: number; points: number; status: string | null }
+export interface Board { format: CompetitionFormat; drawn: boolean; finished: boolean; rounds: Round[]; leaderboard: Standing[] }
+export const boardKey = (id: string) => ['tavling-tabell', id] as const;
+export function useBoard(id: string) {
+  return useQuery({
+    queryKey: boardKey(id),
+    queryFn: () => api<Board>(`/competitions/${id}/board`),
+    // Liveuppdateringar kommer via websocket; detta är bara en reserv.
+    refetchInterval: 30_000,
+  });
+}
 
 export const STATUS_LABEL: Record<CompetitionStatus, string> = { oppen: 'Anmälan öppen', stangd: 'Anmälan stängd', avslutad: 'Avslutad' };
 export const ENTRY_LABEL: Record<EntryStatus, string> = {

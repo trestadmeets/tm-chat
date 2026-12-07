@@ -1,9 +1,10 @@
 'use client';
 import { useState, type FormEvent } from 'react';
 import { Button, ErrorBox, Field, Input, Textarea } from '@/components/ui';
-import { kr, type Competition } from '@/lib/competitions';
+import { FORMAT_LABEL, kr, type Competition, type CompetitionFormat } from '@/lib/competitions';
+import { cx } from '@/components/ui';
 
-export interface CompetitionInput { name: string; description: string | null; buyIn: number; serviceFeePercent: number; maxEntries: number | null }
+export interface CompetitionInput { name: string; format: CompetitionFormat; description: string | null; buyIn: number; serviceFeePercent: number; maxEntries: number | null }
 
 /** Potten med samma regel som databasen: avgiften avrundas nedåt till hela kronor. */
 export function potFor(paid: number, buyInOre: number, feePercent: number) {
@@ -12,11 +13,19 @@ export function potFor(paid: number, buyInOre: number, feePercent: number) {
   return { gross, fee, pot: gross - fee };
 }
 
-export function CompetitionForm({ initial, submitLabel, onSubmit, locked }: {
+const FORMAT_HINT: Record<CompetitionFormat, string> = {
+  utslag: 'Hela trädet lottas på en gång. Vinnaren går vidare, förloraren är ute.',
+  lottning: 'Nya par lottas varje omgång. Flest vinster leder.',
+};
+
+export function CompetitionForm({ initial, submitLabel, onSubmit, locked, formatLocked }: {
   initial?: Competition; submitLabel: string; onSubmit: (v: CompetitionInput) => Promise<void>;
   /** Buy-in går inte att ändra när någon har betalat. */
   locked?: boolean;
+  /** Formatet går inte att ändra när heaten är lottade. */
+  formatLocked?: boolean;
 }) {
+  const [format, setFormat] = useState<CompetitionFormat>(initial?.format ?? 'utslag');
   const [name, setName] = useState(initial?.name ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
   const [buyIn, setBuyIn] = useState(initial ? String(initial.buyInOre / 100) : '');
@@ -34,7 +43,7 @@ export function CompetitionForm({ initial, submitLabel, onSubmit, locked }: {
     setBusy(true); setError(null);
     try {
       await onSubmit({
-        name, description: description.trim() ? description : null,
+        name, format, description: description.trim() ? description : null,
         buyIn: buyInNum, serviceFeePercent: feeNum, maxEntries: max ? Number(max) : null,
       });
     } catch (err) { setError(err); } finally { setBusy(false); }
@@ -43,6 +52,17 @@ export function CompetitionForm({ initial, submitLabel, onSubmit, locked }: {
   return (
     <form onSubmit={submit} className="grid gap-4">
       <Field label="Namn på eventet">{(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={80} />}</Field>
+      <fieldset className="grid gap-2" disabled={formatLocked}>
+        <legend className="mb-1.5 text-sm font-medium">Format{formatLocked ? ' (låst efter lottningen)' : ''}</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {(['utslag', 'lottning'] as const).map((f) => (
+            <label key={f} className={cx('flex cursor-pointer gap-2.5 rounded-md border p-3', format === f ? 'border-natrium bg-natrium/10' : 'border-linje', formatLocked && 'cursor-default opacity-60')}>
+              <input type="radio" name="format" value={f} checked={format === f} onChange={() => setFormat(f)} className="mt-1 accent-[var(--c-natrium)]" />
+              <span><span className="block font-medium">{FORMAT_LABEL[f]}</span><span className="block text-sm text-dampad">{FORMAT_HINT[f]}</span></span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <Field label="Beskrivning" hint="Valfri. Visas för förarna.">{(id) => <Textarea id={id} value={description} onChange={(e) => setDescription(e.target.value)} rows={3} maxLength={2000} />}</Field>
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label="Buy-in (kr)" hint={locked ? 'Låst: någon har redan betalat.' : undefined}>

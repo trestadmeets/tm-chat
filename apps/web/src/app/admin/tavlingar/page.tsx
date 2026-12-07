@@ -9,7 +9,7 @@ import { useCan } from '@/lib/session';
 import { Button, Dialog, Empty, ErrorBox, PageHeader, cx } from '@/components/ui';
 import { CompetitionForm } from '@/components/admin/CompetitionForm';
 import { PaymentScannerButton } from '@/components/admin/PaymentScanner';
-import { STATUS_LABEL, competitionsKey, kr, useCompetitions } from '@/lib/competitions';
+import { FORMAT_LABEL, STATUS_LABEL, competitionsKey, kr, useCompetitions } from '@/lib/competitions';
 
 export default function AdminCompetitionsPage() {
   const can = useCan();
@@ -34,7 +34,7 @@ export default function AdminCompetitionsPage() {
                 <span className="min-w-[12rem] flex-1">
                   <span className="block font-medium">{c.name}</span>
                   <span className="block text-sm text-dampad">
-                    Buy-in {kr(c.buyInOre)}, avgift {c.serviceFeePercent} %, {c.stats.paid} betalda{c.stats.reserved ? `, ${c.stats.reserved} reserverade` : ''}
+                    {FORMAT_LABEL[c.format]}, buy-in {kr(c.buyInOre)}, avgift {c.serviceFeePercent} %, {c.stats.paid} betalda{c.stats.reserved ? `, ${c.stats.reserved} reserverade` : ''}
                   </span>
                 </span>
                 <span className="rubrik text-lg text-natrium tabular-nums">{kr(c.stats.potOre)}</span>

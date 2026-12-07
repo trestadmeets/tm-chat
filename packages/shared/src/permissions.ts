@@ -27,6 +27,7 @@ export const PERMISSIONS = {
   'competition.join': { label: 'Anmäla sig till tävlingar', category: 'tavling', grantRank: 80, requiresVerification: true },
   'competition.manage': { label: 'Skapa och ändra tävlingar', category: 'tavling', grantRank: 100, requiresVerification: true },
   'competition.payments': { label: 'Godkänna och neka betalningar', category: 'tavling', grantRank: 100, requiresVerification: true },
+  'competition.results': { label: 'Föra in resultat i tävlingar', category: 'tavling', grantRank: 100, requiresVerification: true },
 
   // Moderering
   'moderation.reports.handle': { label: 'Hantera rapporter', category: 'moderering', grantRank: 100, requiresVerification: true },
@@ -76,7 +77,7 @@ const ADMIN_CORE: Permission[] = [
   'channel.manage', 'group.manage', 'evening.manage', 'season.manage',
   'driver.registry.manage', 'driver.sensitive.read', 'driver.notes.read',
   'invitation.manage', 'audit.view', 'stats.view', 'settings.platform.manage',
-  'competition.view', 'competition.manage', 'competition.payments',
+  'competition.view', 'competition.manage', 'competition.payments', 'competition.results',
   'role.assign.forare', 'role.assign.kvallslista', 'role.assign.sasongslista', 'role.assign.moderator',
 ];
 

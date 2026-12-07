@@ -129,8 +129,10 @@ const feePercent = z.number().min(0).max(50, 'Högst 50 %').refine((v) => Math.a
 const competitionName = z.string().trim().min(2, 'Ange ett namn').max(80);
 const competitionDescription = z.string().trim().max(2000).nullable().optional();
 
+export const competitionFormat = z.enum(['utslag', 'lottning']);
 export const createCompetitionBody = z.object({
   name: competitionName,
+  format: competitionFormat.default('utslag'),
   description: competitionDescription,
   buyIn: kronor,
   serviceFeePercent: feePercent,
@@ -143,14 +145,28 @@ export const updateCompetitionBody = z.object({
   serviceFeePercent: feePercent.optional(),
   maxEntries: z.number().int().min(1).max(10000).nullable().optional(),
   status: z.enum(['oppen', 'stangd', 'avslutad']).optional(),
+  format: competitionFormat.optional(),
 }).strict();
 
 /** Registreringsnummer: bokstäver och siffror, mellanslag och bindestreck tas bort. */
 export const normalizePlate = (v: string) => v.toUpperCase().replace(/[\s-]/g, '');
+/** Alias i tävlingen: visas för alla i stället för namnet. */
+export const competitionAlias = z.string().transform((v) => v.trim().replace(/\s+/g, ' '))
+  .pipe(z.string().min(2, 'Aliaset måste ha minst 2 tecken').max(24, 'Aliaset får ha högst 24 tecken')
+    .regex(/^[\p{L}\p{N} _.\-]+$/u, 'Aliaset får bara innehålla bokstäver, siffror, mellanslag, punkt, bindestreck och understreck'));
 export const joinCompetitionBody = z.object({
+  alias: competitionAlias,
   carMake: z.string().trim().min(1, 'Ange bilmärke').max(40),
   carModel: z.string().trim().min(1, 'Ange bilmodell').max(40),
   regPlate: z.string().transform(normalizePlate).pipe(z.string().regex(/^[A-ZÅÄÖ0-9]{2,10}$/, 'Ange registreringsnumret med bokstäver och siffror')),
+}).strict();
+
+const score = z.number().finite().min(-1000000).max(1000000).nullable().optional();
+export const matchResultBody = z.object({
+  /** null tar bort resultatet */
+  winner: z.enum(['a', 'b']).nullable(),
+  scoreA: score,
+  scoreB: score,
 }).strict();
 
 export const scanPaymentBody = z.object({ code: z.string().min(10).max(200) }).strict();

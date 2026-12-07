@@ -58,7 +58,7 @@
 | `evening.manage` / `season.manage` | | | | | | ✓ | ✓ |
 | `driver.registry.manage`, `driver.sensitive.read` (reg.nr, kontakt), `driver.notes.read` | | | | | | ✓ | ✓ |
 | `invitation.manage` | | | | | | ✓ | ✓ |
-| `competition.manage` (öppna och ändra event, serviceavgift) / `competition.payments` (skanna, godkänna, neka) | | | | | | ✓ | ✓ |
+| `competition.manage` (öppna och ändra event, serviceavgift, lotta) / `competition.payments` (skanna, godkänna, neka) / `competition.results` (föra in resultat) | | | | | | ✓ | ✓ |
 | `audit.view`, `stats.view` | | | | | | ✓ | ✓ |
 | `channel.admin.read` (Administratörschatt) | | | | | | ✓ | ✓ |
 | `settings.platform.manage` | | | | | | ✓ | ✓ |
@@ -117,11 +117,22 @@ Verifieringsöversikten i adminpanelen har flikar för: Ej verifierade · Verifi
 Administratörer öppnar ett event med namn, beskrivning, buy-in, serviceavgift i procent och (valfritt) max antal förare. Prispotten räknas fram av databasen: summan av godkända buy-ins minus serviceavgiften (avgiften avrundas nedåt till hela kronor). Alla med tillgång ser potten och antal betalda live; bara crew ser inbetalt, avgift, reservationer och registreringsnummer.
 
 ```
-Förare: Gå med → bilmärke, bilmodell, reg.nr → OBS: platsen reserveras i 5 minuter
+Förare: Gå med → alias, bilmärke, bilmodell, reg.nr → OBS: platsen reserveras i 5 minuter
         → QR-kod + "Kontakta crew för betalning" + nedräkning
 Crew:   Skanna betalning → förare, bil, reg.nr, belopp, tid kvar → Godkänn / Neka
         Ingen betalning inom 5 minuter → platsen släpps, föraren har ingen plats
+Admin:  Stäng anmälan → Lotta (utslagsträd eller lottade par) → crew för in resultat
+        → leaderboarden uppdateras live hos alla
 ```
+
+**Alias i stället för namn.** Föraren anmäler sig med ett alias (2–24 tecken). Aliaset är det enda som visas om föraren: på startlistan, i heaten och på leaderboarden, och även för crew vid betalningen och i förarlistan. Databasen stoppar ett alias som är personens användarnamn, visningsnamn eller en del av det (till exempel förnamnet), och två förare kan inte ha samma alias i samma tävling. Kopplingen mellan alias och konto finns bara i databasen och i revisionsloggen, som bara de med `audit.view` kan läsa.
+
+**Format.** Admin väljer format när eventet skapas (kan ändras fram till lottningen):
+
+- *Utslagsträd* – hela trädet lottas på en gång med kryptografisk slump. Antalet platser rundas upp till närmaste tvåpotens och de som blir över får frirond (en frirond möter aldrig en annan frirond). Vinnaren flyttas automatiskt till nästa heat. Leaderboarden sorterar efter hur långt man kommit (vinnare, final, semifinal …), sedan vinster och poäng; de som åkt ut i samma omgång delar placering.
+- *Lottade par* – en omgång lottas i taget när alla resultat i förra omgången är inne. Vid udda antal får den som haft färst frironder friplatsen (räknas som vinst), och par som redan mötts undviks när det går. Leaderboarden sorterar på vinster, förluster och poäng.
+
+Resultat är vinnare plus valfri poäng per förare. Lottningen kan göras om (utslagsträd) eller senaste omgången tas bort (lottade par) så länge inga resultat finns.
 
 Reglerna ligger i databasen (triggern `competition_entry_rules`), inte bara i API:t:
 
@@ -131,7 +142,10 @@ Reglerna ligger i databasen (triggern `competition_entry_rules`), inte bara i AP
 - Bara någon annan än föraren kan godkänna eller neka – inte heller en administratör kan godkänna sin egen betalning. En utgången reservation kan inte godkännas.
 - Buy-in kan inte ändras när någon har betalat. Belopp, bil och förare kan inte ändras i efterhand.
 - Registreringsnumret lagras krypterat (AES-256-GCM) och visas bara för crew.
-- Betalkoden är signerad av servern och gäller bara under reservationen. Skanning, godkännande, nekande, nya event och ändringar loggas i revisionsloggen.
+- Heat lottas bara när anmälan är stängd, och bara betalda förare kan lottas in. Efter lottningen kan anmälan inte öppnas igen och formatet inte ändras.
+- Ingen kan föra in eller ändra resultat i ett heat där den själv kör (triggern `competition_match_rules`). Ett resultat som redan förts vidare i utslagsträdet kan inte ändras förrän nästa heat har rättats, och heat med resultat kan inte tas bort.
+- En avslutad tävling är låst men syns kvar med slutresultatet.
+- Betalkoden är signerad av servern och gäller bara under reservationen. Skanning, godkännande, nekande, nya event, ändringar, lottningar och varje resultat (med värdet före och efter) loggas i revisionsloggen.
 
 Det finns ingen ansökan om förarrollen här: den som inte är förare ser inga tävlingar alls.
 
