@@ -36,6 +36,8 @@ Varje fas avslutas med fungerande, testad kod. Inga attrappknappar eller låtsas
 4. Realtidsuppdatering via WebSocket.
 5. Tester: varje roll × varje listoperation, inklusive att ingen kan lägga till sig själv.
 
+**Status:** Klar. Alla fem punkter är byggda och testade (`apps/api/test/lists.test.ts` och `e2e/listor.cjs`).
+
 ## Fas 5 – Adminpanel komplett
 1. Kanalhantering: skapa, redigera, radera, dölja, arkivera, låsa, matris för roll- och användaråtkomst.
 2. Gruppchatthantering.

@@ -78,6 +78,9 @@ function LiveEvents({ userId }: { userId: string }) {
           void qc.invalidateQueries({ queryKey: ['tavling-deltagare', ev.id] });
           void qc.invalidateQueries({ queryKey: ['tavling-tabell', ev.id] });
           void qc.invalidateQueries({ queryKey: ['tavling-ar'] });
+        } else if (ev.type === 'list.changed' && 'list' in ev) {
+          // En lista har ändrats: den hämtas om med mina egna behörigheter.
+          void qc.invalidateQueries({ queryKey: ['listor', (ev as { list: string }).list] });
         } else if (ev.type === 'poll.changed' && ev.id) {
           // Någon har röstat: antalet och (för den som röstat) resultatet uppdateras.
           void qc.invalidateQueries({ queryKey: ['omrostning', ev.id] });

@@ -180,6 +180,27 @@ Det finns ingen ansökan om förarrollen här: den som inte är förare ser inga
 - En röst kan inte ändras eller tas bort, och en stängd omröstning kan inte öppnas igen. Att skapa och stänga loggas.
 - Rösterna är anonyma och krypterade. Hur det fungerar står i [04-krypteringsarkitektur.md](04-krypteringsarkitektur.md#omröstningar).
 
+## 7b. Listor (Fas 4)
+
+| Vad | BAS | FÖRARE | KVÄLLSLISTA | SÄSONGSLISTA | MODERATOR | ADMIN | SUPERADMIN |
+|---|---|---|---|---|---|---|---|
+| Se kvällslistan (`evening.view`) | | | ✓ | | | ✓ | ✓ |
+| Se säsongslistan (`season.view`) | | | | ✓ | | ✓ | ✓ |
+| Se förarregistret (`driver.registry.view`): alias, bil, status | | ✓ | | | | ✓ | ✓ |
+| Se sin egen förarprofil, med eget reg.nr och kontakt (`driver.self.view`) | | ✓ | | | | | |
+| Se andras reg.nr och kontaktuppgifter (`driver.sensitive.read`) | | | | | | ✓ | ✓ |
+| Se interna anteckningar (`driver.notes.read`, interna kvällsanteckningar med `evening.manage`) | | | | | | ✓ | ✓ |
+| Skapa och ändra kvällar, säsonger, förare och deltagare (`*.manage`) | | | | | | ✓ | ✓ |
+
+- **Ingen kan lägga till, ändra eller ta bort sig själv** på en lista eller i förarregistret. Det gäller även administratörer: en annan administratör måste göra det. Databasen stoppar det (CHECK `added_by <> user_id` och triggers), inte bara API:t.
+- **Databasen vet vem som gör ändringen.** API:t sätter `tm.actor` i transaktionen. Saknas den, eller stämmer den inte med `added_by`/`updated_by`, stoppas ändringen. Avsändaren måste ha hanteringsbehörigheten.
+- Bara aktiva, fysiskt verifierade personer kan stå på en lista. Förare på en kväll, och i förarregistret, måste ha rollen FÖRARE.
+- Det finns inga routes för att anmäla sig, ansöka eller begära plats. Alla skrivande routes kräver en `*.manage`-behörighet (testat).
+- **Fältkryptering:** registreringsnummer, kontaktuppgifter, föraranteckningar och kvällarnas interna anteckningar krypteras med AES-256-GCM innan de sparas. Nyckeln finns utanför databasen. Revisionsloggen sparar bara *vilka* fält som ändrades, aldrig värdena.
+- Föraranteckningar och listor kan inte raderas (trigger och saknad DELETE-rätt). Deltagare kan tas bort; det loggas.
+- Säsongens historik visas ur revisionsloggen, som inte kan ändras.
+- Sökning på registreringsnummer görs efter dekryptering i API:t och bara för den som får se numren.
+
 ## 8. Säkerhetstester som skrivs (krav för godkänd fas)
 
 Varje test körs mot det riktiga API:t och den riktiga databasen.
