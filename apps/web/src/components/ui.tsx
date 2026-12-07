@@ -136,7 +136,7 @@ export function Dialog({ open, onOpenChange, title, description, children }: {
     <RDialog.Root open={open} onOpenChange={onOpenChange}>
       <RDialog.Portal>
         <RDialog.Overlay className="fixed inset-0 z-40 bg-black/60" />
-        <RDialog.Content className="dialog-in fixed left-1/2 top-[12vh] z-50 w-[min(94vw,30rem)] -translate-x-1/2 rounded-lg border border-linje bg-panel p-5 shadow-2xl">
+        <RDialog.Content className="dialog-in fixed left-1/2 top-[12vh] z-50 max-h-[84vh] w-[min(94vw,30rem)] overflow-y-auto overscroll-contain -translate-x-1/2 rounded-lg border border-linje bg-panel p-5 shadow-2xl">
           <div className="mb-4 flex items-start justify-between gap-4">
             <div>
               <RDialog.Title className="rubrik text-lg">{title}</RDialog.Title>

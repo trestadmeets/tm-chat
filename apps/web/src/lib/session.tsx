@@ -1,5 +1,6 @@
 'use client';
 import { createContext, useContext, useEffect, type ReactNode } from 'react';
+import { TestAccountSwitcher } from '@/components/dev/TestAccounts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import type { Permission, SessionInfo } from '@tm/shared';
@@ -26,6 +27,7 @@ export function RequireSession({ children }: { children: ReactNode }) {
     <Ctx.Provider value={data}>
       <LiveEvents userId={data.user.id} />
       {children}
+      <TestAccountSwitcher current={data.user.username} />
     </Ctx.Provider>
   );
 }
@@ -76,6 +78,18 @@ function LiveEvents({ userId }: { userId: string }) {
           void qc.invalidateQueries({ queryKey: ['tavlingar'] });
           void qc.invalidateQueries({ queryKey: ['tavling', ev.id] });
           void qc.invalidateQueries({ queryKey: ['tavling-deltagare', ev.id] });
+          void qc.invalidateQueries({ queryKey: ['tavling-tabell', ev.id] });
+          void qc.invalidateQueries({ queryKey: ['tavling-ar'] });
+        } else if (ev.type === 'race.changed') {
+          // En plats har släppts: hämtas om med mina egna behörigheter.
+          void qc.invalidateQueries({ queryKey: ['race'] });
+        } else if (ev.type === 'list.changed' && 'list' in ev) {
+          // En lista har ändrats: den hämtas om med mina egna behörigheter.
+          void qc.invalidateQueries({ queryKey: ['listor', (ev as { list: string }).list] });
+        } else if (ev.type === 'poll.changed' && ev.id) {
+          // Någon har röstat: antalet och (för den som röstat) resultatet uppdateras.
+          void qc.invalidateQueries({ queryKey: ['omrostning', ev.id] });
+          void qc.invalidateQueries({ queryKey: ['omrostning-roster', ev.id] });
         } else if (ev.type === 'session.revoked' || ev.type === 'account.disabled') {
           qc.setQueryData(SESSION_KEY, null);
           router.replace('/logga-in');

@@ -46,10 +46,10 @@ const categories: { name: string; channels: { name: string; description: string;
   {
     name: 'INTERNT',
     channels: [
-      { name: 'Förarchatt', description: 'Intern chatt för verifierade förare.', access: { forare: RW, ...staff } },
+      { name: 'Förarlista', description: 'Förarlistan. Endast administratörer skriver.', access: { forare: RO, ...staff } },
       { name: 'Intern information', description: 'Information till förare. Endast administratörer skriver.', access: { forare: RO, ...staff } },
-      { name: 'Kvällsplanering', description: 'Planering av kvällar för kvällslistan.', access: { kvallslista: RW, ...staff } },
-      { name: 'Säsongsinformation', description: 'Information om säsongen för säsongslistan.', access: { sasongslista: RW, ...staff } },
+      { name: 'Kvällslista', description: 'Kvällslistan. Endast administratörer skriver.', access: { kvallslista: RO, ...staff } },
+      { name: 'Säsongslista', description: 'Säsongslistan. Endast administratörer skriver.', access: { sasongslista: RO, ...staff } },
     ],
   },
   {

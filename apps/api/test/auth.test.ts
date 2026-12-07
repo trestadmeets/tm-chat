@@ -25,7 +25,12 @@ describe('Registrering via inbjudan', () => {
   it('skapar ett BAS-konto, loggar in och förbrukar inbjudan', async () => {
     const code = await createInvite(ctx);
     expect((await call(ctx, null, 'GET', `/auth/invite/${code}`)).statusCode).toBe(200);
-    const res = await call(ctx, null, 'POST', '/auth/register', { invite: code, username: 'nykomling', displayName: 'Ny Komling', password: 'mitt-langa-losenord' });
+    // Aliaset får inte vara användarnamnet (det syns också för andra).
+    const { registerBody } = await import('@tm/shared');
+    const same = registerBody.safeParse({ invite: code, username: 'nykomling', displayName: 'Ny Komling', password: 'mitt-langa-losenord' });
+    expect(same.success).toBe(false);
+    expect(same.error?.issues[0]?.message).toMatch(/användarnamnet/);
+    const res = await call(ctx, null, 'POST', '/auth/register', { invite: code, username: 'nykomling', displayName: 'Gatlyktan', password: 'mitt-langa-losenord' });
     expect(res.statusCode).toBe(201);
     const cookie = cookieFrom(res);
     expect(cookie).toMatch(/HttpOnly/i);

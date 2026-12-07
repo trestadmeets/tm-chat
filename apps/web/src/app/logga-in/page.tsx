@@ -7,6 +7,7 @@ import { SESSION_KEY } from '@/lib/session';
 import { AuthShell } from '@/components/AuthShell';
 import { useHydrated } from '@/lib/useHydrated';
 import { Button, ErrorBox, Field, Input } from '@/components/ui';
+import { TestAccountsPanel } from '@/components/dev/TestAccounts';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -53,6 +54,7 @@ export default function LoginPage() {
         {needsCode ? <Button type="button" variant="spok" onClick={() => { setNeedsCode(false); setCode(''); }}>Tillbaka</Button> : null}
       </form>
       <p className="mt-8 text-sm text-svag">Konton skapas via inbjudan från en administratör.</p>
+      <TestAccountsPanel />
     </AuthShell>
   );
 }

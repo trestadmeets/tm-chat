@@ -28,8 +28,8 @@ export default function ProfileSettings() {
   return (
     <div className="grid gap-10">
       <form method="post" className="grid max-w-[28rem] gap-4" onSubmit={(e) => { e.preventDefault(); void save({ displayName, statusText: statusText || null }); }}>
-        <Field label="Namn">{(id) => <Input id={id} value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={64} required />}</Field>
-        <Field label="Statusrad" hint="Syns bredvid ditt namn, t.ex. ”På väg till träffen”.">{(id) => <Input id={id} value={statusText} onChange={(e) => setStatusText(e.target.value)} maxLength={128} />}</Field>
+        <Field label="Alias" hint="Ditt alias är det enda andra ser: i chatten, i tävlingar och på leaderboards. Använd inte ditt riktiga namn.">{(id) => <Input id={id} value={displayName} onChange={(e) => setDisplayName(e.target.value)} minLength={2} maxLength={24} required />}</Field>
+        <Field label="Statusrad" hint="Syns bredvid ditt alias, t.ex. ”På väg till träffen”.">{(id) => <Input id={id} value={statusText} onChange={(e) => setStatusText(e.target.value)} maxLength={128} />}</Field>
         <div className="flex items-center gap-3">
           <Button type="submit" variant="primar" busy={busy}>Spara profil</Button>
           {saved ? <span className="text-sm text-gront" role="status">Profilen är sparad</span> : null}

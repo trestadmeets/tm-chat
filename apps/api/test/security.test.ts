@@ -223,8 +223,8 @@ describe('7. Återkallad verifiering slutar gälla omedelbart', () => {
     const id = await makeUser(ctx, 'forare_7', { roles: ['forare', 'kvallslista', 'sasongslista'] });
     const driver = await sessionFor(ctx, id);
     const names = async () => (await call(ctx, driver, 'GET', '/channels')).json().categories.flatMap((c: { channels: { name: string }[] }) => c.channels.map((x) => x.name));
-    expect(await names()).toEqual(expect.arrayContaining(['Förarchatt', 'Kvällsplanering', 'Säsongsinformation', 'Fordonsfrågor']));
-    expect((await call(ctx, driver, 'GET', '/auth/session')).json().permissions).toContain('evening.view');
+    expect(await names()).toEqual(expect.arrayContaining(['Förarlista', 'Kvällslista', 'Säsongslista', 'Fordonsfrågor']));
+    expect((await call(ctx, driver, 'GET', '/auth/session')).json().permissions).toContain('driver.registry.view');
 
     const s = await sessionFor(ctx, ctx.superadminId);
     expect((await call(ctx, s, 'POST', `/admin/users/${id}/verification`, { action: 'aterkalla', note: 'Test' })).statusCode).toBe(200);
@@ -328,7 +328,7 @@ describe('11. Inbjudningar ger endast BAS', () => {
     const code = await createInvite(ctx);
     const bad = await call(ctx, null, 'POST', '/auth/register', { invite: code, username: 'smart', displayName: 'S', password: 'ett-langt-losenord', role: 'forare' });
     expect(bad.statusCode).toBe(400);
-    const ok = await call(ctx, null, 'POST', '/auth/register', { invite: code, username: 'smart', displayName: 'S', password: 'ett-langt-losenord' });
+    const ok = await call(ctx, null, 'POST', '/auth/register', { invite: code, username: 'smart', displayName: 'Smartingen', password: 'ett-langt-losenord' });
     expect(ok.statusCode).toBe(201);
     const [u] = await ctx.sql`SELECT id FROM users WHERE username = 'smart'`;
     expect(await activeRoles(ctx, u!.id)).toEqual(['bas']);

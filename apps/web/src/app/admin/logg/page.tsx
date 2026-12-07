@@ -15,9 +15,12 @@ interface Entry {
 interface Page { entries: Entry[]; nextBefore: number | null; chainIntact: boolean; brokenAt: number | null }
 
 function describe(e: Entry): string | null {
-  if (e.targetType === 'roll' && e.targetId) return roleName(e.targetId) + (e.after?.anteckning ? `, ”${e.after.anteckning}”` : '') + (e.after?.orsak ? `, ”${e.after.orsak}”` : '');
+  if (e.targetType === 'roll' && e.targetId) return roleName(e.targetId) + (e.after?.anteckning ? `, ”${e.after.anteckning}”` : '') + (e.after?.orsak === 'utgangen' ? ', tiden gick ut' : e.after?.orsak ? `, ”${e.after.orsak}”` : '');
   if (e.action === 'verifiering.andrad') return `${verificationLabel(String(e.before?.status))} → ${verificationLabel(String(e.after?.status))}${e.after?.anteckning ? `, ”${e.after.anteckning}”` : ''}`;
   if (e.targetType === 'behorighet') return `${e.targetId} (${e.after?.effekt === 'deny' || e.before?.effekt === 'deny' ? 'nekas' : 'tillåts'})`;
+  if (e.action === 'kanal.wipe') return `${e.after?.kanal}: ${e.after?.stangd ? 'stängd' : `${e.after?.rollerBorttagna} roller borttagna`}, ${e.after?.personer} personer påverkade`;
+  if (e.action === 'race.slappt') return Number(e.after?.fordrojningMinuter) ? `publiken efter ${e.after?.fordrojningMinuter} min` : 'förare och publik samtidigt';
+  if (e.after?.orsak === 'utgangen') return 'Tiden gick ut';
   if (e.after?.orsak) return `”${e.after.orsak}”`;
   return null;
 }

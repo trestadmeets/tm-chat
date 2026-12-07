@@ -1,10 +1,19 @@
 import { EventStatus, type MatrixEvent } from 'matrix-js-sdk';
+import type { EncryptedFile } from './attachments';
+import { parsePoll, type PollContent } from './polls';
 
 /**
  * Bygger en enkel visningsmodell av rummets händelser:
  * meddelanden med svar, redigeringar och reaktioner, samt korta systemrader
  * när någon går med eller tas bort. Bara vanlig text visas – aldrig HTML från andra.
  */
+
+export interface Attachment {
+  kind: 'bild' | 'fil';
+  name: string; size: number; mimetype: string; w?: number; h?: number;
+  /** null: bilagan skickades okrypterad och visas inte. */
+  file: EncryptedFile | null;
+}
 
 export interface Reaction { key: string; senders: string[]; myEventId: string | null }
 
@@ -17,6 +26,9 @@ export interface Message {
   state: 'ok' | 'dekrypterar' | 'kan_inte_lasas' | 'borttaget';
   edited: boolean;
   replyTo: string | null;
+  attachment: Attachment | null;
+  /** En omröstning. Innehållet tas alltid från originalet, aldrig från en redigering. */
+  poll: PollContent | null;
   reactions: Reaction[];
   sending: boolean;
   failed: boolean;
@@ -66,6 +78,8 @@ export function buildTimeline(events: MatrixEvent[], opts: { botUserId: string |
 
     let state: Message['state'] = 'ok';
     let body = '';
+    let attachment: Attachment | null = null;
+    let poll: PollContent | null = null;
     if (ev.isRedacted()) state = 'borttaget';
     else if (ev.isDecryptionFailure()) state = 'kan_inte_lasas';
     else if (type === 'm.room.encrypted') state = 'dekrypterar';
@@ -74,6 +88,8 @@ export function buildTimeline(events: MatrixEvent[], opts: { botUserId: string |
       const editSenderOk = edit && edit.getSender() === ev.getSender();
       const content = editSenderOk ? (edit!.getContent()['m.new_content'] as { body?: unknown } | undefined) ?? ev.getContent() : ev.getContent();
       body = typeof content.body === 'string' ? content.body : '';
+      attachment = attachmentOf(ev.getContent());
+      poll = parsePoll(ev.getContent());
     }
     const reacts = state === 'borttaget' ? [] : [...(reactions.get(ev.getId() ?? '')?.values() ?? [])];
     items.push({
@@ -85,6 +101,8 @@ export function buildTimeline(events: MatrixEvent[], opts: { botUserId: string |
       state,
       edited: state === 'ok' && !!edits.get(ev.getId() ?? '') && edits.get(ev.getId() ?? '')!.getSender() === ev.getSender(),
       replyTo: r['m.in_reply_to']?.event_id ?? null,
+      attachment,
+      poll,
       reactions: reacts,
       sending: ev.status === EventStatus.SENDING || ev.status === EventStatus.ENCRYPTING || ev.status === EventStatus.QUEUED,
       failed: ev.status === EventStatus.NOT_SENT,
@@ -114,4 +132,28 @@ function memberLine(ev: MatrixEvent, opts: { botUserId: string | null; name: (mx
   if (now === 'leave' && before === 'join') return ev.getSender() === target ? `${who} lämnade` : `${who} togs bort`;
   if (now === 'ban') return `${who} spärrades`;
   return null;
+}
+
+function attachmentOf(c: Record<string, unknown>): Attachment | null {
+  if (c.msgtype !== 'm.image' && c.msgtype !== 'm.file' && c.msgtype !== 'm.video' && c.msgtype !== 'm.audio') return null;
+  const info = (c.info ?? {}) as { mimetype?: unknown; size?: unknown; w?: unknown; h?: unknown };
+  const file = c.file as EncryptedFile | undefined;
+  const ok = !!file && typeof file.url === 'string' && file.url.startsWith('mxc://') && typeof file.key?.k === 'string';
+  const name = typeof c.filename === 'string' ? c.filename : typeof c.body === 'string' ? c.body : 'fil';
+  return {
+    kind: c.msgtype === 'm.image' ? 'bild' : 'fil',
+    name: name.slice(0, 200),
+    size: typeof info.size === 'number' ? info.size : 0,
+    mimetype: typeof info.mimetype === 'string' ? info.mimetype : 'application/octet-stream',
+    w: typeof info.w === 'number' ? info.w : undefined,
+    h: typeof info.h === 'number' ? info.h : undefined,
+    file: ok ? file! : null,
+  };
+}
+
+/** Kort text om ett meddelande, för svar och förhandsvisningar. */
+export function summary(m: Message) {
+  if (m.poll) return `Omröstning: ${m.poll.question}`;
+  if (m.attachment) return m.attachment.kind === 'bild' ? `Bild: ${m.attachment.name}` : `Fil: ${m.attachment.name}`;
+  return m.body;
 }

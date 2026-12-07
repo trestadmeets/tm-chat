@@ -57,7 +57,7 @@ function Decision({ entry, onDone, onCancel }: { entry: Scanned; onDone: (msg: s
         qc.invalidateQueries({ queryKey: ['tavling', entry.competitionId] }),
         qc.invalidateQueries({ queryKey: ['tavlingar'] }),
       ]);
-      onDone(decision === 'godkann' ? `${entry.displayName} är med. Betalningen är godkänd.` : `Betalningen för ${entry.displayName} nekades.`);
+      onDone(decision === 'godkann' ? `${entry.alias} är med. Betalningen är godkänd.` : `Betalningen för ${entry.alias} nekades.`);
     } catch (err) { setError(err); } finally { setBusy(null); }
   }
 
@@ -65,7 +65,7 @@ function Decision({ entry, onDone, onCancel }: { entry: Scanned; onDone: (msg: s
     <div className="grid gap-4" data-testid="betalning">
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-lg border border-linje bg-asfalt p-4 text-[0.95rem]">
         <dt className="text-dampad">Tävling</dt><dd>{entry.competitionName}</dd>
-        <dt className="text-dampad">Förare</dt><dd>{entry.displayName} <span className="text-svag">@{entry.username}</span></dd>
+        <dt className="text-dampad">Alias</dt><dd className="font-semibold">{entry.alias}</dd>
         <dt className="text-dampad">Bil</dt><dd>{entry.carMake} {entry.carModel}</dd>
         <dt className="text-dampad">Reg.nr</dt><dd className="font-semibold tracking-wider">{entry.regPlate}</dd>
         <dt className="text-dampad">Att betala</dt><dd className="rubrik text-xl text-natrium">{kr(entry.buyInOre)}</dd>

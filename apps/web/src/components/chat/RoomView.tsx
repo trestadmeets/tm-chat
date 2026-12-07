@@ -1,11 +1,20 @@
 'use client';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { CornerUpLeft, Pencil, SmilePlus, Trash2, X, Lock, ShieldAlert, SendHorizontal, AlertCircle } from 'lucide-react';
+import { CornerUpLeft, Pencil, SmilePlus, Trash2, X, Lock, ShieldAlert, SendHorizontal, AlertCircle, Paperclip, FileText, Pin, PinOff } from 'lucide-react';
 import { Direction, type MatrixClient, type Room } from 'matrix-js-sdk';
 import { EventShieldColour, EventShieldReason } from 'matrix-js-sdk/lib/crypto-api';
 import { useChatClient, useIdentityChanges, useMembers, useRoomVersion } from '@/lib/chat/context';
-import { buildTimeline, myReactionEventId, type Item, type Message } from '@/lib/chat/timeline';
-import { Avatar, Button, Dialog, cx } from '@/components/ui';
+import { buildTimeline, myReactionEventId, summary, type Item, type Message } from '@/lib/chat/timeline';
+import { MAX_UPLOAD_BYTES, formatSize, sendAttachment } from '@/lib/chat/attachments';
+import { Avatar, Button, Dialog, ErrorBox, cx } from '@/components/ui';
+import { AttachmentView } from './AttachmentView';
+import { CreatePollDialog, PollView } from './Poll';
+import { SearchPanel } from './Search';
+import { PinnedBar, canPin, pinnedIds, setPinned, MAX_PINNED } from './Pinned';
+import { ROLES_FIELD, groupLabels, groupMentionables, insertMention, mentionCandidates, mentionContent, mentionQuery, pingsMe, splitMentions, type Mentionable, type PingContext } from '@/lib/chat/mentions';
+import { usePingContext } from '@/lib/chat/context';
+import { useCan } from '@/lib/session';
+import { AtSign, BarChart3 } from 'lucide-react';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '🎉', '👀'];
 const GROUP_MS = 5 * 60_000;
@@ -20,7 +29,9 @@ function dayLabel(ts: number) {
   return d.toLocaleDateString('sv-SE', { weekday: 'long', day: 'numeric', month: 'long', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
 }
 
-export function RoomView({ room, canWrite, canModerate, emptyText }: { room: Room; canWrite: boolean; canModerate: boolean; emptyText: string }) {
+export function RoomView({ room, channelId, canWrite, canModerate, emptyText, searchOpen = false, onSearchClose }: {
+  room: Room; channelId: string; canWrite: boolean; canModerate: boolean; emptyText: string; searchOpen?: boolean; onSearchClose?: () => void;
+}) {
   const client = useChatClient()!;
   const members = useMembers();
   const version = useRoomVersion(room);
@@ -29,6 +40,27 @@ export function RoomView({ room, canWrite, canModerate, emptyText }: { room: Roo
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const items = useMemo(() => buildTimeline(events, { botUserId: members.botUserId, name: members.name }), [version, events.length, members]);
   const byId = useMemo(() => new Map(items.filter((i): i is Message => i.kind === 'meddelande').map((m) => [m.id, m])), [items]);
+
+  // Rummets deltagare med alias, för @-förslag och för att markera omnämnanden.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const people = useMemo<Mentionable[]>(() => room.getJoinedMembers()
+    .filter((mm) => mm.userId !== members.botUserId && members.get(mm.userId))
+    .map((mm) => ({ userId: mm.userId, name: members.name(mm.userId) })), [version, members]);
+  const names = useMemo(() => people.map((p) => p.name), [people]);
+  const ping = usePingContext();
+  const can = useCan();
+  const mayPingGroups = can('mention.everyone');
+  const pinned = pinnedIds(room);
+  const mayPin = canPin(room, me);
+  const [flash, setFlash] = useState<string | null>(null);
+  function jumpTo(id: string): boolean {
+    const el = scroller.current?.querySelector(`[data-event-id="${CSS.escape(id)}"]`);
+    if (!el) return false;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setFlash(id);
+    setTimeout(() => setFlash((f) => (f === id ? null : f)), 1600);
+    return true;
+  }
 
   const identity = useIdentityChanges(room);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
@@ -78,6 +110,14 @@ export function RoomView({ room, canWrite, canModerate, emptyText }: { room: Roo
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {searchOpen ? (
+        <SearchPanel
+          messages={items.filter((i): i is Message => i.kind === 'meddelande')} name={members.name}
+          canLoadOlder={canLoadOlder} loadOlder={async () => { await client.scrollback(room, 100); }}
+          onJump={(id) => { atBottom.current = false; jumpTo(id); }} onClose={() => onSearchClose?.()}
+        />
+      ) : null}
+      <PinnedBar client={client} room={room} ids={pinned} byId={byId} name={members.name} mayPin={mayPin} onJump={jumpTo} />
       <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-3 pb-2 pt-4 sm:px-5" role="log" aria-live="polite" aria-label="Meddelanden">
         {canLoadOlder ? (
           <div className="mb-3 text-center"><Button size="sm" variant="spok" busy={loadingOlder} onClick={loadOlder}>Visa äldre meddelanden</Button></div>
@@ -96,7 +136,9 @@ export function RoomView({ room, canWrite, canModerate, emptyText }: { room: Roo
                 ) : (
                   <MessageRow
                     m={it} grouped={grouped} me={me} name={members.name} replied={it.replyTo ? byId.get(it.replyTo) ?? null : null}
-                    canWrite={canWrite} canRemove={it.sender === me || canModerate} client={client}
+                    canWrite={canWrite} canRemove={it.sender === me || canModerate} client={client} names={names} ping={ping}
+                    pinned={pinned.includes(it.id)} flash={flash === it.id}
+                    onPin={mayPin && (pinned.includes(it.id) || pinned.length < MAX_PINNED) ? () => void setPinned(client, room, it.id, !pinned.includes(it.id)) : null}
                     onReply={() => { setEditing(null); setReplyTo(it); }}
                     onEdit={() => { setReplyTo(null); setEditing(it); }}
                     onRemove={() => setRemoving(it)}
@@ -126,8 +168,8 @@ export function RoomView({ room, canWrite, canModerate, emptyText }: { room: Roo
         </div>
       ) : canWrite ? (
         <Composer
-          key={editing?.id ?? 'ny'} client={client} room={room} name={members.name}
-          replyTo={replyTo} editing={editing}
+          key={editing?.id ?? 'ny'} client={client} room={room} name={members.name} people={mayPingGroups ? [...groupMentionables, ...people.filter((p) => p.userId !== me)] : people.filter((p) => p.userId !== me)} mayPingGroups={mayPingGroups}
+          replyTo={replyTo} editing={editing} pollChannelId={can('poll.create') ? channelId : null}
           onDone={() => { setReplyTo(null); setEditing(null); atBottom.current = true; }}
           onCancel={() => { setReplyTo(null); setEditing(null); }}
         />
@@ -152,32 +194,37 @@ function DayDivider({ label }: { label: string }) {
   );
 }
 
-function MessageRow({ m, grouped, me, name, replied, canWrite, canRemove, client, onReply, onEdit, onRemove, onReact }: {
+function MessageRow({ m, grouped, me, name, replied, canWrite, canRemove, client, names, ping, pinned, flash, onPin, onReply, onEdit, onRemove, onReact }: {
   m: Message; grouped: boolean; me: string; name: (id: string) => string; replied: Message | null;
-  canWrite: boolean; canRemove: boolean; client: MatrixClient;
+  canWrite: boolean; canRemove: boolean; client: MatrixClient; names: string[]; ping: PingContext;
+  pinned: boolean; flash: boolean; onPin: (() => void) | null;
   onReply: () => void; onEdit: () => void; onRemove: () => void; onReact: (key: string) => void;
 }) {
   const [picker, setPicker] = useState(false);
   const unverified = useUnverifiedSender(client, m);
   const mine = m.sender === me;
-  const mentionsMe = m.state === 'ok' && !mine && new RegExp(`@${escapeRe(name(me))}\\b`, 'i').test(m.body);
+  // Pingar kontrolleras här: @alla och roller räknas bara om servern intygar att avsändaren får pinga dem.
+  const mentionsMe = m.state === 'ok' && !mine && pingsMe(m.event.getContent(), m.sender, ping);
+  const shown = ping.canPingAll(m.sender) ? [...names, ...groupLabels] : names;
   return (
-    <div className={cx('group relative flex gap-3 rounded-md px-2 py-0.5 hover:bg-panel focus-within:bg-panel', grouped ? '' : 'mt-2 pt-1.5', mentionsMe && 'bg-natrium/8 hover:bg-natrium/12')}>
+    <div data-event-id={m.id} className={cx('group relative flex gap-3 rounded-md px-2 py-0.5 transition-colors hover:bg-panel focus-within:bg-panel', grouped ? '' : 'mt-2 pt-1.5', mentionsMe && 'bg-natrium/8 hover:bg-natrium/12', flash && 'bg-natrium/20')}>
       <div className="w-8 shrink-0">{grouped ? <span className="invisible block pt-0.5 text-[0.68rem] text-svag group-hover:visible">{time(m.ts)}</span> : <Avatar name={name(m.sender)} />}</div>
       <div className="min-w-0 flex-1">
         {!grouped ? (
           <p className="flex items-baseline gap-2">
             <span className="font-semibold">{name(m.sender)}</span>
             <time className="text-xs text-svag" dateTime={new Date(m.ts).toISOString()}>{time(m.ts)}</time>
+            {pinned ? <span className="inline-flex items-center gap-0.5 text-xs text-natrium"><Pin size={11} className="rotate-45" aria-hidden />Fäst</span> : null}
           </p>
         ) : null}
         {replied || m.replyTo ? (
           <p className="mb-0.5 flex items-center gap-1.5 truncate border-l-2 border-linje pl-2 text-sm text-dampad">
             <CornerUpLeft size={13} className="shrink-0" aria-hidden />
-            {replied ? <><span className="font-medium">{name(replied.sender)}</span><span className="truncate">{replied.state === 'ok' ? replied.body : 'Meddelandet kan inte visas'}</span></> : 'Svar på ett äldre meddelande'}
+            {replied ? <><span className="font-medium">{name(replied.sender)}</span><span className="truncate">{replied.state === 'ok' ? summary(replied) : 'Meddelandet kan inte visas'}</span></> : 'Svar på ett äldre meddelande'}
           </p>
         ) : null}
-        <Body m={m} />
+        {grouped && pinned ? <span className="inline-flex items-center gap-0.5 text-xs text-natrium"><Pin size={11} className="rotate-45" aria-hidden />Fäst</span> : null}
+        <Body m={m} client={client} names={shown} me={name(me)} pinged={mentionsMe} />
         {unverified ? (
           <p className={cx('mt-0.5 flex items-center gap-1 text-xs', unverified.red ? 'text-brom' : unverified.grey ? 'text-svag' : 'text-varning')}>
             <ShieldAlert size={13} />{unverified.text}
@@ -212,7 +259,8 @@ function MessageRow({ m, grouped, me, name, replied, canWrite, canRemove, client
         <div className="absolute -top-3 right-2 hidden items-center gap-0.5 rounded-md border border-linje bg-upphojd p-0.5 shadow-lg group-hover:flex group-focus-within:flex">
           {canWrite ? <IconButton label="Reagera" onClick={() => setPicker((v) => !v)}><SmilePlus size={16} /></IconButton> : null}
           {canWrite ? <IconButton label="Svara" onClick={onReply}><CornerUpLeft size={16} /></IconButton> : null}
-          {mine && canWrite ? <IconButton label="Redigera" onClick={onEdit}><Pencil size={15} /></IconButton> : null}
+          {onPin ? <IconButton label={pinned ? 'Lossa' : 'Fäst'} onClick={onPin}>{pinned ? <PinOff size={15} /> : <Pin size={15} />}</IconButton> : null}
+          {mine && canWrite && !m.attachment && !m.poll ? <IconButton label="Redigera" onClick={onEdit}><Pencil size={15} /></IconButton> : null}
           {canRemove ? <IconButton label="Ta bort" onClick={onRemove}><Trash2 size={15} /></IconButton> : null}
           {picker ? (
             <div className="absolute right-0 top-8 z-10 flex gap-0.5 rounded-md border border-linje bg-upphojd p-1 shadow-xl">
@@ -225,15 +273,25 @@ function MessageRow({ m, grouped, me, name, replied, canWrite, canRemove, client
   );
 }
 
-function Body({ m }: { m: Message }) {
+function Body({ m, client, names, me, pinged = false }: { m: Message; client: MatrixClient; names: string[]; me: string; pinged?: boolean }) {
   if (m.state === 'borttaget') return <p className="italic text-svag">Meddelandet togs bort</p>;
   if (m.state === 'dekrypterar') return <p className="italic text-svag">Dekrypterar …</p>;
   if (m.state === 'kan_inte_lasas') {
     return <p className="italic text-svag" title="Nyckeln till meddelandet finns inte på den här enheten. Det kan bero på att meddelandet skickades innan du gick med eller innan enheten verifierades.">Kan inte läsa meddelandet på den här enheten</p>;
   }
+  if (m.poll) return <PollView content={m.poll} sender={m.sender} />;
+  if (m.attachment) {
+    return (
+      <div className={cx(m.sending && 'opacity-60')}>
+        <AttachmentView client={client} a={m.attachment} />
+      </div>
+    );
+  }
   return (
     <p className={cx('whitespace-pre-wrap break-words', m.sending && 'text-dampad')}>
-      {m.body}
+      {splitMentions(m.body, names).map((part, i) => part.mention
+        ? <span key={i} className={cx('rounded px-0.5 font-medium', part.text.slice(1).toLocaleLowerCase('sv') === me.toLocaleLowerCase('sv') || (pinged && groupLabels.some((g) => part.text.slice(1).toLocaleLowerCase('sv') === g.toLocaleLowerCase('sv'))) ? 'bg-natrium/25 text-natrium' : 'bg-upphojd text-text')}>{part.text}</span>
+        : part.text)}
       {m.edited ? <span className="ml-1.5 text-xs text-svag">(redigerat)</span> : null}
     </p>
   );
@@ -273,15 +331,68 @@ function useUnverifiedSender(client: MatrixClient, m: Message) {
   return warn;
 }
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-function Composer({ client, room, name, replyTo, editing, onDone, onCancel }: {
-  client: MatrixClient; room: Room; name: (id: string) => string;
+function Composer({ client, room, name, people, mayPingGroups, pollChannelId, replyTo, editing, onDone, onCancel }: {
+  client: MatrixClient; room: Room; name: (id: string) => string; people: Mentionable[]; mayPingGroups: boolean; pollChannelId: string | null;
   replyTo: Message | null; editing: Message | null; onDone: () => void; onCancel: () => void;
 }) {
   const [text, setText] = useState(editing?.body ?? '');
   const ref = useRef<HTMLTextAreaElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [pending, setPending] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [fileError, setFileError] = useState<unknown>(null);
+  const [pollOpen, setPollOpen] = useState(false);
+
+  function pick(f: File | null | undefined) {
+    if (!f || editing) return;
+    setFileError(null);
+    if (f.size > MAX_UPLOAD_BYTES) { setFileError(new Error('Filen är större än 50 MB.')); return; }
+    setPending(f);
+  }
+  useEffect(() => {
+    if (!pending || !pending.type.startsWith('image/') || pending.type === 'image/svg+xml') { setPreview(null); return; }
+    const u = URL.createObjectURL(pending);
+    setPreview(u);
+    return () => URL.revokeObjectURL(u);
+  }, [pending]);
+  // Bilder kan klistras in direkt i meddelandefältet.
+  function onPaste(e: React.ClipboardEvent) {
+    const f = [...e.clipboardData.files][0];
+    if (f) { e.preventDefault(); pick(f); }
+  }
+  async function sendFile() {
+    if (!pending) return;
+    setFileError(null); setProgress(0);
+    try {
+      await sendAttachment(client, room.roomId, pending, setProgress, replyTo?.id ?? null);
+      setPending(null);
+      onDone();
+    } catch (e) { setFileError(e); } finally { setProgress(null); }
+  }
   const typingSent = useRef(0);
+
+  // @-förslag: visas när markören står efter ett @.
+  const [caret, setCaret] = useState(0);
+  const [active, setActive] = useState(0);
+  const [mentionClosed, setMentionClosed] = useState<number | null>(null);
+  const query = mentionQuery(text, caret);
+  const suggestions = query && mentionClosed !== query.start ? mentionCandidates(people, query.query) : [];
+  const showSuggestions = suggestions.length > 0;
+  useEffect(() => { setActive(0); }, [query?.query, query?.start]);
+  function choose(p: Mentionable) {
+    if (!query) return;
+    const next = insertMention(text, query.start, caret, p.name);
+    pendingCaret.current = next.caret;
+    onChange(next.text);
+    setCaret(next.caret);
+  }
+  // Markören flyttas direkt när den nya texten har ritats, så att det man skriver härnäst hamnar rätt.
+  const pendingCaret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && pendingCaret.current !== null) { el.focus(); el.setSelectionRange(pendingCaret.current, pendingCaret.current); pendingCaret.current = null; }
+  }, [text]);
 
   useEffect(() => { if (replyTo || editing) ref.current?.focus(); }, [replyTo, editing]);
   useEffect(() => {
@@ -311,16 +422,18 @@ function Composer({ client, room, name, replyTo, editing, onDone, onCancel }: {
     typingSent.current = 0;
     void client.sendTyping(room.roomId, false, 0).catch(() => {});
     onDone();
+    const { mentions, roles } = mentionContent(body, people, mayPingGroups);
+    const roleField = roles.length ? { [ROLES_FIELD]: roles } : {};
     if (editing) {
       if (body === editing.body) return;
       await client.sendMessage(room.roomId, {
-        msgtype: 'm.text', body: `* ${body}`,
-        'm.new_content': { msgtype: 'm.text', body },
+        msgtype: 'm.text', body: `* ${body}`, 'm.mentions': mentions, ...roleField,
+        'm.new_content': { msgtype: 'm.text', body, 'm.mentions': mentions, ...roleField },
         'm.relates_to': { rel_type: 'm.replace', event_id: editing.id },
       } as never);
     } else {
       await client.sendMessage(room.roomId, {
-        msgtype: 'm.text', body,
+        msgtype: 'm.text', body, 'm.mentions': mentions, ...roleField,
         ...(replyTo ? { 'm.relates_to': { 'm.in_reply_to': { event_id: replyTo.id } } } : {}),
       } as never);
     }
@@ -330,31 +443,93 @@ function Composer({ client, room, name, replyTo, editing, onDone, onCancel }: {
     <div className="px-3 pb-3 sm:px-5">
       {replyTo || editing ? (
         <div className="flex items-center gap-2 rounded-t-md border border-b-0 border-linje bg-panel px-3 py-1.5 text-sm text-dampad">
-          {editing ? <><Pencil size={14} />Redigerar meddelande</> : <><CornerUpLeft size={14} />Svarar <span className="font-medium text-text">{name(replyTo!.sender)}</span><span className="truncate">{replyTo!.body}</span></>}
+          {editing ? <><Pencil size={14} />Redigerar meddelande</> : <><CornerUpLeft size={14} />Svarar <span className="font-medium text-text">{name(replyTo!.sender)}</span><span className="truncate">{summary(replyTo!)}</span></>}
           <button className="ml-auto rounded p-0.5 hover:bg-upphojd" aria-label="Avbryt" onClick={() => { setText(''); onCancel(); }}><X size={15} /></button>
         </div>
       ) : null}
+      {pending ? (
+        <div className="mb-2 flex items-center gap-3 rounded-md border border-linje bg-panel p-2" data-testid="vald-fil">
+          {preview ? <img src={preview} alt="" className="size-14 rounded object-cover" /> : <FileText size={28} className="m-2 text-dampad" aria-hidden />}
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-medium">{pending.name}</p>
+            <p className="text-xs text-svag">
+              {progress !== null ? `Krypterar och skickar … ${Math.round(progress * 100)} %` : `${formatSize(pending.size)}. ${preview ? 'Platsdata och annan metadata tas bort innan bilden krypteras.' : 'Krypteras innan den skickas.'}`}
+            </p>
+          </div>
+          <Button variant="primar" size="sm" onClick={() => void sendFile()} busy={progress !== null}>Skicka fil</Button>
+          <button type="button" className="rounded p-1 text-dampad hover:bg-upphojd" aria-label="Ta bort filen" disabled={progress !== null} onClick={() => setPending(null)}><X size={16} /></button>
+        </div>
+      ) : null}
+      {fileError ? <div className="mb-2"><ErrorBox error={fileError} /></div> : null}
       <form
         method="post"
         onSubmit={(e) => { e.preventDefault(); void send(); }}
+        onDragOver={(e) => { if (!editing && e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
+        onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); pick(e.dataTransfer.files[0]); } }}
         className={cx('flex items-end gap-2 border border-linje bg-panel p-1.5 focus-within:border-natrium', replyTo || editing ? 'rounded-b-md' : 'rounded-md')}
       >
+        {!editing ? (
+          <>
+            <input ref={fileInput} type="file" className="sr-only" tabIndex={-1} aria-hidden data-testid="filval"
+              onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
+            <button type="button" onClick={() => fileInput.current?.click()} aria-label="Bifoga fil" title="Bifoga fil (krypteras)"
+              className="grid size-9 shrink-0 place-items-center rounded-md text-dampad hover:bg-upphojd hover:text-text">
+              <Paperclip size={18} />
+            </button>
+            {pollChannelId ? (
+              <button type="button" onClick={() => setPollOpen(true)} aria-label="Skapa omröstning" title="Skapa omröstning (anonym och krypterad)"
+                className="grid size-9 shrink-0 place-items-center rounded-md text-dampad hover:bg-upphojd hover:text-text">
+                <BarChart3 size={18} />
+              </button>
+            ) : null}
+          </>
+        ) : null}
         <label htmlFor="meddelande" className="sr-only">Meddelande</label>
+        <div className="relative flex min-w-0 flex-1">
+        {showSuggestions ? (
+          <ul id="omnamnanden" role="listbox" aria-label="Nämn någon" className="absolute bottom-full left-0 z-20 mb-2 w-64 max-w-[80vw] rounded-md border border-linje bg-upphojd p-1 shadow-xl">
+            {suggestions.map((p, i) => (
+              <li key={p.userId} id={`omnamnande-${i}`} role="option" aria-selected={i === active}
+                onMouseDown={(e) => { e.preventDefault(); choose(p); }} onMouseEnter={() => setActive(i)}
+                className={cx('flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm', i === active && 'bg-linje')}>
+                {p.group ? (
+                  <>
+                    <span className="grid size-[22px] shrink-0 place-items-center rounded-full bg-natrium/20 text-natrium" aria-hidden><AtSign size={13} /></span>
+                    <span className="truncate font-medium">{p.name}</span>
+                    <span className="ml-auto shrink-0 text-xs text-svag">{p.group === 'alla' ? 'Alla i rummet' : 'Roll'}</span>
+                  </>
+                ) : <><Avatar name={p.name} size={22} /><span className="truncate">{p.name}</span></>}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <textarea
           id="meddelande" ref={ref} rows={1} value={text} maxLength={8000}
-          onChange={(e) => onChange(e.target.value)}
+          role="combobox" aria-autocomplete="list" aria-expanded={showSuggestions} aria-controls={showSuggestions ? 'omnamnanden' : undefined}
+          aria-activedescendant={showSuggestions ? `omnamnande-${active}` : undefined}
+          onChange={(e) => { onChange(e.target.value); setCaret(e.target.selectionStart); }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+          onPaste={onPaste}
           onKeyDown={(e) => {
+            if (showSuggestions) {
+              if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => (a + 1) % suggestions.length); return; }
+              if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => (a - 1 + suggestions.length) % suggestions.length); return; }
+              if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); choose(suggestions[active] ?? suggestions[0]!); return; }
+              if (e.key === 'Escape') { e.preventDefault(); setMentionClosed(query!.start); return; }
+            }
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); }
             if (e.key === 'Escape' && (replyTo || editing)) { setText(''); onCancel(); }
           }}
           placeholder={editing ? 'Redigera meddelandet' : `Skriv ett meddelande`}
           className="max-h-[200px] min-h-9 flex-1 resize-none bg-transparent px-2 py-1.5 text-text placeholder:text-svag focus:outline-none"
         />
+        </div>
         <Button type="submit" variant="primar" size="md" disabled={!text.trim()} aria-label={editing ? 'Spara' : 'Skicka'}>
           <SendHorizontal size={17} />
         </Button>
       </form>
-      <p className="mt-1 hidden px-1 text-xs text-svag sm:block">Krypterat från din enhet. Enter skickar, Shift+Enter ger ny rad.</p>
+      {pollChannelId ? <CreatePollDialog open={pollOpen} onOpenChange={setPollOpen} client={client} roomId={room.roomId} channelId={pollChannelId} /> : null}
+      <p className="mt-1 hidden px-1 text-xs text-svag sm:block">Krypterat från din enhet. Enter skickar, Shift+Enter ger ny rad, @ nämner någon.</p>
     </div>
   );
 }

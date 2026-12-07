@@ -16,6 +16,7 @@
 | Meddelandetext, svar, redigeringar, bilagor och bilder | **E2EE** (krypteras i avsändarens webbläsare) |
 | Bilagor | Krypteras med AES-256-CTR i klienten. Nyckeln ligger i det krypterade meddelandet. Servern lagrar bara chiffertext. |
 | Kvällslista, säsongslista, förarregister | **Inte E2EE.** Detta är administrativ data som servern måste kunna behörighetskontrollera, filtrera och söka i. Skyddas med TLS, behörighetskontroll och kryptering i vila. Känsliga fält (reg.nr, kontaktuppgifter, interna anteckningar) krypteras dessutom på fältnivå. |
+| Race hub: platser (namn, Google Maps-länk, adress) | **Inte E2EE.** Servern måste kunna hålla inne platsen för publiken tills fördröjningen har gått, och visa den för publik som får rollen senare. Med E2EE skulle varje mottagare få nyckeln direkt, och fördröjningen skulle bli en fråga om förtroende för klienten. Platserna krypteras därför på fältnivå (AES-256-GCM) i databasen, lämnas bara ut efter behörighetskontroll och hamnar aldrig i revisionsloggen. En serveradministratör med tillgång till fältnyckeln kan läsa dem. |
 | Metadata: vem som är med i vilket rum, tidpunkter, kanalnamn, beskrivning, avatar | Synligt för servern. Matrix krypterar inte rumstillstånd. |
 | Relationsdata: vilket meddelande ett svar eller en reaktion gäller, och själva reaktionsemojin | Synligt för servern (`m.relates_to` krypteras inte i Matrix). |
 | Lösenord | Argon2id-hash, lämnar aldrig klartext på servern |
@@ -95,7 +96,7 @@ Användare kan verifiera varandra med emoji-jämförelse eller QR-kod. Verifiera
 2. **Nya medlemmar ser normalt inte tidigare historik** i krypterade kanaler. Nycklarna delades med de enheter som fanns när meddelandena skickades. Lösning: fäst viktig information och lägg den i "Intern information", eller låt klienten dela historiknycklar vid inbjudan (MSC3061, experimentellt i Matrix). **Detta är ett beslut för dig, se nedan.**
 3. **Moderering:** Moderatorer kan bara läsa meddelanden i rum där de själva är medlemmar. Vid rapport från ett DM skickar den som rapporterar en kopia av innehållet. Megolm saknar kryptografiskt bevis ("message franking") för att kopian är äkta. Moderatorn måste därför ta hänsyn till sammanhanget.
 4. **Servern kan inte söka i meddelanden.** Sökning i innehåll sker lokalt i varje enhets krypterade index och omfattar bara det enheten har dekrypterat.
-5. **Push-notiser innehåller inget innehåll.** Notisen visar till exempel "Nytt meddelande i #Förarchatt". Innehållet kan dekrypteras i service workern på enheter som stöder det.
+5. **Push-notiser innehåller inget innehåll.** Notisen visar till exempel "Nytt meddelande i #Förarlista". Innehållet kan dekrypteras i service workern på enheter som stöder det.
 6. **En användare som har fått en roll återkallad kan fortfarande ha gamla meddelanden** i sin egen enhet. Det går inte att radera data från någon annans enhet.
 7. **Stora kanaler:** Megolm fungerar bra upp till några hundra medlemmar. Vid tusentals medlemmar blir nyckeldistribution och rotation långsammare.
 8. **Säkerheten i webbläsaren beror på att koden som levereras är ärlig.** En komprometterad server kan i teorin leverera skadlig JavaScript. Motåtgärder: strikt CSP, Subresource Integrity och oföränderliga byggen. På sikt kan en installerad PWA eller en skrivbordsapp minska risken ytterligare.
@@ -121,7 +122,7 @@ Användare kan verifiera varandra med emoji-jämförelse eller QR-kod. Verifiera
 **Klient**
 - matrix-js-sdk med rust-kryptot (vodozemac). Nycklarna lagras i webbläsarens IndexedDB och raderas vid utloggning.
 - Första gången skapas korssigneringsnycklar, en återställningsnyckel och en krypterad säkerhetskopia av meddelandenycklarna.
-- En ny enhet verifieras med återställningsnyckeln eller med emoji-jämförelse mot en redan verifierad enhet. Efter verifieringen hämtas nyckeln till säkerhetskopian och äldre meddelanden låses upp.
+- En ny enhet verifieras med återställningsnyckeln, med en QR-kod eller med emoji-jämförelse mot en redan verifierad enhet. QR-koden visas på den ena enheten och skannas med kameran på den andra; den som visar koden bekräftar sedan att det var den egna enheten som skannade. Fungerar inte kameran går det att jämföra symboler i stället. Efter verifieringen hämtas nyckeln till säkerhetskopian och äldre meddelanden låses upp.
 - "Börja om" (ny identitet utan återställningsnyckel) kräver Trestad-lösenordet och går via API:t, som loggar händelsen. Äldre meddelanden blir oläsbara.
 - Enheter listas under Inställningar → Säkerhet. Att logga ut en annan enhet kräver lösenordet.
 
@@ -136,5 +137,35 @@ Inget av detta kan göras i det tysta, och inget av det ger tillgång till medde
 - `apps/api/test/matrix.test.ts` kör mot en riktig Synapse: rum och behörigheter, att den som inte är verifierad inte får någon chatt alls och att verifierade utan roller bara når allmänna kanaler, att rollbyten och inaktivering slår igenom direkt, att förfalskade JWT och försök att gå runt API:t stoppas, DM och grupper.
 - `e2e/` innehåller webbläsartester med flera samtidiga användare och enheter. De kontrollerar bland annat direkt i Synapses databas att ingen klartext finns där.
 
-**Inte klart än:** krypterade bilagor, fästa meddelanden, förslag vid @omnämnanden, lokal sökning i meddelanden, gruppbild, verifiering av andra användare (bara egna enheter verifieras i dag) och QR-verifiering.
+**Bilagor**
+- Filen krypteras i webbläsaren med en ny AES-256-CTR-nyckel per fil (Matrix-standarden v2). Nyckel, IV och SHA-256 skickas i det krypterade meddelandet; mottagaren kontrollerar hashen innan filen visas.
+- Servern får bara chiffertext: varken filnamn eller filtyp skickas vid uppladdningen (lagras som `application/octet-stream` utan namn).
+- Bilder (JPEG, PNG, WebP) ritas om i webbläsaren innan de krypteras. Då försvinner EXIF, GPS-position, kameramodell och datum – annars kan en bild avslöja var någon är trots alias. Stora bilder skalas ner till högst 2560 px. GIF skickas som de är.
+- Bara JPEG, PNG, WebP och GIF visas direkt i chatten. Allt annat (t.ex. SVG eller HTML) kan bara laddas ner och får ingen filtyp i webbläsaren. Okrypterade bilagor visas inte alls.
+- Dekrypterade filer finns bara i minnet medan chatten är öppen och rensas vid utloggning. Högst 50 MB per fil.
+- Tas ett meddelande med bilaga bort ligger chiffertexten kvar på servern tills media rensas, men utan nyckeln går den inte att läsa.
+
+**Fästa meddelanden och @omnämnanden**
+- Vilka meddelanden som är fästa ligger i rummets tillstånd `m.room.pinned_events`. Där finns bara händelse-id; texten dekrypteras hos var och en. Servern vet alltså *att* något är fäst men inte vad det står.
+- Vem som får fästa styrs av rummets behörighetsnivåer i Synapse: moderatorer och administratörer i kanaler, ägaren i grupper. Klienten visar bara knappen för dem, men det är servern som avgör (testat i `matrix.test.ts`).
+- Ett @omnämnande skrivs som `@Alias` och de omnämndas Matrix-id läggs i `m.mentions`. Båda ligger i det krypterade innehållet. Förslagen hämtas från rummets deltagare och visar bara alias.
+- Administratörer kan pinga @alla (`m.mentions.room`) och roller (`se.trestad.roles`), också det i det krypterade innehållet. Eftersom servern inte kan läsa innehållet kontrolleras pingen hos mottagaren mot API:ts intygande om vem som har behörigheten `mention.everyone`. Olästa pingar räknas i appen, inte av servern.
+
+**Sökning**
+- Servern kan inte söka i krypterade meddelanden, och ska inte kunna det. Sökningen sker i webbläsaren bland de meddelanden som redan är dekrypterade i minnet. "Sök längre bakåt" hämtar och dekrypterar äldre historik (bara den som användaren har rätt att läsa).
+- Inget sökindex sparas på disk, och sökorden skickas aldrig till servern.
+
+**Gruppbild:** en symbol och en färg som lagras i Trestads databas. Ett foto skulle ligga okrypterat i rummets tillstånd och kunna avslöja vilka som är med, så foton används inte.
+
+<a id="omröstningar"></a>
+**Omröstningar** (bara administratörer skapar dem)
+- Frågan, alternativen och en slumpad **röstnyckel** (AES-256) skickas som ett vanligt krypterat chattmeddelande. API:t får bara veta i vilken kanal omröstningen finns, hur många alternativ den har och när den stänger.
+- Varje omröstning har ett eget RSA-nyckelpar på servern (privata delen krypterad med fältnyckeln). Den som får rösta hämtar en röstbiljett, inloggad, och får den **blindsignerad** (Chaum, RSA-FDH): servern signerar utan att se biljetten. Databasen tillåter en biljett per person.
+- Valet krypteras med röstnyckeln (AES-GCM, biljettens fingeravtryck som AAD) och skickas **utan cookie** tillsammans med biljett och signatur, efter en slumpad paus på 1–8 sekunder. Servern ser att biljetten är äkta och oanvänd, men inte vems den är. Rösterna sparas utan användare och utan tidsstämpel.
+- Valet måste bekräftas innan rösten skickas ("Rösta på X? Rösten kan inte ändras efteråt."), så ett felklick räcker inte.
+- Alla som kan läsa kanalen hämtar de krypterade rösterna och räknar själva. Resultatet visas när man har röstat, eller när omröstningen är stängd.
+- Klienten visar bara en omröstning om meddelandet kommer från den som skapade den på servern.
+- **Begränsningar:** servern vet *vem som har röstat* (vem som hämtat en biljett), men inte vad. En serveradministratör som i realtid jämför tidpunkten för biljett och röst kan ibland gissa (därför pausen, men i ett litet rum med få väljare hjälper den mindre). Den som kan läsa kanalen kan räkna rösterna under tiden; resultatet döljs bara i appen tills man har röstat.
+
+**Inte klart än:** verifiering av andra användare (bara egna enheter verifieras i dag).
 

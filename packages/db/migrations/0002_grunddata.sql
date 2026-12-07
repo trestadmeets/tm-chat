@@ -13,15 +13,21 @@ INSERT INTO permissions (key, label, category, grant_rank, requires_verification
   ('competition.join', 'Anmäla sig till tävlingar', 'tavling', 80, true),
   ('competition.manage', 'Skapa och ändra tävlingar', 'tavling', 100, true),
   ('competition.payments', 'Godkänna och neka betalningar', 'tavling', 100, true),
+  ('competition.results', 'Föra in resultat i tävlingar', 'tavling', 100, true),
   ('moderation.reports.handle', 'Hantera rapporter', 'moderering', 100, true),
   ('moderation.messages.redact', 'Ta bort meddelanden i tilldelade kanaler', 'moderering', 100, true),
   ('moderation.warnings.manage', 'Hantera varningar', 'moderering', 100, true),
+  ('group.create_public', 'Skapa offentliga gruppchattar', 'moderering', 100, true),
   ('admin.panel.access', 'Öppna adminpanelen', 'admin', 100, true),
   ('user.view', 'Se användare', 'admin', 100, true),
   ('user.manage', 'Hantera användare', 'admin', 100, true),
   ('verification.manage', 'Hantera verifieringar', 'admin', 100, true),
   ('permission.override.manage', 'Hantera individuella behörigheter', 'admin', 100, true),
   ('channel.manage', 'Hantera kanaler', 'admin', 100, true),
+  ('poll.create', 'Skapa omröstningar', 'admin', 100, true),
+  ('race.manage', 'Släppa platser i race hubben', 'admin', 100, true),
+  ('channel.wipe', 'Wipea en kanal (bara superadmin)', 'admin', 100, true),
+  ('mention.everyone', 'Pinga roller och @alla', 'admin', 100, true),
   ('group.manage', 'Hantera gruppchattar', 'admin', 100, true),
   ('evening.manage', 'Hantera kvällslistan', 'admin', 100, true),
   ('season.manage', 'Hantera säsongslistan', 'admin', 100, true),
@@ -54,13 +60,10 @@ INSERT INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id FROM (VALUES
   ('bas', 'profile.edit_own'),
   ('bas', 'dm.send'),
-  ('bas', 'group.create_private'),
   ('forare', 'driver.self.view'),
   ('forare', 'driver.registry.view'),
   ('forare', 'competition.view'),
   ('forare', 'competition.join'),
-  ('kvallslista', 'evening.view'),
-  ('sasongslista', 'season.view'),
   ('moderator', 'moderation.reports.handle'),
   ('moderator', 'moderation.messages.redact'),
   ('moderator', 'moderation.warnings.manage'),
@@ -72,12 +75,17 @@ SELECT r.id, p.id FROM (VALUES
   ('administrator', 'moderation.messages.redact'),
   ('administrator', 'moderation.warnings.manage'),
   ('administrator', 'admin.panel.access'),
+  ('administrator', 'group.create_private'),
+  ('administrator', 'group.create_public'),
   ('administrator', 'user.view'),
   ('administrator', 'user.manage'),
   ('administrator', 'verification.manage'),
   ('administrator', 'permission.override.manage'),
   ('administrator', 'channel.manage'),
   ('administrator', 'group.manage'),
+  ('administrator', 'mention.everyone'),
+  ('administrator', 'poll.create'),
+  ('administrator', 'race.manage'),
   ('administrator', 'evening.manage'),
   ('administrator', 'season.manage'),
   ('administrator', 'driver.registry.manage'),
@@ -90,6 +98,7 @@ SELECT r.id, p.id FROM (VALUES
   ('administrator', 'competition.view'),
   ('administrator', 'competition.manage'),
   ('administrator', 'competition.payments'),
+  ('administrator', 'competition.results'),
   ('administrator', 'role.assign.forare'),
   ('administrator', 'role.assign.kvallslista'),
   ('administrator', 'role.assign.sasongslista'),
@@ -101,12 +110,17 @@ SELECT r.id, p.id FROM (VALUES
   ('superadmin', 'moderation.messages.redact'),
   ('superadmin', 'moderation.warnings.manage'),
   ('superadmin', 'admin.panel.access'),
+  ('superadmin', 'group.create_private'),
+  ('superadmin', 'group.create_public'),
   ('superadmin', 'user.view'),
   ('superadmin', 'user.manage'),
   ('superadmin', 'verification.manage'),
   ('superadmin', 'permission.override.manage'),
   ('superadmin', 'channel.manage'),
   ('superadmin', 'group.manage'),
+  ('superadmin', 'mention.everyone'),
+  ('superadmin', 'poll.create'),
+  ('superadmin', 'race.manage'),
   ('superadmin', 'evening.manage'),
   ('superadmin', 'season.manage'),
   ('superadmin', 'driver.registry.manage'),
@@ -119,6 +133,7 @@ SELECT r.id, p.id FROM (VALUES
   ('superadmin', 'competition.view'),
   ('superadmin', 'competition.manage'),
   ('superadmin', 'competition.payments'),
+  ('superadmin', 'competition.results'),
   ('superadmin', 'role.assign.forare'),
   ('superadmin', 'role.assign.kvallslista'),
   ('superadmin', 'role.assign.sasongslista'),
@@ -126,7 +141,8 @@ SELECT r.id, p.id FROM (VALUES
   ('superadmin', 'role.assign.administrator'),
   ('superadmin', 'role.assign.superadmin'),
   ('superadmin', 'settings.security.manage'),
-  ('superadmin', 'settings.system.manage')
+  ('superadmin', 'settings.system.manage'),
+  ('superadmin', 'channel.wipe')
 ) AS v(role_key, perm_key) JOIN roles r ON r.key = v.role_key JOIN permissions p ON p.key = v.perm_key;
 
 INSERT INTO channel_categories (name, sort_order) VALUES
@@ -195,10 +211,10 @@ SELECT ch.id, r.id, v.cv, v.cr, v.cw, v.cm FROM ch, (VALUES
 ) AS v(role_key, cv, cr, cw, cm) JOIN roles r ON r.key = v.role_key;
 
 WITH ch AS (INSERT INTO channels (kind, category_id, name, description, sort_order)
-  SELECT 'kanal', id, 'Förarchatt', 'Intern chatt för verifierade förare.', 1 FROM channel_categories WHERE name = 'INTERNT' RETURNING id)
+  SELECT 'kanal', id, 'Förarlista', 'Förarlistan. Endast administratörer skriver.', 1 FROM channel_categories WHERE name = 'INTERNT' RETURNING id)
 INSERT INTO channel_role_access (channel_id, role_id, can_view, can_read, can_write, can_moderate)
 SELECT ch.id, r.id, v.cv, v.cr, v.cw, v.cm FROM ch, (VALUES
-  ('forare', true, true, true, false),
+  ('forare', true, true, false, false),
   ('administrator', true, true, true, true),
   ('superadmin', true, true, true, true)
 ) AS v(role_key, cv, cr, cw, cm) JOIN roles r ON r.key = v.role_key;
@@ -213,19 +229,19 @@ SELECT ch.id, r.id, v.cv, v.cr, v.cw, v.cm FROM ch, (VALUES
 ) AS v(role_key, cv, cr, cw, cm) JOIN roles r ON r.key = v.role_key;
 
 WITH ch AS (INSERT INTO channels (kind, category_id, name, description, sort_order)
-  SELECT 'kanal', id, 'Kvällsplanering', 'Planering av kvällar för kvällslistan.', 3 FROM channel_categories WHERE name = 'INTERNT' RETURNING id)
+  SELECT 'kanal', id, 'Kvällslista', 'Kvällslistan. Endast administratörer skriver.', 3 FROM channel_categories WHERE name = 'INTERNT' RETURNING id)
 INSERT INTO channel_role_access (channel_id, role_id, can_view, can_read, can_write, can_moderate)
 SELECT ch.id, r.id, v.cv, v.cr, v.cw, v.cm FROM ch, (VALUES
-  ('kvallslista', true, true, true, false),
+  ('kvallslista', true, true, false, false),
   ('administrator', true, true, true, true),
   ('superadmin', true, true, true, true)
 ) AS v(role_key, cv, cr, cw, cm) JOIN roles r ON r.key = v.role_key;
 
 WITH ch AS (INSERT INTO channels (kind, category_id, name, description, sort_order)
-  SELECT 'kanal', id, 'Säsongsinformation', 'Information om säsongen för säsongslistan.', 4 FROM channel_categories WHERE name = 'INTERNT' RETURNING id)
+  SELECT 'kanal', id, 'Säsongslista', 'Säsongslistan. Endast administratörer skriver.', 4 FROM channel_categories WHERE name = 'INTERNT' RETURNING id)
 INSERT INTO channel_role_access (channel_id, role_id, can_view, can_read, can_write, can_moderate)
 SELECT ch.id, r.id, v.cv, v.cr, v.cw, v.cm FROM ch, (VALUES
-  ('sasongslista', true, true, true, false),
+  ('sasongslista', true, true, false, false),
   ('administrator', true, true, true, true),
   ('superadmin', true, true, true, true)
 ) AS v(role_key, cv, cr, cw, cm) JOIN roles r ON r.key = v.role_key;

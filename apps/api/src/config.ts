@@ -16,6 +16,9 @@ const schema = z.object({
   MATRIX_BOT_LOCALPART: z.string().regex(/^[a-z0-9._=-]+$/).default('trestad'),
   MATRIX_JWT_SECRET: z.string().min(32).optional(),
   MATRIX_AS_TOKEN: z.string().min(32).optional(),
+  // ENDAST FÖR LOKAL TESTNING: snabbinloggning som valfritt testkonto, utan lösenord och tvåsteg.
+  // Fungerar bara med NODE_ENV=development och vägrar starta med en https-adress (dvs. en riktig server).
+  DEV_SNABBINLOGGNING: z.enum(['på', 'av']).default('av'),
 });
 
 export type Config = z.infer<typeof schema> & { isProd: boolean; cookieName: string; secureCookies: boolean };
@@ -34,6 +37,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   }
   const secure = c.PUBLIC_ORIGIN.startsWith('https://');
   if (c.NODE_ENV === 'production' && !secure) throw new Error('PUBLIC_ORIGIN måste använda https i produktion');
+  if (c.DEV_SNABBINLOGGNING === 'på' && (c.NODE_ENV !== 'development' || secure)) {
+    throw new Error('DEV_SNABBINLOGGNING får bara slås på i lokal utveckling (NODE_ENV=development och en http-adress).');
+  }
   return {
     ...c,
     isProd: c.NODE_ENV === 'production',

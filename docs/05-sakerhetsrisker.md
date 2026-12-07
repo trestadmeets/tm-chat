@@ -9,7 +9,7 @@
 | R5 | CSRF | Åtgärder utförs i användarens namn | SameSite-cookie + CSRF-token (double submit) + kontroll av `Origin`-huvudet på alla muterande anrop. |
 | R6 | XSS | Stöld av sessioner eller nycklar i klienten | React escapar all text. Ingen `dangerouslySetInnerHTML`. Markdown renderas med en strikt vitlista. Strikt CSP med nonce och utan `unsafe-inline`. Trusted Types. Ingen tredjepartsskript. |
 | R7 | SQL-injektion | Dataläckage | Endast parametriserade frågor (postgres.js taggade mallar). Inga strängkonkatenerade SQL-satser. Databasrollen har minsta möjliga rättigheter. |
-| R8 | Skadliga bilagor | Skadlig kod, XSS via filer | Bilagor krypteras i klienten. Storleksgräns. Media serveras från en separat origin med `Content-Disposition: attachment` och `X-Content-Type-Options: nosniff`. Bilder visas efter dekryptering som `blob:`-URL. |
+| R8 | Skadliga bilagor | Skadlig kod, XSS via filer | Bilagor krypteras i klienten. Storleksgräns. Media serveras från en separat origin med `Content-Disposition: attachment` och `X-Content-Type-Options: nosniff`. Bilder visas efter dekryptering som `blob:`-URL, och bara JPEG/PNG/WebP/GIF visas direkt – annat laddas ner utan filtyp. Bilder ritas om så att EXIF/GPS tas bort. |
 | R9 | Behörighetsförändring slår inte igenom direkt | Återkallad användare ser fortfarande data | perm_version i varje kontroll. WebSocket-händelse till klienten. Matrix-kick. Avstämningsjobb varje minut som fångar avvikelser. |
 | R10 | Avvikelse mellan Trestad-databasen och Matrix-medlemskap | Fel personer i rum | Trestad är källan till sanning. Ett avstämningsjobb jämför och rättar avvikelser och larmar om dem. Användare kan inte själva gå med i rollstyrda rum (join rules `invite`, power levels styrs av backend-boten). |
 | R11 | Komprometterad server levererar manipulerad klientkod | E2EE kan kringgås | CSP, SRI, reproducerbara byggen, tvåfaktor på driftkonton, minimal angreppsyta (bara port 443 öppen). |
@@ -18,6 +18,7 @@
 | R14 | Personuppgifter (GDPR) | Böter, förtroendeskada | Dataminimering (reg.nr och kontakt är valfria och krypteras på fältnivå). Export och radering av egna data. Behandlingsregister. Hosting i EU. Gallringsregler för loggar (förslag: säkerhetslogg 12 månader). |
 | R15 | Beroenden med sårbarheter | Intrång via tredjepartskod | Låsfil, `pnpm audit` och Dependabot i CI. Strix-skanning i CI (finns installerad) för varje pull request. |
 | R16 | Synapse Admin API exponeras | Full kontroll över chattservern | Nås bara på det interna Docker-nätverket. Admin-token finns bara i API-tjänstens miljö. All användning loggas. |
+| R17 | Testmiljöns snabbinloggning hamnar i produktion | Vem som helst loggar in som vilket konto som helst | Routerna `/dev/*` registreras bara med `DEV_SNABBINLOGGNING=på`, och API:t vägrar starta med flaggan om `NODE_ENV` inte är `development` eller om adressen är https. Produktionens compose sätter `NODE_ENV=production`. Testas automatiskt (`dev.test.ts`). |
 
 ## Saker som måste bestämmas innan Fas 2
 

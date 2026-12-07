@@ -1,0 +1,115 @@
+# Trestad Meets – LOKAL DEMO för att klicka runt som alla roller. ALDRIG på en riktig server.
+#
+#   docker compose -f infra/docker-compose.demo.yml up --build
+#
+# Öppna sedan http://localhost:8080 och välj ett testkonto på inloggningssidan.
+# Se docs/testa-roller.md. Allt (även lösenorden nedan) är bara för demon på din egen dator,
+# och porten är bara öppen för din egen dator (127.0.0.1).
+# Börja om från noll: docker compose -f infra/docker-compose.demo.yml down -v
+name: trestad-demo
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_PASSWORD: demo-postgres-losen }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "postgres"], interval: 3s, retries: 20 }
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+
+  # Databasroller, migreringar och testkontona (bara första gången, när databasen är tom).
+  migrate:
+    build: { context: .., dockerfile: infra/Dockerfile.api }
+    command:
+      - sh
+      - -c
+      - >-
+        pnpm --filter @tm/db db-setup && pnpm --filter @tm/db migrate &&
+        (pnpm --filter @tm/api dev-seed || echo "Testkontona finns redan.")
+    environment: &dbenv
+      NODE_ENV: development
+      DATABASE_ADMIN_URL: postgres://postgres:demo-postgres-losen@postgres:5432/postgres
+      DATABASE_URL: postgres://trestad_app:demo-app-losen@postgres:5432/trestad
+      DATABASE_MIGRATOR_URL: postgres://trestad_migrator:demo-migrator-losen@postgres:5432/trestad
+      DB_APP_PASSWORD: demo-app-losen
+      DB_MIGRATOR_PASSWORD: demo-migrator-losen
+      APP_ENCRYPTION_KEY: ZGVtby1ueWNrZWwtYmFyYS1mb3ItbG9rYWwtZGVtbyE=
+    depends_on: { postgres: { condition: service_healthy } }
+    restart: "no"
+
+  synapse-db:
+    image: postgres:16-alpine
+    command: ["sh", "/init-db.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: demo-postgres-losen
+      SYNAPSE_DB_PASSWORD: demo-synapse-losen
+    volumes: [./synapse/init-db.sh:/init-db.sh:ro]
+    depends_on: { postgres: { condition: service_healthy } }
+    restart: "no"
+
+  synapse:
+    build: { context: .., dockerfile: infra/Dockerfile.synapse }
+    environment:
+      SYNAPSE_BIND: 0.0.0.0
+      SYNAPSE_DB_HOST: postgres
+      SYNAPSE_DB_PASSWORD: demo-synapse-losen
+      MATRIX_SERVER_NAME: localhost
+      MATRIX_PUBLIC_BASEURL: http://localhost:8080/
+      MATRIX_JWT_SECRET: &jwt demo-matrix-jwt-hemlighet-bara-for-lokal-demo
+      MATRIX_AS_TOKEN: &as demo-matrix-as-token-bara-for-lokal-demo-0000
+      MATRIX_HS_TOKEN: demo-matrix-hs-token-bara-for-lokal-demo-0000
+      SYNAPSE_MACAROON_SECRET: demo-macaroon
+      SYNAPSE_FORM_SECRET: demo-form
+      SYNAPSE_RC_LOGIN_PER_SECOND: "50"
+      SYNAPSE_RC_LOGIN_BURST: "500"
+    volumes: [synapsedata:/data]
+    depends_on: { synapse-db: { condition: service_completed_successfully } }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8008/health"]
+      interval: 5s
+      retries: 30
+      start_period: 20s
+
+  api:
+    build: { context: .., dockerfile: infra/Dockerfile.api }
+    environment:
+      <<: *dbenv
+      # Snabbinloggningen kräver utvecklingsläge och en http-adress; API:t vägrar annars starta.
+      NODE_ENV: development
+      DEV_SNABBINLOGGNING: "på"
+      API_HOST: 0.0.0.0
+      API_PORT: 4000
+      TRUST_PROXY: "true"
+      REDIS_URL: redis://redis:6379
+      PUBLIC_ORIGIN: http://localhost:8080
+      MATRIX_INTERNAL_URL: http://synapse:8008
+      MATRIX_SERVER_NAME: localhost
+      MATRIX_PUBLIC_BASEURL: http://localhost:8080/
+      MATRIX_BOT_LOCALPART: trestad
+      MATRIX_JWT_SECRET: *jwt
+      MATRIX_AS_TOKEN: *as
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_started }
+      synapse: { condition: service_healthy }
+
+  web:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.web
+      args: { NEXT_PUBLIC_WS_URL: "ws://localhost:8080/api/ws" }
+    depends_on: [api]
+
+  caddy:
+    image: caddy:2-alpine
+    ports: ["127.0.0.1:8080:8080"]
+    volumes: [./caddy/Caddyfile.demo:/etc/caddy/Caddyfile:ro]
+    depends_on: [web, api, synapse]
+
+volumes:
+  pgdata:
+  synapsedata:

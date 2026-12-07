@@ -13,9 +13,12 @@ const chatOff = () => new HttpError(503, 'chatt_avstangd', 'Chatten är inte i g
 
 interface MemberRow { userId: string; displayName: string; username: string; matrixUserId: string | null; isOwner: boolean }
 
+const KIND = { privat: 'privat_grupp', offentlig: 'offentlig_grupp' } as const;
+
 /**
- * Direktmeddelanden och privata gruppchattar.
+ * Direktmeddelanden, privata och offentliga gruppchattar.
  * Medlemskap bestäms bara här. Synapse-modulen hindrar alla andra från att bjuda in eller gå med.
+ * I en offentlig grupp kan varje verifierad person gå med själv – det är inte en roll och ger ingen behörighet.
  */
 export default async function conversationRoutes(app: FastifyInstance) {
   const sql = app.sql;
@@ -32,7 +35,7 @@ export default async function conversationRoutes(app: FastifyInstance) {
   async function loadGroup(tx: Tx | typeof sql, id: string) {
     if (!UUID_RE.test(id)) throw notFound('Samtalet hittades inte');
     const [c] = await tx<{ id: string; kind: string; isArchived: boolean }[]>`SELECT id, kind, is_archived FROM channels WHERE id = ${id} FOR UPDATE`;
-    if (!c || c.isArchived || (c.kind !== 'privat_grupp' && c.kind !== 'dm')) throw notFound('Samtalet hittades inte');
+    if (!c || c.isArchived || !['privat_grupp', 'offentlig_grupp', 'dm'].includes(c.kind)) throw notFound('Samtalet hittades inte');
     return c;
   }
   async function membership(tx: Tx | typeof sql, channelId: string, userId: string) {
@@ -42,7 +45,7 @@ export default async function conversationRoutes(app: FastifyInstance) {
   /** Gruppens ägare, eller en administratör med behörigheten att hantera gruppchattar. */
   async function requireGroupManager(tx: Tx, channelId: string, userId: string, eff: Effective) {
     const c = await loadGroup(tx, channelId);
-    if (c.kind !== 'privat_grupp') throw forbidden('Direktmeddelanden kan inte ändras.');
+    if (c.kind === 'dm') throw forbidden('Direktmeddelanden kan inte ändras.');
     const m = await membership(tx, channelId, userId);
     if (!m?.isOwner && !eff.permissions.includes('group.manage')) throw forbidden('Bara gruppens ägare kan göra det.');
     return c;
@@ -56,7 +59,7 @@ export default async function conversationRoutes(app: FastifyInstance) {
   app.get('/', { config: { access: 'verified' } }, async (req) => {
     const { session } = requireAuth(req);
     const rows = await sql<{ id: string; kind: string; name: string; description: string | null; matrixRoomId: string | null; isOwner: boolean; members: MemberRow[] }[]>`
-      SELECT c.id, c.kind, c.name, c.description, c.matrix_room_id, m.is_owner,
+      SELECT c.id, c.kind, c.name, c.description, c.matrix_room_id, c.avatar_emoji, c.avatar_color, m.is_owner,
         coalesce((SELECT json_agg(json_build_object('userId', u.id, 'displayName', p.display_name, 'username', u.username,
                                                     'matrixUserId', u.matrix_user_id, 'isOwner', cm.is_owner) ORDER BY p.display_name)
                   FROM conversation_members cm JOIN users u ON u.id = cm.user_id JOIN user_profiles p ON p.user_id = u.id
@@ -70,6 +73,36 @@ export default async function conversationRoutes(app: FastifyInstance) {
         title: r.kind === 'dm' ? r.members.find((x) => x.userId !== session.userId)?.displayName ?? 'Direktmeddelande' : r.name,
       })),
     };
+  });
+
+  // ─────────── Offentliga grupper att gå med i ───────────
+  app.get('/public', { config: { access: 'verified' } }, async (req) => {
+    const { session } = requireAuth(req);
+    const rows = await sql`
+      SELECT c.id, c.name, c.description, c.avatar_emoji, c.avatar_color,
+        (SELECT count(*)::int FROM conversation_members cm JOIN users u ON u.id = cm.user_id
+          WHERE cm.channel_id = c.id AND cm.left_at IS NULL AND user_is_verified(u.id)) AS member_count,
+        EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.channel_id = c.id AND cm.user_id = ${session.userId} AND cm.left_at IS NULL) AS joined
+      FROM channels c
+      WHERE c.kind = 'offentlig_grupp' AND NOT c.is_archived
+      ORDER BY member_count DESC, c.name LIMIT 200`;
+    return { groups: rows };
+  });
+
+  // ─────────── Gå med i en offentlig grupp ───────────
+  app.post<{ Params: { id: string } }>('/:id/join', { config: { access: 'verified', rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req) => {
+    const { session } = requireAuth(req);
+    if (!matrix) throw chatOff();
+    await withTx(sql, req.ipPrefix, async (tx) => {
+      const c = await loadGroup(tx, req.params.id);
+      if (c.kind !== 'offentlig_grupp') throw notFound('Samtalet hittades inte');
+      const [row] = await tx`INSERT INTO conversation_members (channel_id, user_id, added_by) VALUES (${c.id}, ${session.userId}, ${session.userId})
+        ON CONFLICT (channel_id, user_id) DO UPDATE SET left_at = NULL, is_owner = false, added_by = EXCLUDED.added_by, added_at = now()
+        WHERE conversation_members.left_at IS NOT NULL RETURNING user_id`;
+      if (row) await audit(tx, { actorId: session.userId, action: 'grupp.gick_med', targetUserId: session.userId, targetType: 'kanal', targetId: c.id, ip: req.ipPrefix });
+    });
+    await sync([session.userId]);
+    return { ok: true };
   });
 
   // ─────────── Sök personer att skriva till ───────────
@@ -109,17 +142,18 @@ export default async function conversationRoutes(app: FastifyInstance) {
 
   // ─────────── Skapa gruppchatt ───────────
   app.post('/groups', { config: { access: { permission: 'group.create_private' }, rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
-    const { session } = requireAuth(req);
+    const { session, eff } = requireAuth(req);
     if (!matrix) throw chatOff();
     const b = parse(createGroupBody, req.body);
+    if (b.visibility === 'offentlig' && !eff.permissions.includes('group.create_public')) throw forbidden('Du kan inte skapa offentliga grupper.');
     const others = [...new Set(b.memberIds)].filter((x) => x !== session.userId);
     const id = await withTx(sql, req.ipPrefix, async (tx) => {
       await activeUsers(tx, others);
       const [c] = await tx<{ id: string }[]>`INSERT INTO channels (kind, name, description, created_by)
-        VALUES ('privat_grupp', ${b.name}, ${b.description ?? null}, ${session.userId}) RETURNING id`;
+        VALUES (${KIND[b.visibility]}, ${b.name}, ${b.description ?? null}, ${session.userId}) RETURNING id`;
       await tx`INSERT INTO conversation_members (channel_id, user_id, is_owner, added_by) VALUES (${c!.id}, ${session.userId}, true, ${session.userId})`;
       for (const u of others) await tx`INSERT INTO conversation_members (channel_id, user_id, added_by) VALUES (${c!.id}, ${u}, ${session.userId})`;
-      await audit(tx, { actorId: session.userId, action: 'grupp.skapad', targetType: 'kanal', targetId: c!.id, after: { namn: b.name, medlemmar: others.length + 1 }, ip: req.ipPrefix });
+      await audit(tx, { actorId: session.userId, action: 'grupp.skapad', targetType: 'kanal', targetId: c!.id, after: { namn: b.name, synlighet: b.visibility, medlemmar: others.length + 1 }, ip: req.ipPrefix });
       return c!.id;
     });
     await matrix.ensureChannelRoom(id);
@@ -133,12 +167,21 @@ export default async function conversationRoutes(app: FastifyInstance) {
     if (!matrix) throw chatOff();
     const b = parse(updateGroupBody, req.body);
     const ch = await withTx(sql, req.ipPrefix, async (tx) => {
-      await requireGroupManager(tx, req.params.id, session.userId, eff);
-      const [before] = await tx<{ name: string; description: string | null }[]>`SELECT name, description FROM channels WHERE id = ${req.params.id}`;
-      const [after] = await tx<{ name: string; description: string | null; matrixRoomId: string | null }[]>`
-        UPDATE channels SET name = ${b.name ?? before!.name}, description = ${b.description === undefined ? before!.description : b.description}
-        WHERE id = ${req.params.id} RETURNING name, description, matrix_room_id`;
-      await audit(tx, { actorId: session.userId, action: 'grupp.andrad', targetType: 'kanal', targetId: req.params.id, before, after: { name: after!.name, description: after!.description }, ip: req.ipPrefix });
+      const c = await requireGroupManager(tx, req.params.id, session.userId, eff);
+      // Att göra en grupp offentlig kräver behörighet. Att göra den privat igen får ägaren alltid.
+      const kind = b.visibility ? KIND[b.visibility] : c.kind;
+      if (kind === 'offentlig_grupp' && c.kind !== 'offentlig_grupp' && !eff.permissions.includes('group.create_public') && !eff.permissions.includes('group.manage')) {
+        throw forbidden('Du kan inte göra gruppen offentlig.');
+      }
+      type Row = { name: string; description: string | null; kind: string; avatarEmoji: string | null; avatarColor: string | null };
+      const [before] = await tx<Row[]>`SELECT name, description, kind, avatar_emoji, avatar_color FROM channels WHERE id = ${req.params.id}`;
+      const pick = <T>(v: T | undefined, old: T) => (v === undefined ? old : v);
+      const [after] = await tx<(Row & { matrixRoomId: string | null })[]>`
+        UPDATE channels SET name = ${b.name ?? before!.name}, description = ${pick(b.description, before!.description)}, kind = ${kind},
+          avatar_emoji = ${pick(b.avatarEmoji, before!.avatarEmoji)}, avatar_color = ${pick(b.avatarColor, before!.avatarColor)}
+        WHERE id = ${req.params.id} RETURNING name, description, kind, avatar_emoji, avatar_color, matrix_room_id`;
+      const { matrixRoomId: _, ...logged } = after!;
+      await audit(tx, { actorId: session.userId, action: 'grupp.andrad', targetType: 'kanal', targetId: req.params.id, before, after: logged, ip: req.ipPrefix });
       return after!;
     });
     if (ch.matrixRoomId) await matrix.syncRoomDetails(ch.matrixRoomId, ch.name, ch.description);

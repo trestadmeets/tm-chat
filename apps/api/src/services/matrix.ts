@@ -167,7 +167,7 @@ export class MatrixService {
       WHERE a.can_read AND c.matrix_room_id IS NOT NULL
       UNION ALL
       -- Direktmeddelanden och grupper: alla medlemmar skriver; gruppens ägare kan även ta bort andras meddelanden.
-      SELECT c.matrix_room_id, true, m.is_owner AND c.kind = 'privat_grupp'
+      SELECT c.matrix_room_id, true, m.is_owner AND c.kind IN ('privat_grupp', 'offentlig_grupp')
       FROM user_conversations(${userId}) m JOIN channels c ON c.id = m.channel_id
       WHERE c.matrix_room_id IS NOT NULL`;
     return new Map(rows.map((r) => [r.matrixRoomId, r.canModerate ? LEVEL.moderate : r.canWrite ? LEVEL.write : LEVEL.read]));

@@ -76,7 +76,36 @@ pnpm --filter @tm/e2e verifiering
 pnpm --filter @tm/e2e tavling
 ```
 
+```bash
+pnpm --filter @tm/e2e bilagor
+```
+
+```bash
+pnpm --filter @tm/e2e fasta
+```
+
+```bash
+pnpm --filter @tm/e2e grupper
+```
+
+```bash
+pnpm --filter @tm/e2e qr
+```
+
+```bash
+pnpm --filter @tm/e2e pingar
+pnpm --filter @tm/e2e omrostning
+pnpm --filter @tm/e2e listor
+pnpm --filter @tm/e2e racehub
+```
+
+QR-testet startar Chromium med en låtsaskamera som får en bild av den andra enhetens QR-kod.
+
 Skärmbilder hamnar i `e2e/skarmbilder/`.
+
+### Testa som alla roller
+
+`pnpm dev:reset` skapar ett konto för varje roll. Med `DEV_SNABBINLOGGNING=på` i `.env` loggar du in som vilket av dem som helst med ett klick på inloggningssidan och byter konto med fliken i högerkanten. Det fungerar bara med `NODE_ENV=development` och en http-adress; API:t vägrar annars starta. Se [testa-roller.md](testa-roller.md), som också beskriver en färdig Docker-demo (`infra/docker-compose.demo.yml`).
 
 ### Ändra behörigheter eller roller
 

@@ -18,6 +18,8 @@ const config: NextConfig = {
       { source: '/api/:path*', destination: `${API_URL}/:path*` },
       { source: '/_matrix/client/:path*/', destination: `${MATRIX_URL}/_matrix/client/:path*/` },
       { source: '/_matrix/client/:path*', destination: `${MATRIX_URL}/_matrix/client/:path*` },
+      // Uppladdning av (redan krypterade) bilagor. Nedladdning går via /_matrix/client/v1/media.
+      { source: '/_matrix/media/v3/upload', destination: `${MATRIX_URL}/_matrix/media/v3/upload` },
     ];
   },
   async headers() {

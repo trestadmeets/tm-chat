@@ -27,7 +27,7 @@ Varje fas avslutas med fungerande, testad kod. Inga attrappknappar eller låtsas
 7. Lokal krypterad sökning i meddelandeinnehåll.
 8. Tester: två och tre klienter i Playwright verifierar att servern bara ser chiffertext, att en borttagen medlem inte kan läsa nya meddelanden och att en ny enhet kräver verifiering.
 
-**Status:** Punkt 1–3 och 8 är klara (QR-verifiering återstår; emoji och återställningsnyckel fungerar). Punkt 4: kanaler, privata grupper och DM klara; offentliga grupper återstår. Punkt 5: svar, reaktioner, redigera, radera, "skriver …", tidsstämplar och olästa klara; fästa meddelanden, förslag vid @omnämnanden och krypterade bilagor återstår. Punkt 6: namn, beskrivning och deltagare klara; gruppbild återstår. Punkt 7 återstår.
+**Status:** Punkt 1–3 och 8 är klara (egna enheter verifieras med QR-kod, emoji eller återställningsnyckel). Punkt 4 klar. Punkt 5 klar. Punkt 6 klar (gruppbild är symbol och färg, inte foto). Punkt 7: lokal sökning klar (i minnet; inget index sparas på disk, så det finns inget att kryptera eller läcka). Dessutom: anonyma, krypterade omröstningar som bara administratörer skapar.
 
 ## Fas 4 – Listsystem
 1. Kvällslistan: skapa kvällar, datum, beskrivning, deltagare och förare, status, interna anteckningar, filtrera på datum och status.
@@ -35,6 +35,10 @@ Varje fas avslutas med fungerande, testad kod. Inga attrappknappar eller låtsas
 3. Förarregister: profiler, fältnivåkryptering av känsliga fält, åtkomst per behörighet, sök och filter.
 4. Realtidsuppdatering via WebSocket.
 5. Tester: varje roll × varje listoperation, inklusive att ingen kan lägga till sig själv.
+6. Race hub: förvalda platser som släpps till förarna direkt och till publiken direkt, efter 5 eller 10 minuter eller egna minuter. KVÄLLSLISTA går ut efter 24 timmar.
+7. Wipe av kanaler i tre steg med MFA, för intrång.
+
+**Status:** Klar. Alla sju punkter är byggda och testade (`apps/api/test/lists.test.ts`, `apps/api/test/race.test.ts`, `e2e/listor.cjs` och `e2e/racehub.cjs`).
 
 ## Fas 5 – Adminpanel komplett
 1. Kanalhantering: skapa, redigera, radera, dölja, arkivera, låsa, matris för roll- och användaråtkomst.
@@ -56,7 +60,7 @@ Varje fas avslutas med fungerande, testad kod. Inga attrappknappar eller låtsas
 
 ## Öppna frågor – behöver ditt beslut innan Fas 2
 
-1. **Historik för nya kanalmedlemmar.** När någon får rollen FÖRARE, ska hen kunna se tidigare meddelanden i Förarchatt?
+1. **Historik för nya kanalmedlemmar.** När någon får rollen FÖRARE, ska hen kunna se tidigare meddelanden i Förarlista?
    - **A (rekommenderas):** Nej. Strikt E2EE. Viktig information fästs eller läggs i "Intern information".
    - B: Ja, via experimentell nyckeldelning vid inbjudan (MSC3061). Mer komplext och mindre beprövat.
 2. **Ska ALLMÄNT-kanalerna också vara E2EE?** Kravet säger ja, och det är planen. Men alla BAS-användare kan läsa dem, så skyddsvärdet är lägre. Utan E2EE där skulle nya medlemmar se hela historiken och servern kunna söka. Rekommendation: E2EE överallt för enkelhetens och konsekvensens skull.

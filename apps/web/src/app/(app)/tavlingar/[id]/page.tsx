@@ -6,10 +6,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowLeft, CheckCircle2, XCircle } from 'lucide-react';
 import { normalizePlate } from '@tm/shared';
 import { api } from '@/lib/api';
-import { useCan } from '@/lib/session';
+import { useCan, useSession } from '@/lib/session';
 import { Button, Empty, ErrorBox, Field, Input } from '@/components/ui';
+import { CompetitionBoard } from '@/components/CompetitionBoard';
 import {
-  STATUS_LABEL, competitionKey, competitionsKey, kr, mmss, useCompetition, useSecondsLeft,
+  FORMAT_LABEL, STATUS_LABEL, competitionKey, competitionsKey, kr, mmss, useBoard, useCompetition, useSecondsLeft,
   type Competition, type Entry,
 } from '@/lib/competitions';
 
@@ -17,7 +18,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
   const { id } = use(params);
   const { data, isLoading, error } = useCompetition(id);
   if (isLoading) return <Shell><p className="text-dampad">Laddar …</p></Shell>;
-  if (error || !data) return <Shell><Empty>Tävlingen finns inte eller har avslutats.</Empty></Shell>;
+  if (error || !data) return <Shell><Empty>Tävlingen finns inte.</Empty></Shell>;
   const { competition: c, myEntry } = data;
   return (
     <Shell>
@@ -34,6 +35,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
           <div className="mt-6"><Participation c={c} entry={myEntry} /></div>
         </>
       )}
+      <div className="mt-10"><Live id={c.id} /></div>
     </Shell>
   );
 }
@@ -52,7 +54,10 @@ function Shell({ children }: { children: React.ReactNode }) {
 function Header({ c }: { c: Competition }) {
   return (
     <header>
-      <p className={c.status === 'oppen' ? 'text-sm font-semibold text-gront' : 'text-sm font-semibold text-svag'}>{STATUS_LABEL[c.status]}</p>
+      <p className="text-sm">
+        <span className={c.status === 'oppen' ? 'font-semibold text-gront' : 'font-semibold text-svag'}>{STATUS_LABEL[c.status]}</span>
+        <span className="text-dampad">, {FORMAT_LABEL[c.format].toLowerCase()}</span>
+      </p>
       <h1 className="rubrik mt-1 text-[1.8rem] leading-tight">{c.name}</h1>
       {c.description ? <p className="mt-2 max-w-[65ch] whitespace-pre-line text-dampad">{c.description}</p> : null}
     </header>
@@ -71,6 +76,12 @@ function Figures({ c }: { c: Competition }) {
         <div><dt className="text-sm text-dampad">Platser kvar</dt><dd className="text-lg tabular-nums">{c.spotsLeft ?? 'Obegränsat'}</dd></div>
     </dl>
   );
+}
+
+function Live({ id }: { id: string }) {
+  const { data } = useBoard(id);
+  if (!data) return null;
+  return <CompetitionBoard board={data} />;
 }
 
 function ReservationNotice() {
@@ -92,7 +103,7 @@ function Participation({ c, entry }: { c: Competition; entry: Entry | null }) {
   if (entry?.status === 'betald') {
     return (
       <Outcome icon={<CheckCircle2 className="text-gront" size={22} />} title="Du är med!">
-        Betalningen är godkänd. Bil: {entry.carMake} {entry.carModel}, {entry.regPlate}.
+        Betalningen är godkänd. Du kör som <strong className="text-text">{entry.alias}</strong> i {entry.carMake} {entry.carModel}.
       </Outcome>
     );
   }
@@ -128,6 +139,7 @@ function useRefresh(id: string) {
 
 function JoinForm({ c }: { c: Competition }) {
   const refresh = useRefresh(c.id);
+  const s = useSession();
   const [carMake, setMake] = useState('');
   const [carModel, setModel] = useState('');
   const [regPlate, setPlate] = useState('');
@@ -145,6 +157,10 @@ function JoinForm({ c }: { c: Competition }) {
     <form onSubmit={submit} className="grid gap-4 rounded-lg border border-linje bg-panel p-5">
       <h2 className="rubrik text-lg">Gå med</h2>
       <ReservationNotice />
+      <p className="text-[0.95rem]">
+        Du kör som <strong data-testid="mitt-alias">{s.user.displayName}</strong>. Det är det enda andra ser i tävlingen och på leaderboarden.{' '}
+        <Link href="/installningar" className="text-natrium underline underline-offset-2">Ändra alias</Link>
+      </p>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Bilmärke">{(fid) => <Input id={fid} value={carMake} onChange={(e) => setMake(e.target.value)} required maxLength={40} autoComplete="off" placeholder="Volvo" />}</Field>
         <Field label="Bilmodell">{(fid) => <Input id={fid} value={carModel} onChange={(e) => setModel(e.target.value)} required maxLength={40} autoComplete="off" placeholder="240" />}</Field>
@@ -189,7 +205,7 @@ function Reserved({ c, entry }: { c: Competition; entry: Entry }) {
         {qr ? <img src={qr} alt="QR-kod för betalning" className="block w-full" data-testid="betal-qr" data-code={entry.paymentCode ?? ''} /> : <div className="aspect-square" />}
       </div>
       <ReservationNotice />
-      <p className="text-sm text-dampad">Bil: {entry.carMake} {entry.carModel}, {entry.regPlate}</p>
+      <p className="text-sm text-dampad">Alias: {entry.alias}. Bil: {entry.carMake} {entry.carModel}, {entry.regPlate}</p>
       <ErrorBox error={error} />
       <div><Button variant="spok" onClick={release} busy={busy}>Släpp min plats</Button></div>
     </section>

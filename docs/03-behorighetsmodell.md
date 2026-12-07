@@ -9,7 +9,8 @@
 5. **Roller kombineras additivt.** Effektiva behörigheter är unionen av alla aktiva roller plus individuella `allow`, minus individuella `deny`. Deny vinner.
 6. **Villkorade roller:** FÖRARE, KVÄLLSLISTA och SÄSONGSLISTA ger bara behörigheter när verifieringsstatusen är `verifierad`. Om verifieringen återkallas slutar rollerna verka direkt, även innan de formellt tas bort.
 7. **Ingenting syns före fysisk verifiering.** En person som inte är verifierad ser bara en väntevy med texten "Kontakta en administratör för verifiering på plats" och en personlig QR-kod. Servern lämnar inte ut kanaler, samtal, chatt eller några behörigheter till personen, inte ens via individuella undantag. Efter verifieringen får personen de allmänna kanalerna, direktmeddelanden och grupper (BAS), och administratören ger därefter de roller personen ska ha.
-8. **Utbyggbart:** Nya roller och nya behörighetsnycklar läggs till som data i databasen, inte som kod med `if role === ...`.
+8. **Alias i stället för namn.** Varje medlem väljer ett alias när kontot skapas, och det är det enda andra ser: i chatten, i tävlingar och på leaderboards. Registreringen säger tydligt att man inte ska använda sitt riktiga namn. Aliaset är unikt i plattformen, 2–24 tecken (bokstäver, siffror, mellanslag, punkt, bindestreck, understreck) och får inte vara samma som användarnamnet. Användarnamnet syns också (som @användarnamn) och har samma uppmaning. Tekniskt lagras aliaset i `user_profiles.display_name`.
+9. **Utbyggbart:** Nya roller och nya behörighetsnycklar läggs till som data i databasen, inte som kod med `if role === ...`.
 
 ## 2. Roller
 
@@ -17,8 +18,8 @@
 |---|---|---|---|---|
 | BAS | 0 | Nej | Systemet vid registrering | **Ja, endast denna** |
 | FÖRARE | 10 | Ja | Administratör, Superadmin | Nej |
-| KVÄLLSLISTA | 10 | Ja | Administratör, Superadmin | Nej |
-| SÄSONGSLISTA | 10 | Ja | Administratör, Superadmin | Nej |
+| KVÄLLSLISTA | 10 | Ja | Administratör, Superadmin | Nej. Går ut automatiskt 24 timmar efter tilldelning. |
+| SÄSONGSLISTA | 10 | Ja | Administratör, Superadmin | Nej. Gäller tills en administratör tar bort den. |
 | MODERATOR | 50 | Ja | Administratör, Superadmin | Nej |
 | ADMINISTRATÖR | 80 | Ja | **Endast Superadmin** | Nej |
 | SUPERADMIN | 100 | Ja | **Endast Superadmin** (den första skapas via CLI vid installation) | Nej |
@@ -37,13 +38,19 @@
 | `profile.edit_own` | ✓ | | | | | | |
 | `channel.public.read` / `.write` (ALLMÄNT, bl.a. Fordonsfrågor) | ✓ | | | | | | |
 | `dm.send` | ✓ | | | | | | |
-| `group.create_private` | ✓ | | | | | | |
-| `channel.driver.read` / `.write` (Förarchatt, Intern information) | | ✓ | | | | ✓ | ✓ |
+| `group.create_private` (skapa grupper) | | | | | | ✓ | ✓ |
+| `group.create_public` (skapa offentliga grupper, göra en grupp offentlig) | | | | | | ✓ | ✓ |
+| Läsa Förarlista och Intern information (bara administratörer skriver) | | ✓ | | | | ✓ | ✓ |
 | `driver.self.view` (egen förarprofil) | | ✓ | | | | | |
 | `competition.view` / `competition.join` (se tävlingar, anmäla sig) | | ✓ | | | | ✓ (view) | ✓ (view) |
 | `driver.registry.view` (lista förare, utan reg.nr och kontaktuppgifter) | | ✓ | | | | ✓ | ✓ |
-| `evening.view` + kanalen Kvällsplanering | | | ✓ | | | ✓ | ✓ |
-| `season.view` + kanalen Säsongsinformation | | | | ✓ | | ✓ | ✓ |
+| Läsa infokanalen Kvällslista (bara administratörer skriver) | | | ✓ | | | ✓ | ✓ |
+| Läsa infokanalen Säsongslista (bara administratörer skriver) | | | | ✓ | | ✓ | ✓ |
+| `evening.view` / `season.view` (sidorna för kvällar och säsonger) | | | | | | ✓ | ✓ |
+| `mention.everyone` (pinga @alla och roller, t.ex. @Förare) | | | | | | ✓ | ✓ |
+| `poll.create` (skapa anonyma omröstningar) | | | | | | ✓ | ✓ |
+| `race.manage` (race hubben: lägga in och släppa platser) | | | | | | ✓ | ✓ |
+| `channel.wipe` (wipea en kanal, kräver ny MFA-kod) | | | | | | | ✓ |
 | `moderation.reports.handle` | | | | | ✓ | ✓ | ✓ |
 | `moderation.messages.redact` (i tilldelade kanaler) | | | | | ✓ | ✓ | ✓ |
 | `moderation.warnings.manage` | | | | | ✓ | ✓ | ✓ |
@@ -58,7 +65,7 @@
 | `evening.manage` / `season.manage` | | | | | | ✓ | ✓ |
 | `driver.registry.manage`, `driver.sensitive.read` (reg.nr, kontakt), `driver.notes.read` | | | | | | ✓ | ✓ |
 | `invitation.manage` | | | | | | ✓ | ✓ |
-| `competition.manage` (öppna och ändra event, serviceavgift) / `competition.payments` (skanna, godkänna, neka) | | | | | | ✓ | ✓ |
+| `competition.manage` (öppna och ändra event, serviceavgift, lotta) / `competition.payments` (skanna, godkänna, neka) / `competition.results` (föra in resultat) | | | | | | ✓ | ✓ |
 | `audit.view`, `stats.view` | | | | | | ✓ | ✓ |
 | `channel.admin.read` (Administratörschatt) | | | | | | ✓ | ✓ |
 | `settings.platform.manage` | | | | | | ✓ | ✓ |
@@ -66,7 +73,7 @@
 
 Exakt vem som ser vad i varje kanal styrs av `channel_role_access` och kan ändras per kanal i adminpanelen. Tabellen ovan visar standardstrukturen.
 
-**Obs:** KVÄLLSLISTA och SÄSONGSLISTA ger **läsåtkomst**. Bara de med `evening.manage` och `season.manage` kan lägga till personer eller ändra status. Ingen kan lägga till sig själv, inte heller administratörer (CHECK-constraint).
+**Obs:** KVÄLLSLISTA och SÄSONGSLISTA ger bara läsåtkomst till sin infokanal, där race hubben visar var racet är. Publiken köper in sig, och en administratör ger rollen efter betalning. Ingen kan lägga till sig själv, inte heller administratörer (CHECK-constraint).
 
 ## 4. Så beräknas åtkomst vid varje anrop
 
@@ -117,11 +124,26 @@ Verifieringsöversikten i adminpanelen har flikar för: Ej verifierade · Verifi
 Administratörer öppnar ett event med namn, beskrivning, buy-in, serviceavgift i procent och (valfritt) max antal förare. Prispotten räknas fram av databasen: summan av godkända buy-ins minus serviceavgiften (avgiften avrundas nedåt till hela kronor). Alla med tillgång ser potten och antal betalda live; bara crew ser inbetalt, avgift, reservationer och registreringsnummer.
 
 ```
-Förare: Gå med → bilmärke, bilmodell, reg.nr → OBS: platsen reserveras i 5 minuter
+Förare: Gå med → alias, bilmärke, bilmodell, reg.nr → OBS: platsen reserveras i 5 minuter
         → QR-kod + "Kontakta crew för betalning" + nedräkning
 Crew:   Skanna betalning → förare, bil, reg.nr, belopp, tid kvar → Godkänn / Neka
         Ingen betalning inom 5 minuter → platsen släpps, föraren har ingen plats
+Admin:  Stäng anmälan → Lotta (utslagsträd eller lottade par) → crew för in resultat
+        → leaderboarden uppdateras live hos alla
 ```
+
+**Alias.** Föraren anmäler sig bara med bil och registreringsnummer; namnet i tävlingen är kontots alias (se princip 8). Aliaset visas på startlistan, i heaten och på leaderboarden, och även för crew vid betalningen och i förarlistan. Byter man alias syns det nya överallt; det som gällde vid anmälan sparas i anmälan. Kopplingen mellan alias och konto finns bara i databasen och i revisionsloggen, som bara de med `audit.view` kan läsa.
+
+**Poäng.** Varje vunnet heat ger **100 poäng**. I lottade par räknas friplatsen som en vinst; i utslagsträdet ger en frirond inga poäng.
+
+**Årets leaderboard** (`/tavlingar/topplista`) summerar poängen från alla tävlingar som har lottats under kalenderåret (svensk tid), per alias. Vid lika poäng går fler segrar före; en seger är att vinna ett utslagsträd eller att vara etta när en tävling med lottade par avslutas. Den uppdateras live och tidigare år kan väljas.
+
+**Format.** Admin väljer format när eventet skapas (kan ändras fram till lottningen):
+
+- *Utslagsträd* – hela trädet lottas på en gång med kryptografisk slump. Antalet platser rundas upp till närmaste tvåpotens och de som blir över får frirond (en frirond möter aldrig en annan frirond). Vinnaren flyttas automatiskt till nästa heat. Leaderboarden sorterar efter hur långt man kommit (vinnare, final, semifinal …) och sedan antal vinster.
+- *Lottade par* – en omgång lottas i taget när alla resultat i förra omgången är inne. Vid udda antal får den som haft färst frironder friplatsen (räknas som vinst), och par som redan mötts undviks när det går. Leaderboarden sorterar på vinster och sedan förluster.
+
+Crew för in vinnaren i varje heat. Lottningen kan göras om (utslagsträd) eller senaste omgången tas bort (lottade par) så länge inga resultat finns.
 
 Reglerna ligger i databasen (triggern `competition_entry_rules`), inte bara i API:t:
 
@@ -131,9 +153,86 @@ Reglerna ligger i databasen (triggern `competition_entry_rules`), inte bara i AP
 - Bara någon annan än föraren kan godkänna eller neka – inte heller en administratör kan godkänna sin egen betalning. En utgången reservation kan inte godkännas.
 - Buy-in kan inte ändras när någon har betalat. Belopp, bil och förare kan inte ändras i efterhand.
 - Registreringsnumret lagras krypterat (AES-256-GCM) och visas bara för crew.
-- Betalkoden är signerad av servern och gäller bara under reservationen. Skanning, godkännande, nekande, nya event och ändringar loggas i revisionsloggen.
+- Heat lottas bara när anmälan är stängd, och bara betalda förare kan lottas in. Efter lottningen kan anmälan inte öppnas igen och formatet inte ändras.
+- Ingen kan föra in eller ändra resultat i ett heat där den själv kör (triggern `competition_match_rules`). Ett resultat som redan förts vidare i utslagsträdet kan inte ändras förrän nästa heat har rättats, och heat med resultat kan inte tas bort.
+- En avslutad tävling är låst men syns kvar med slutresultatet.
+- Betalkoden är signerad av servern och gäller bara under reservationen. Skanning, godkännande, nekande, nya event, ändringar, lottningar och varje resultat (med värdet före och efter) loggas i revisionsloggen.
 
 Det finns ingen ansökan om förarrollen här: den som inte är förare ser inga tävlingar alls.
+
+### Skrivskyddade kanaler och pingar
+
+- I **Förarlista**, **Intern information**, **Kvällslista** och **Säsongslista** skriver bara administratörer. Förare, kvällslistan och säsongslistan läser. Kanalerna heter som listorna: Förarlista, Kvällslista och Säsongslista. Skrivrätten styrs av rummens behörighetsnivåer i Synapse, så ett skrivförsök från någon annan nekas av servern, oavsett app.
+- Alla kan nämna en person med `@Alias`. Bara administratörer (`mention.everyone`) kan pinga **@alla** och roller: **@Förare**, **@Kvällslista**, **@Säsongslista**, **@Moderator** och **@Administratör**. Det fungerar i alla kanaler och samtal där administratören kan skriva.
+- Meddelandena är krypterade, så servern kan inte se vad som pingas. Kontrollen görs därför hos mottagaren: API:t intygar vilka som har `mention.everyone` (`/matrix/members`), och mottagarens app räknar bara en grupp-ping som ping om avsändaren har den. Skriver någon annan "@alla" blir det vanlig text som inte pingar någon. Serverns egna räkning av omnämnanden används inte.
+- Alias som kan förväxlas med en roll eller @alla (t.ex. "alla", "Förare", "admin") går inte att välja.
+
+### Grupper
+
+- **Bara administratörer skapar grupper och kanaler.** Ingen annan (inte BAS, förare eller moderatorer) kan skapa en grupp eller kanal; API:t och databasen kräver `group.create_private`/`group.create_public` respektive `channel.manage`, som bara administratörer har. Direktmeddelanden mellan två personer kan alla verifierade starta.
+- **Privata grupper:** administratören som skapar gruppen blir ägare. Bara ägaren (eller en administratör med `group.manage`) lägger till och tar bort medlemmar.
+- **Offentliga grupper:** skapas av administratörer (`group.create_public`). Alla verifierade kan hitta dem och gå med eller lämna själva. Att gå med i en grupp är inte en roll och ger ingen behörighet utanför gruppen. Den som går med blir aldrig ägare. Ägaren kan alltid göra gruppen privat igen; att göra den offentlig kräver behörigheten.
+- Medlemskap avgörs av API:t och databasen. Ingen kan gå med direkt i Matrix (rummen är bara för inbjudna, och bara tjänstekontot bjuder in). En kanal (rollstyrd) kan aldrig göras om till en grupp, inte ens direkt i databasen (`channel_kind_rules`).
+- Nya medlemmar ser bara det som skrivs efter att de gått med.
+- **Gruppbild** är en symbol och en färg ur en fast lista. Foton används inte: rummets tillstånd i Matrix är inte krypterat, och ett foto kan avslöja vilka som är med.
+- Ägaren fäster meddelanden i sin grupp; i kanaler gör moderatorer och administratörer det.
+
+### Omröstningar
+
+- Bara administratörer (`poll.create`) skapar omröstningar, och bara där de kan skriva. Databasen kontrollerar båda delarna (`poll_create_rules`), så det går inte att kringgå via API:t.
+- Alla som kan läsa kanalen, eller är med i gruppen, kan rösta **en gång**. Ingen annan får en röstbiljett (`poll_entry_rules`).
+- En röst kan inte ändras eller tas bort, och en stängd omröstning kan inte öppnas igen. Att skapa och stänga loggas.
+- Rösterna är anonyma och krypterade. Hur det fungerar står i [04-krypteringsarkitektur.md](04-krypteringsarkitektur.md#omröstningar).
+
+## 7b. Listor (Fas 4)
+
+| Vad | BAS | FÖRARE | KVÄLLSLISTA | SÄSONGSLISTA | MODERATOR | ADMIN | SUPERADMIN |
+|---|---|---|---|---|---|---|---|
+| Se kvällslistan (`evening.view`) | | | | | | ✓ | ✓ |
+| Se säsongslistan (`season.view`) | | | | | | ✓ | ✓ |
+| Se förarregistret (`driver.registry.view`): alias, bil, status | | ✓ | | | | ✓ | ✓ |
+| Se sin egen förarprofil, med eget reg.nr och kontakt (`driver.self.view`) | | ✓ | | | | | |
+| Se andras reg.nr och kontaktuppgifter (`driver.sensitive.read`) | | | | | | ✓ | ✓ |
+| Se interna anteckningar (`driver.notes.read`, interna kvällsanteckningar med `evening.manage`) | | | | | | ✓ | ✓ |
+| Skapa och ändra kvällar, säsonger, förare och deltagare (`*.manage`) | | | | | | ✓ | ✓ |
+
+- **Ingen kan lägga till, ändra eller ta bort sig själv** på en lista eller i förarregistret. Det gäller även administratörer: en annan administratör måste göra det. Databasen stoppar det (CHECK `added_by <> user_id` och triggers), inte bara API:t.
+- **Databasen vet vem som gör ändringen.** API:t sätter `tm.actor` i transaktionen. Saknas den, eller stämmer den inte med `added_by`/`updated_by`, stoppas ändringen. Avsändaren måste ha hanteringsbehörigheten.
+- Bara aktiva, fysiskt verifierade personer kan stå på en lista. Förare på en kväll, och i förarregistret, måste ha rollen FÖRARE.
+- Det finns inga routes för att anmäla sig, ansöka eller begära plats. Alla skrivande routes kräver en `*.manage`-behörighet (testat).
+- **Fältkryptering:** registreringsnummer, kontaktuppgifter, föraranteckningar och kvällarnas interna anteckningar krypteras med AES-256-GCM innan de sparas. Nyckeln finns utanför databasen. Revisionsloggen sparar bara *vilka* fält som ändrades, aldrig värdena.
+- Föraranteckningar och listor kan inte raderas (trigger och saknad DELETE-rätt). Deltagare kan tas bort; det loggas.
+- Säsongens historik visas ur revisionsloggen, som inte kan ändras.
+- Sökning på registreringsnummer görs efter dekryptering i API:t och bara för den som får se numren.
+
+### Race hub
+
+Förarlista, Kvällslista och Säsongslista finns för att tala om **var racet är**. Förarna får beskedet först, publiken strax efter.
+
+- **Förvalda platser.** Administratörer (`race.manage`) lägger in platser med namn (t.ex. GKN), en Google Maps-länk och adressen, ifall länken inte fungerar. Bara `https`-länkar till Google Maps godtas, både i webben och i API:t. Namn, länk och adress krypteras i databasen.
+- **Släpp med ett klick.** En plats släpps *för förare och publik direkt*, *förare först och publiken om 5 eller 10 minuter*, eller *förare först och publiken om egna minuter* (1–240). Förarlista visar platsen direkt. Kvällslista och Säsongslista visar den när tiden har gått, eller tidigare med *Släpp till publiken nu*.
+- **En ny plats ersätter den förra.** Ni kan släppa en ny plats när som helst under natten. Bara den senaste gäller och visas.
+- **Nedräkning för publiken.** Så fort förarna har fått platsen ser publiken *Platsutskick kommer om 5 min* med en nedräkning, men inte platsen. Medan de väntar visas inte heller den förra platsen, eftersom den inte längre gäller.
+- **Servern avgör vem som ser vad.** `GET /race/releases?list=` kräver läsrätt till kanalen. Publiken får aldrig se en plats innan den är släppt till dem, bara när den kommer. Ett utskick är en kopia av platsen, så en senare ändring av platsen ändrar inte det som redan gått ut. Utskick kan inte ändras, skjutas upp eller raderas (trigger). Utskick visas i 24 timmar.
+- Administratörer kan också skriva vanliga meddelanden i Förarlista, Kvällslista och Säsongslista. Förare och publik kan bara läsa där. Moderatorer har ingen åtkomst till de tre kanalerna eller till Intern information; de modererar de allmänna kanalerna.
+- Revisionsloggen sparar vem som släppte vilken plats och med vilken fördröjning, aldrig adressen eller länken.
+
+### KVÄLLSLISTA går ut efter 24 timmar
+
+- Databasen sätter slutet själv när rollen ges: exakt 24 timmar efter tilldelningen. Ingen kan ge en längre kvällsbiljett eller ändra tiden i efterhand.
+- En utgången roll slutar gälla direkt (`effective_roles` filtrerar bort den), även om jobbet som tar bort den inte har hunnit köra. Jobbet körs var 20:e sekund, tar bort rollen med orsaken `utgangen` och synkar chattrummen. Varje borttagning loggas.
+- Databasen tillåter bara att systemet tar bort en roll utan administratör om rollens tid faktiskt har gått ut.
+- SÄSONGSLISTA har inget slutdatum och tas bort av en administratör.
+
+### Wipe
+
+Om någon obehörig har tagit sig in i en kanal kan **bara superadmin** wipea den, under *Kanaler och wipe* i adminpanelen eller med den röda knappen i kanalen. Administratörer och moderatorer kan inte. API:t kräver både behörigheten `channel.wipe` och rollen SUPERADMIN, så den kan inte heller ges som ett individuellt undantag.
+
+- **Tre steg:** 1) bekräfta att man förstår vad som händer, 2) skriv kanalens namn exakt, 3) ange en ny kod från tvåstegsappen (eller en återställningskod). API:t kontrollerar namnet och koden igen. Tvåstegsverifiering måste vara påslagen. Högst fem försök per minut.
+- **En kanal som styrs av roller** (t.ex. Förarlista, Kvällslista, Moderatorchatt): rollerna som ger läsrätt tas bort från alla utom administratörer. Personerna förlorar rollen helt, även andra kanaler som rollen ger, och tas bort ur chattrummet direkt. Varje borttagning loggas för sig.
+- **En kanal som alla verifierade kan läsa:** BAS kan inte tas bort, så kanalen stängs i stället för alla utom administratörer tills en administratör öppnar den igen.
+- Individuella undantag till kanalen tas också bort. Administratörers och superadmins roller rörs aldrig, och den som wipear kan inte påverka sig själv.
+- Wipen loggas (`kanal.wipe`) med kanal, roller, antal borttagna roller och antal personer som påverkades.
 
 ## 8. Säkerhetstester som skrivs (krav för godkänd fas)
 

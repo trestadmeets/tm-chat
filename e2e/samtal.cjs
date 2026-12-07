@@ -6,7 +6,20 @@ const S = require('./common.cjs').shot('samtal-');
 const { BASE, SYNAPSE_DB_URL, env } = require('./common.cjs');
 const log = (...a) => console.log(...a);
 
-async function login(browser, username, viewport) {
+/** TOTP (SHA1, 6 siffror, 30 s) – samma som en autentiseringsapp. */
+function totp(base32) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const ch of base32.replace(/=+$/, '').toUpperCase()) bits += alphabet.indexOf(ch).toString(2).padStart(5, '0');
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const h = crypto.createHmac('sha1', key).update(counter).digest();
+  const o = h[h.length - 1] & 0xf;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0');
+}
+
+async function login(browser, username, viewport, mfa = false) {
   const ctx = await browser.newContext({ viewport: viewport ?? { width: 1360, height: 860 }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   page.errors = [];
@@ -18,7 +31,17 @@ async function login(browser, username, viewport) {
   await page.getByLabel('Användarnamn').fill(username);
   await page.getByLabel('Lösenord').fill('utveckling-1234');
   await page.getByRole('button', { name: 'Logga in' }).click();
-  await page.waitForURL(`${BASE}/`);
+  await page.waitForURL((u) => !u.pathname.startsWith('/logga-in'));
+  if (mfa) {
+    // Administratörer måste ha tvåstegsverifiering.
+    await page.goto(`${BASE}/installningar/sakerhet`);
+    await page.getByRole('button', { name: 'Aktivera tvåstegsverifiering' }).click();
+    const secret = (await page.getByText(/^Nyckel:/).textContent()).replace('Nyckel:', '').trim();
+    await page.getByLabel('Kod från appen').fill(totp(secret));
+    await page.getByRole('button', { name: 'Aktivera', exact: true }).click();
+    await page.getByText('Aktiverad.').first().waitFor();
+    await page.goto(`${BASE}/`);
+  }
   return { ctx, page };
 }
 /** Första gången: skapa återställningsnyckel via en kanal. */
@@ -44,33 +67,38 @@ async function send(page, text) {
   const erik = await login(browser, 'erik');
   const sara = await login(browser, 'sara');
   const johan = await login(browser, 'johan');
-  await Promise.all([setupKeys(erik.page), setupKeys(sara.page), setupKeys(johan.page)]);
+  const chef = await login(browser, 'chef', null, true);
+  await Promise.all([setupKeys(erik.page), setupKeys(sara.page), setupKeys(johan.page), setupKeys(chef.page)]);
 
   // ── DM: Johan (BAS) skriver till Sara ──
   await johan.page.getByRole('button', { name: 'Nytt meddelande' }).click();
   await johan.page.getByPlaceholder('Sök på namn eller användarnamn').fill('Sara');
-  await johan.page.getByRole('button', { name: /Sara Lind/ }).click();
+  await johan.page.getByRole('button', { name: /Gatlyktan/ }).click();
   await johan.page.waitForURL(/\/samtal\//);
-  await johan.page.waitForSelector('h1:has-text("Sara Lind")');
+  await johan.page.waitForSelector('h1:has-text("Gatlyktan")');
   await send(johan.page, `Hej Sara ${t}`);
-  await sara.page.getByRole('link', { name: /Johan Ek/ }).click({ timeout: 30000 });
+  await sara.page.getByRole('link', { name: /Avgasröret/ }).click({ timeout: 30000 });
   await sara.page.waitForSelector(`text=Hej Sara ${t}`, { timeout: 30000 });
   log('DM: Sara läser Johans meddelande: OK');
   await sara.page.screenshot({ path: S + '01-dm.png' });
 
-  // ── Grupp: Erik skapar med Sara och Johan ──
+  // ── Grupp: administratören skapar med Sara och Johan (bara administratörer skapar grupper) ──
+  // Erik (förare) kan inte skapa grupper, bara direktmeddelanden.
   await erik.page.getByRole('button', { name: 'Nytt meddelande' }).click();
-  await erik.page.getByRole('tab', { name: 'Ny grupp' }).click();
-  await erik.page.getByLabel('Gruppens namn').fill('Bilresa');
-  await erik.page.getByPlaceholder('Sök på namn eller användarnamn').fill('a');
-  await erik.page.getByRole('button', { name: /Sara Lind/ }).click();
-  await erik.page.getByRole('button', { name: /Johan Ek/ }).click();
-  await erik.page.getByRole('button', { name: 'Skapa grupp' }).click();
-  await erik.page.waitForSelector('h1:has-text("Bilresa")');
-  await send(erik.page, `Avfärd klockan 8 ${t}`);
+  if (await erik.page.getByRole('tab', { name: 'Ny grupp' }).count()) throw new Error('Förare kan skapa grupp');
+  await erik.page.keyboard.press('Escape');
+  await chef.page.getByRole('button', { name: 'Nytt meddelande' }).click();
+  await chef.page.getByRole('tab', { name: 'Ny grupp' }).click();
+  await chef.page.getByLabel('Gruppens namn').fill('Bilresa');
+  await chef.page.getByPlaceholder('Sök på namn eller användarnamn').fill('a');
+  await chef.page.getByRole('button', { name: /Gatlyktan/ }).click();
+  await chef.page.getByRole('button', { name: /Avgasröret/ }).click();
+  await chef.page.getByRole('button', { name: 'Skapa grupp' }).click();
+  await chef.page.waitForSelector('h1:has-text("Bilresa")');
+  await send(chef.page, `Avfärd klockan 8 ${t}`);
   await johan.page.getByRole('link', { name: /Bilresa/ }).click({ timeout: 30000 });
   await johan.page.waitForSelector(`text=Avfärd klockan 8 ${t}`, { timeout: 30000 });
-  log('Grupp: Johan läser Eriks meddelande: OK');
+  log('Grupp: Johan läser administratörens meddelande: OK');
 
   // Johan (inte ägare) ser inga ändringsknappar
   await johan.page.getByRole('button', { name: 'Gruppen' }).click();
@@ -78,15 +106,15 @@ async function send(page, text) {
   if (await johan.page.getByRole('button', { name: /Ta bort Sara/ }).count()) throw new Error('Medlem ser ta bort-knapp');
   await johan.page.keyboard.press('Escape');
 
-  // Erik tar bort Johan → Johan kan inte läsa nya meddelanden
-  await erik.page.getByRole('button', { name: 'Gruppen' }).click();
-  await erik.page.screenshot({ path: S + '02-grupp-installningar.png' });
-  await erik.page.getByRole('button', { name: 'Ta bort Johan Ek' }).click();
-  await erik.page.waitForSelector('button[aria-label="Ta bort Johan Ek"]', { state: 'detached', timeout: 30000 });
-  await erik.page.keyboard.press('Escape');
+  // Ägaren tar bort Johan → Johan kan inte läsa nya meddelanden
+  await chef.page.getByRole('button', { name: 'Gruppen' }).click();
+  await chef.page.screenshot({ path: S + '02-grupp-installningar.png' });
+  await chef.page.getByRole('button', { name: 'Ta bort Avgasröret' }).click();
+  await chef.page.waitForSelector('button[aria-label="Ta bort Avgasröret"]', { state: 'detached', timeout: 30000 });
+  await chef.page.keyboard.press('Escape');
   await johan.page.waitForSelector('text=Samtalet finns inte, eller så är du inte med i det längre.', { timeout: 30000 });
   log('Borttagen medlem: gruppen försvinner för Johan direkt: OK');
-  await send(erik.page, `Efter att Johan togs bort ${t}`);
+  await send(chef.page, `Efter att Johan togs bort ${t}`);
   await sara.page.getByRole('link', { name: /Bilresa/ }).click({ timeout: 30000 });
   await sara.page.waitForSelector(`text=Efter att Johan togs bort ${t}`, { timeout: 30000 });
 
@@ -95,13 +123,14 @@ async function send(page, text) {
   const plain = await sdb`SELECT count(*)::int AS n FROM event_json WHERE json LIKE ${`%Johan togs bort ${t}%`} OR json LIKE ${`%Hej Sara ${t}%`}`;
   log('Klartext från DM och grupp i Synapse:', plain[0].n);
   if (plain[0].n !== 0) throw new Error('KLARTEXT PÅ SERVERN');
-  await erik.page.screenshot({ path: S + '03-grupp.png' });
+  await chef.page.screenshot({ path: S + '03-grupp.png' });
 
   // ── Ny enhet för Sara, verifierad med emoji från hennes första enhet ──
   const sara2 = await login(browser, 'sara', { width: 390, height: 800 });
   await sara2.page.getByRole('link', { name: /Fordonsfrågor/ }).click();
   await sara2.page.getByRole('button', { name: 'Verifiera med en annan inloggad enhet' }).click({ timeout: 60000 });
   await sara.page.getByRole('button', { name: 'Det var jag – fortsätt' }).click({ timeout: 30000 });
+  await sara2.page.getByRole('button', { name: 'Jämför symboler i stället' }).click({ timeout: 30000 });
   await sara2.page.waitForSelector('ol[aria-label="Symboler att jämföra"] li', { timeout: 30000 });
   await sara.page.waitForSelector('ol[aria-label="Symboler att jämföra"] li', { timeout: 30000 });
   const e1 = await sara.page.locator('ol[aria-label="Symboler att jämföra"]').innerText();
@@ -136,14 +165,14 @@ async function send(page, text) {
   await johan2.page.getByRole('button', { name: 'Fortsätt till chatten' }).click();
   await johan2.page.waitForSelector('textarea#meddelande', { timeout: 60000 });
   await sara.page.getByRole('button', { name: 'Stäng' }).first().click();
-  await sara.page.getByRole('link', { name: /Johan Ek/ }).click();
+  await sara.page.getByRole('link', { name: /Avgasröret/ }).click();
   await sara.page.waitForSelector('text=har en ny krypteringsidentitet', { timeout: 60000 });
   if (await sara.page.locator('textarea#meddelande').count()) throw new Error('Skrivfältet visas trots ny identitet');
   await sara.page.screenshot({ path: S + '07-ny-identitet.png' });
   await sara.page.getByRole('button', { name: 'Jag förstår' }).click();
   await sara.page.waitForSelector('textarea#meddelande', { timeout: 30000 });
   await send(sara.page, `Efter bytet ${t}`);
-  await johan2.page.getByRole('link', { name: /Sara Lind/ }).click();
+  await johan2.page.getByRole('link', { name: /Gatlyktan/ }).click();
   await johan2.page.waitForSelector(`text=Efter bytet ${t}`, { timeout: 30000 });
   log('Ny identitet: varning, inget skrivfält förrän man bekräftat, sedan fungerar det: OK');
 
@@ -170,7 +199,7 @@ async function send(page, text) {
   // Städa: ta bort enheten igen
   await as('/delete_devices', { devices: [deviceId] });
 
-  for (const [n, p] of [['erik', erik.page], ['sara', sara.page], ['sara2', sara2.page], ['johan', johan.page], ['johan2', johan2.page]]) {
+  for (const [n, p] of [['erik', erik.page], ['sara', sara.page], ['sara2', sara2.page], ['johan', johan.page], ['johan2', johan2.page], ['chef', chef.page]]) {
     if (p.errors.length) log(`Sidfel (${n}):`, p.errors.slice(0, 3));
   }
   await sdb.end();
