@@ -8,12 +8,13 @@ import { buildTimeline, myReactionEventId, summary, type Item, type Message } fr
 import { MAX_UPLOAD_BYTES, formatSize, sendAttachment } from '@/lib/chat/attachments';
 import { Avatar, Button, Dialog, ErrorBox, cx } from '@/components/ui';
 import { AttachmentView } from './AttachmentView';
+import { CreatePollDialog, PollView } from './Poll';
 import { SearchPanel } from './Search';
 import { PinnedBar, canPin, pinnedIds, setPinned, MAX_PINNED } from './Pinned';
 import { ROLES_FIELD, groupLabels, groupMentionables, insertMention, mentionCandidates, mentionContent, mentionQuery, pingsMe, splitMentions, type Mentionable, type PingContext } from '@/lib/chat/mentions';
 import { usePingContext } from '@/lib/chat/context';
 import { useCan } from '@/lib/session';
-import { AtSign } from 'lucide-react';
+import { AtSign, BarChart3 } from 'lucide-react';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '🎉', '👀'];
 const GROUP_MS = 5 * 60_000;
@@ -28,8 +29,8 @@ function dayLabel(ts: number) {
   return d.toLocaleDateString('sv-SE', { weekday: 'long', day: 'numeric', month: 'long', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
 }
 
-export function RoomView({ room, canWrite, canModerate, emptyText, searchOpen = false, onSearchClose }: {
-  room: Room; canWrite: boolean; canModerate: boolean; emptyText: string; searchOpen?: boolean; onSearchClose?: () => void;
+export function RoomView({ room, channelId, canWrite, canModerate, emptyText, searchOpen = false, onSearchClose }: {
+  room: Room; channelId: string; canWrite: boolean; canModerate: boolean; emptyText: string; searchOpen?: boolean; onSearchClose?: () => void;
 }) {
   const client = useChatClient()!;
   const members = useMembers();
@@ -168,7 +169,7 @@ export function RoomView({ room, canWrite, canModerate, emptyText, searchOpen = 
       ) : canWrite ? (
         <Composer
           key={editing?.id ?? 'ny'} client={client} room={room} name={members.name} people={mayPingGroups ? [...groupMentionables, ...people.filter((p) => p.userId !== me)] : people.filter((p) => p.userId !== me)} mayPingGroups={mayPingGroups}
-          replyTo={replyTo} editing={editing}
+          replyTo={replyTo} editing={editing} pollChannelId={can('poll.create') ? channelId : null}
           onDone={() => { setReplyTo(null); setEditing(null); atBottom.current = true; }}
           onCancel={() => { setReplyTo(null); setEditing(null); }}
         />
@@ -259,7 +260,7 @@ function MessageRow({ m, grouped, me, name, replied, canWrite, canRemove, client
           {canWrite ? <IconButton label="Reagera" onClick={() => setPicker((v) => !v)}><SmilePlus size={16} /></IconButton> : null}
           {canWrite ? <IconButton label="Svara" onClick={onReply}><CornerUpLeft size={16} /></IconButton> : null}
           {onPin ? <IconButton label={pinned ? 'Lossa' : 'Fäst'} onClick={onPin}>{pinned ? <PinOff size={15} /> : <Pin size={15} />}</IconButton> : null}
-          {mine && canWrite && !m.attachment ? <IconButton label="Redigera" onClick={onEdit}><Pencil size={15} /></IconButton> : null}
+          {mine && canWrite && !m.attachment && !m.poll ? <IconButton label="Redigera" onClick={onEdit}><Pencil size={15} /></IconButton> : null}
           {canRemove ? <IconButton label="Ta bort" onClick={onRemove}><Trash2 size={15} /></IconButton> : null}
           {picker ? (
             <div className="absolute right-0 top-8 z-10 flex gap-0.5 rounded-md border border-linje bg-upphojd p-1 shadow-xl">
@@ -278,6 +279,7 @@ function Body({ m, client, names, me, pinged = false }: { m: Message; client: Ma
   if (m.state === 'kan_inte_lasas') {
     return <p className="italic text-svag" title="Nyckeln till meddelandet finns inte på den här enheten. Det kan bero på att meddelandet skickades innan du gick med eller innan enheten verifierades.">Kan inte läsa meddelandet på den här enheten</p>;
   }
+  if (m.poll) return <PollView content={m.poll} sender={m.sender} />;
   if (m.attachment) {
     return (
       <div className={cx(m.sending && 'opacity-60')}>
@@ -329,8 +331,8 @@ function useUnverifiedSender(client: MatrixClient, m: Message) {
   return warn;
 }
 
-function Composer({ client, room, name, people, mayPingGroups, replyTo, editing, onDone, onCancel }: {
-  client: MatrixClient; room: Room; name: (id: string) => string; people: Mentionable[]; mayPingGroups: boolean;
+function Composer({ client, room, name, people, mayPingGroups, pollChannelId, replyTo, editing, onDone, onCancel }: {
+  client: MatrixClient; room: Room; name: (id: string) => string; people: Mentionable[]; mayPingGroups: boolean; pollChannelId: string | null;
   replyTo: Message | null; editing: Message | null; onDone: () => void; onCancel: () => void;
 }) {
   const [text, setText] = useState(editing?.body ?? '');
@@ -340,6 +342,7 @@ function Composer({ client, room, name, people, mayPingGroups, replyTo, editing,
   const [preview, setPreview] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [fileError, setFileError] = useState<unknown>(null);
+  const [pollOpen, setPollOpen] = useState(false);
 
   function pick(f: File | null | undefined) {
     if (!f || editing) return;
@@ -473,6 +476,12 @@ function Composer({ client, room, name, people, mayPingGroups, replyTo, editing,
               className="grid size-9 shrink-0 place-items-center rounded-md text-dampad hover:bg-upphojd hover:text-text">
               <Paperclip size={18} />
             </button>
+            {pollChannelId ? (
+              <button type="button" onClick={() => setPollOpen(true)} aria-label="Skapa omröstning" title="Skapa omröstning (anonym och krypterad)"
+                className="grid size-9 shrink-0 place-items-center rounded-md text-dampad hover:bg-upphojd hover:text-text">
+                <BarChart3 size={18} />
+              </button>
+            ) : null}
           </>
         ) : null}
         <label htmlFor="meddelande" className="sr-only">Meddelande</label>
@@ -519,6 +528,7 @@ function Composer({ client, room, name, people, mayPingGroups, replyTo, editing,
           <SendHorizontal size={17} />
         </Button>
       </form>
+      {pollChannelId ? <CreatePollDialog open={pollOpen} onOpenChange={setPollOpen} client={client} roomId={room.roomId} channelId={pollChannelId} /> : null}
       <p className="mt-1 hidden px-1 text-xs text-svag sm:block">Krypterat från din enhet. Enter skickar, Shift+Enter ger ny rad, @ nämner någon.</p>
     </div>
   );

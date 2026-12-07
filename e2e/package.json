@@ -11,7 +11,8 @@
     "fasta": "node fasta.cjs",
     "grupper": "node grupper.cjs",
     "qr": "node qr-verifiering.cjs",
-    "pingar": "node pingar.cjs"
+    "pingar": "node pingar.cjs",
+    "omrostning": "node omrostning.cjs"
   },
   "dependencies": {
     "playwright": "1.63.0",

@@ -94,6 +94,7 @@ pnpm --filter @tm/e2e qr
 
 ```bash
 pnpm --filter @tm/e2e pingar
+pnpm --filter @tm/e2e omrostning
 ```
 
 QR-testet startar Chromium med en låtsaskamera som får en bild av den andra enhetens QR-kod.

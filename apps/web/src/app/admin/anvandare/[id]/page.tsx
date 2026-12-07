@@ -28,8 +28,8 @@ interface Meta {
 
 const ROLE_INFO: Record<string, string> = {
   forare: 'Förarkanaler och förarregistret.',
-  kvallslista: 'Kvällslistan och kanalen Kvällsplanering.',
-  sasongslista: 'Säsongslistan och kanalen Säsongsinformation.',
+  kvallslista: 'Kvällslistan och kanalen Kvällslista.',
+  sasongslista: 'Säsongslistan och kanalen Säsongslista.',
   moderator: 'Rapporter, varningar och moderering. Kräver tvåstegsverifiering.',
   administrator: 'Användare, verifiering, kanaler och listor. Utses bara av superadmin.',
   superadmin: 'Hela plattformen, inklusive administratörer och säkerhet.',

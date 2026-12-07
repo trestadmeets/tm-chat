@@ -1,5 +1,6 @@
 import { EventStatus, type MatrixEvent } from 'matrix-js-sdk';
 import type { EncryptedFile } from './attachments';
+import { parsePoll, type PollContent } from './polls';
 
 /**
  * Bygger en enkel visningsmodell av rummets händelser:
@@ -26,6 +27,8 @@ export interface Message {
   edited: boolean;
   replyTo: string | null;
   attachment: Attachment | null;
+  /** En omröstning. Innehållet tas alltid från originalet, aldrig från en redigering. */
+  poll: PollContent | null;
   reactions: Reaction[];
   sending: boolean;
   failed: boolean;
@@ -76,6 +79,7 @@ export function buildTimeline(events: MatrixEvent[], opts: { botUserId: string |
     let state: Message['state'] = 'ok';
     let body = '';
     let attachment: Attachment | null = null;
+    let poll: PollContent | null = null;
     if (ev.isRedacted()) state = 'borttaget';
     else if (ev.isDecryptionFailure()) state = 'kan_inte_lasas';
     else if (type === 'm.room.encrypted') state = 'dekrypterar';
@@ -85,6 +89,7 @@ export function buildTimeline(events: MatrixEvent[], opts: { botUserId: string |
       const content = editSenderOk ? (edit!.getContent()['m.new_content'] as { body?: unknown } | undefined) ?? ev.getContent() : ev.getContent();
       body = typeof content.body === 'string' ? content.body : '';
       attachment = attachmentOf(ev.getContent());
+      poll = parsePoll(ev.getContent());
     }
     const reacts = state === 'borttaget' ? [] : [...(reactions.get(ev.getId() ?? '')?.values() ?? [])];
     items.push({
@@ -97,6 +102,7 @@ export function buildTimeline(events: MatrixEvent[], opts: { botUserId: string |
       edited: state === 'ok' && !!edits.get(ev.getId() ?? '') && edits.get(ev.getId() ?? '')!.getSender() === ev.getSender(),
       replyTo: r['m.in_reply_to']?.event_id ?? null,
       attachment,
+      poll,
       reactions: reacts,
       sending: ev.status === EventStatus.SENDING || ev.status === EventStatus.ENCRYPTING || ev.status === EventStatus.QUEUED,
       failed: ev.status === EventStatus.NOT_SENT,
@@ -147,6 +153,7 @@ function attachmentOf(c: Record<string, unknown>): Attachment | null {
 
 /** Kort text om ett meddelande, för svar och förhandsvisningar. */
 export function summary(m: Message) {
+  if (m.poll) return `Omröstning: ${m.poll.question}`;
   if (m.attachment) return m.attachment.kind === 'bild' ? `Bild: ${m.attachment.name}` : `Fil: ${m.attachment.name}`;
   return m.body;
 }

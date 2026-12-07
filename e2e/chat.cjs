@@ -121,11 +121,11 @@ async function openChannel(page, name) {
   log('Ny enhet verifierad med återställningsnyckeln och läser historiken från säkerhetskopian: OK');
   await erik2.page.screenshot({ path: S + '06-ny-enhet-las.png' });
 
-  // ── Johan (BAS) ser inte Förarchatt ──
+  // ── Johan (BAS) ser inte Förarlista ──
   const johan = await login(browser, 'johan');
   await johan.page.waitForSelector('text=Fordonsfrågor');
-  if (await johan.page.getByRole('link', { name: /Förarchatt/ }).count()) throw new Error('BAS ser Förarchatt');
-  log('BAS ser inte Förarchatt: OK');
+  if (await johan.page.getByRole('link', { name: /Förarlista/ }).count()) throw new Error('BAS ser Förarlista');
+  log('BAS ser inte Förarlista: OK');
 
   // ── Utloggning tar bort chattenheten ──
   await erik2.page.getByRole('button', { name: 'Öppna menyn' }).click();

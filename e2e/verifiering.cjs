@@ -34,7 +34,7 @@ const log = (...a) => console.log(...a);
   log('Väntevy med QR-kod: OK');
 
   // Ingenting annat finns på sidan, och inget annat har hämtats från servern.
-  for (const t of ['Fordonsfrågor', 'MEDDELANDEN', 'Förarchatt']) {
+  for (const t of ['Fordonsfrågor', 'MEDDELANDEN', 'Förarlista']) {
     if (await page.getByText(t).count()) throw new Error(`Synligt för overifierad: ${t}`);
   }
   const forbidden = apiCalls.filter((c) => /\/(channels|conversations|matrix)/.test(c));
@@ -51,7 +51,7 @@ const log = (...a) => console.log(...a);
            verified_by = (SELECT id FROM users WHERE username = 'admin') WHERE user_id = (SELECT id FROM users WHERE username = 'maja')`;
   await page.goto(`${BASE}/`);
   await page.waitForSelector('text=Fordonsfrågor', { timeout: 30000 });
-  if (await page.getByText('Förarchatt').count()) throw new Error('Förarchatt syns utan roll');
+  if (await page.getByText('Förarlista').count()) throw new Error('Förarlista syns utan roll');
   await page.screenshot({ path: S + '02-verifierad.png' });
   log('Efter verifiering: allmänna kanaler, inga rollkanaler: OK');
 

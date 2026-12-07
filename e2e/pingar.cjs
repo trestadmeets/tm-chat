@@ -1,5 +1,5 @@
 // Pingar och skrivskyddade kanaler.
-// Bara administratörer skriver i Förarchatt, Kvällsplanering och Säsongsinformation.
+// Bara administratörer skriver i Förarlista, Kvällslista och Säsongslista.
 // Bara administratörer kan pinga roller (@Förare) och @alla. En vanlig medlem som skriver "@alla" pingar ingen.
 const crypto = require('node:crypto');
 const { chromium } = require('playwright');
@@ -65,19 +65,19 @@ let pages = {};
   const browser = await chromium.launch();
   const [admin, erik, johan] = await Promise.all([login(browser, 'admin', true), login(browser, 'erik'), login(browser, 'johan')]);
 
-  // ── Förarchatt: Erik läser men skriver inte ──
-  await open(erik, 'Förarchatt');
+  // ── Förarlista: Erik läser men skriver inte ──
+  await open(erik, 'Förarlista');
   await erik.getByText('Du kan läsa men inte skriva här.').waitFor({ timeout: 30000 });
-  if (await erik.locator('textarea#meddelande').count()) fail('Föraren kan skriva i Förarchatt');
-  // Erik har förar- och kvällslisterollen (inte säsongslistan): kanalerna heter som förut.
-  for (const name of ['Förarchatt', 'Kvällsplanering']) {
+  if (await erik.locator('textarea#meddelande').count()) fail('Föraren kan skriva i Förarlista');
+  // Erik har förar- och kvällslisterollen (inte säsongslistan): kanalerna heter som listorna.
+  for (const name of ['Förarlista', 'Kvällslista']) {
     if (!(await erik.getByRole('link', { name: new RegExp(name) }).count())) fail(`${name} saknas`);
   }
-  log('Förarchatt är skrivskyddad för förare, namnen är kvar: OK');
+  log('Förarlista är skrivskyddad för förare, namnen stämmer: OK');
   await open(erik, 'Fordonsfrågor');
 
-  // ── Admin pingar @Förare i Förarchatt ──
-  await open(admin, 'Förarchatt');
+  // ── Admin pingar @Förare i Förarlista ──
+  await open(admin, 'Förarlista');
   const box = admin.locator('textarea#meddelande');
   await box.waitFor({ timeout: 60000 });
   await box.click();
@@ -89,11 +89,11 @@ let pages = {};
   await admin.keyboard.press('Enter');
   await row(admin, `samling 21:00 ${t}`).waitFor({ timeout: 30000 });
 
-  // Erik står i en annan kanal: Förarchatt får en ping-markering i listan.
-  const badge = erik.getByRole('link', { name: /Förarchatt/ }).first().locator('[aria-label*="du har nämnts"]');
+  // Erik står i en annan kanal: Förarlista får en ping-markering i listan.
+  const badge = erik.getByRole('link', { name: /Förarlista/ }).first().locator('[aria-label*="du har nämnts"]');
   await badge.waitFor({ timeout: 30000 });
   await erik.screenshot({ path: S + '02-markering.png' });
-  await open(erik, 'Förarchatt');
+  await open(erik, 'Förarlista');
   await row(erik, `samling 21:00 ${t}`).waitFor({ timeout: 30000 });
   if (!(await pinged(erik, `samling 21:00 ${t}`))) fail('@Förare markeras inte hos föraren');
   log('Admin pingar @Förare, föraren får markering: OK');

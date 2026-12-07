@@ -144,16 +144,16 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     const j = await joined(bas.token);
     expect(j.has(rooms.get('Fordonsfrågor')!)).toBe(true);
     expect(j.has(rooms.get('Köp och sälj')!)).toBe(true);
-    for (const n of ['Förarchatt', 'Intern information', 'Kvällsplanering', 'Säsongsinformation', 'Administratörschatt', 'Moderatorchatt']) {
+    for (const n of ['Förarlista', 'Intern information', 'Kvällslista', 'Säsongslista', 'Administratörschatt', 'Moderatorchatt']) {
       expect(j.has(rooms.get(n)!), n).toBe(false);
     }
     expect(await level(bas.token, rooms.get('Fordonsfrågor')!, bas.mxid)).toBe(LEVEL.write);
   });
 
-  it('verifierad FÖRARE får Förarchatt, och återkallad verifiering tar bort den direkt', async () => {
+  it('verifierad FÖRARE får Förarlista, och återkallad verifiering tar bort den direkt', async () => {
     const id = await makeUser(ctx, 'forare1', { roles: ['forare'] });
     const driver = await chatLogin(id);
-    expect((await joined(driver.token)).has(rooms.get('Förarchatt')!)).toBe(true);
+    expect((await joined(driver.token)).has(rooms.get('Förarlista')!)).toBe(true);
     const admin = await sessionFor(ctx, ctx.superadminId);
     const r = await call(ctx, admin, 'POST', `/admin/users/${id}/verification`, { action: 'aterkalla', note: 'Test' });
     expect(r.statusCode, r.body).toBe(200);
@@ -162,7 +162,7 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     expect((await mx(driver.token, 'GET', '/account/whoami')).status).toBe(401);
     expect((await call(ctx, driver.auth, 'POST', '/matrix/login')).statusCode).toBe(403);
     const watcher = await chatLogin(await makeUser(ctx, 'forarvakt', { roles: ['forare'] }));
-    for (const n of ['Förarchatt', 'Fordonsfrågor']) {
+    for (const n of ['Förarlista', 'Fordonsfrågor']) {
       const members = (await mx(watcher.token, 'GET', `/rooms/${encodeURIComponent(rooms.get(n)!)}/joined_members`)).json.joined as Record<string, unknown>;
       expect(Object.keys(members), n).not.toContain(driver.mxid);
     }
@@ -177,12 +177,12 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     expect(send.status).toBe(403);
   });
 
-  it('Förarchatt, Kvällsplanering och Säsongsinformation: rollerna läser, bara administratörer skriver', async () => {
+  it('Förarlista, Kvällslista och Säsongslista: rollerna läser, bara administratörer skriver', async () => {
     await ctx.deps.redis.flushdb(); // gränsen för chattinloggningar per minut gäller hela testfilen
     const reader = await chatLogin(await makeUser(ctx, 'listlasare', { roles: ['forare', 'kvallslista', 'sasongslista'] }));
     const adminId = await makeUser(ctx, 'listadmin', { roles: ['administrator'] });
     const admin = await chatLogin(adminId);
-    for (const n of ['Förarchatt', 'Kvällsplanering', 'Säsongsinformation']) {
+    for (const n of ['Förarlista', 'Kvällslista', 'Säsongslista']) {
       const room = rooms.get(n)!;
       expect((await joined(reader.token)).has(room), n).toBe(true);
       expect(await level(reader.token, room, reader.mxid), n).toBe(LEVEL.read);
@@ -195,7 +195,7 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     }
     // Kanalerna har kvar sina namn
     const names = (await ctx.sql<{ name: string }[]>`SELECT name FROM channels WHERE kind = 'kanal'`).map((r) => r.name);
-    expect(names).toEqual(expect.arrayContaining(['Förarchatt', 'Kvällsplanering', 'Säsongsinformation']));
+    expect(names).toEqual(expect.arrayContaining(['Förarlista', 'Kvällslista', 'Säsongslista']));
   });
 
   it('pingar: servern intygar att bara administratörer får pinga roller och @alla', async () => {
@@ -216,23 +216,23 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     expect((await call(ctx, bas.auth, 'PATCH', '/me/profile', { displayName: 'Alla' })).statusCode).toBe(400);
   });
 
-  it('när admin tar bort FÖRARE åker personen ut ur Förarchatt direkt, och övriga rum finns kvar', async () => {
+  it('när admin tar bort FÖRARE åker personen ut ur Förarlista direkt, och övriga rum finns kvar', async () => {
     const id = await makeUser(ctx, 'forare3', { roles: ['forare', 'kvallslista'] });
     const u = await chatLogin(id);
-    expect((await joined(u.token)).has(rooms.get('Förarchatt')!)).toBe(true);
+    expect((await joined(u.token)).has(rooms.get('Förarlista')!)).toBe(true);
     const admin = await sessionFor(ctx, ctx.superadminId);
     expect((await call(ctx, admin, 'DELETE', `/admin/users/${id}/roles/forare`, { reason: 'Test' })).statusCode).toBe(200);
     await ctx.deps.matrix!.reconcileUser(id); // väntar in kön; själva synken startades av rolländringen
     const j = await joined(u.token);
-    expect(j.has(rooms.get('Förarchatt')!)).toBe(false);
-    expect(j.has(rooms.get('Kvällsplanering')!)).toBe(true);
+    expect(j.has(rooms.get('Förarlista')!)).toBe(false);
+    expect(j.has(rooms.get('Kvällslista')!)).toBe(true);
     expect(j.has(rooms.get('Fordonsfrågor')!)).toBe(true);
   });
 
   it('ingen kan gå förbi Trestad genom att prata direkt med Matrix', async () => {
     const bas = await chatLogin(await makeUser(ctx, 'fuskare', { verified: true }));
     const pub = encodeURIComponent(rooms.get('Fordonsfrågor')!);
-    const internal = encodeURIComponent(rooms.get('Förarchatt')!);
+    const internal = encodeURIComponent(rooms.get('Förarlista')!);
     // Gå med i en kanal man inte har behörighet till
     expect((await mx(bas.token, 'POST', `/join/${internal}`, {})).status).toBe(403);
     // Skapa egna rum
@@ -506,7 +506,7 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     const r = await call(ctx, u.auth, 'GET', '/channels');
     const all = r.json().categories.flatMap((c: { channels: { name: string; matrixRoomId: string | null }[] }) => c.channels);
     expect(all.find((c: { name: string }) => c.name === 'Fordonsfrågor').matrixRoomId).toBe(rooms.get('Fordonsfrågor'));
-    expect(all.find((c: { name: string }) => c.name === 'Förarchatt')).toBeUndefined();
+    expect(all.find((c: { name: string }) => c.name === 'Förarlista')).toBeUndefined();
   });
 });
 

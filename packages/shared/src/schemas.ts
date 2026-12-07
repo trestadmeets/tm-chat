@@ -212,3 +212,27 @@ export const matchResultBody = z.object({
 
 export const scanPaymentBody = z.object({ code: z.string().min(10).max(200) }).strict();
 export const paymentDecisionBody = z.object({ decision: z.enum(['godkann', 'neka']) }).strict();
+
+// ─────────── Omröstningar ───────────
+/** Frågan och alternativen skickas aldrig hit – de finns bara i det krypterade chattmeddelandet. */
+export const POLL_MAX_OPTIONS = 10;
+export const POLL_DURATIONS = [
+  { minutes: 15, label: '15 minuter' },
+  { minutes: 60, label: '1 timme' },
+  { minutes: 24 * 60, label: '1 dygn' },
+  { minutes: 3 * 24 * 60, label: '3 dygn' },
+  { minutes: 7 * 24 * 60, label: '1 vecka' },
+] as const;
+const b64u = (min: number, max: number) => z.string().min(min).max(max).regex(/^[A-Za-z0-9_-]+$/, 'Ogiltigt format');
+export const createPollBody = z.object({
+  channelId: z.string().uuid(),
+  optionCount: z.number().int().min(2).max(POLL_MAX_OPTIONS),
+  durationMinutes: z.number().int().min(5).max(31 * 24 * 60),
+}).strict();
+export const pollTokenBody = z.object({ blinded: b64u(200, 700) }).strict();
+export const pollBallotBody = z.object({
+  token: b64u(40, 50),
+  signature: b64u(200, 700),
+  iv: b64u(10, 30),
+  ciphertext: b64u(16, 400),
+}).strict();

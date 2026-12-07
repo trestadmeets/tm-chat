@@ -223,7 +223,7 @@ describe('7. Återkallad verifiering slutar gälla omedelbart', () => {
     const id = await makeUser(ctx, 'forare_7', { roles: ['forare', 'kvallslista', 'sasongslista'] });
     const driver = await sessionFor(ctx, id);
     const names = async () => (await call(ctx, driver, 'GET', '/channels')).json().categories.flatMap((c: { channels: { name: string }[] }) => c.channels.map((x) => x.name));
-    expect(await names()).toEqual(expect.arrayContaining(['Förarchatt', 'Kvällsplanering', 'Säsongsinformation', 'Fordonsfrågor']));
+    expect(await names()).toEqual(expect.arrayContaining(['Förarlista', 'Kvällslista', 'Säsongslista', 'Fordonsfrågor']));
     expect((await call(ctx, driver, 'GET', '/auth/session')).json().permissions).toContain('evening.view');
 
     const s = await sessionFor(ctx, ctx.superadminId);

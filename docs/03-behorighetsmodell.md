@@ -40,13 +40,14 @@
 | `dm.send` | ✓ | | | | | | |
 | `group.create_private` | ✓ | | | | | | |
 | `group.create_public` (skapa offentliga grupper, göra en grupp offentlig) | | | | | ✓ | ✓ | ✓ |
-| Läsa Förarchatt och Intern information (bara administratörer skriver) | | ✓ | | | | ✓ | ✓ |
+| Läsa Förarlista och Intern information (bara administratörer skriver) | | ✓ | | | | ✓ | ✓ |
 | `driver.self.view` (egen förarprofil) | | ✓ | | | | | |
 | `competition.view` / `competition.join` (se tävlingar, anmäla sig) | | ✓ | | | | ✓ (view) | ✓ (view) |
 | `driver.registry.view` (lista förare, utan reg.nr och kontaktuppgifter) | | ✓ | | | | ✓ | ✓ |
-| `evening.view` + läsa kanalen Kvällsplanering (bara administratörer skriver) | | | ✓ | | | ✓ | ✓ |
-| `season.view` + läsa kanalen Säsongsinformation (bara administratörer skriver) | | | | ✓ | | ✓ | ✓ |
+| `evening.view` + läsa kanalen Kvällslista (bara administratörer skriver) | | | ✓ | | | ✓ | ✓ |
+| `season.view` + läsa kanalen Säsongslista (bara administratörer skriver) | | | | ✓ | | ✓ | ✓ |
 | `mention.everyone` (pinga @alla och roller, t.ex. @Förare) | | | | | | ✓ | ✓ |
+| `poll.create` (skapa anonyma omröstningar) | | | | | | ✓ | ✓ |
 | `moderation.reports.handle` | | | | | ✓ | ✓ | ✓ |
 | `moderation.messages.redact` (i tilldelade kanaler) | | | | | ✓ | ✓ | ✓ |
 | `moderation.warnings.manage` | | | | | ✓ | ✓ | ✓ |
@@ -158,7 +159,7 @@ Det finns ingen ansökan om förarrollen här: den som inte är förare ser inga
 
 ### Skrivskyddade kanaler och pingar
 
-- I **Förarchatt**, **Intern information**, **Kvällsplanering** och **Säsongsinformation** skriver bara administratörer. Förare, kvällslistan och säsongslistan läser. Kanalerna heter som tidigare. Skrivrätten styrs av rummens behörighetsnivåer i Synapse, så ett skrivförsök från någon annan nekas av servern, oavsett app.
+- I **Förarlista**, **Intern information**, **Kvällslista** och **Säsongslista** skriver bara administratörer. Förare, kvällslistan och säsongslistan läser. Kanalerna heter som listorna: Förarlista, Kvällslista och Säsongslista. Skrivrätten styrs av rummens behörighetsnivåer i Synapse, så ett skrivförsök från någon annan nekas av servern, oavsett app.
 - Alla kan nämna en person med `@Alias`. Bara administratörer (`mention.everyone`) kan pinga **@alla** och roller: **@Förare**, **@Kvällslista**, **@Säsongslista**, **@Moderator** och **@Administratör**. Det fungerar i alla kanaler och samtal där administratören kan skriva.
 - Meddelandena är krypterade, så servern kan inte se vad som pingas. Kontrollen görs därför hos mottagaren: API:t intygar vilka som har `mention.everyone` (`/matrix/members`), och mottagarens app räknar bara en grupp-ping som ping om avsändaren har den. Skriver någon annan "@alla" blir det vanlig text som inte pingar någon. Serverns egna räkning av omnämnanden används inte.
 - Alias som kan förväxlas med en roll eller @alla (t.ex. "alla", "Förare", "admin") går inte att välja.
@@ -171,6 +172,13 @@ Det finns ingen ansökan om förarrollen här: den som inte är förare ser inga
 - Nya medlemmar ser bara det som skrivs efter att de gått med.
 - **Gruppbild** är en symbol och en färg ur en fast lista. Foton används inte: rummets tillstånd i Matrix är inte krypterat, och ett foto kan avslöja vilka som är med.
 - Ägaren fäster meddelanden i sin grupp; i kanaler gör moderatorer och administratörer det.
+
+### Omröstningar
+
+- Bara administratörer (`poll.create`) skapar omröstningar, och bara där de kan skriva. Databasen kontrollerar båda delarna (`poll_create_rules`), så det går inte att kringgå via API:t.
+- Alla som kan läsa kanalen, eller är med i gruppen, kan rösta **en gång**. Ingen annan får en röstbiljett (`poll_entry_rules`).
+- En röst kan inte ändras eller tas bort, och en stängd omröstning kan inte öppnas igen. Att skapa och stänga loggas.
+- Rösterna är anonyma och krypterade. Hur det fungerar står i [04-krypteringsarkitektur.md](04-krypteringsarkitektur.md#omröstningar).
 
 ## 8. Säkerhetstester som skrivs (krav för godkänd fas)
 

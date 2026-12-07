@@ -95,7 +95,7 @@ Användare kan verifiera varandra med emoji-jämförelse eller QR-kod. Verifiera
 2. **Nya medlemmar ser normalt inte tidigare historik** i krypterade kanaler. Nycklarna delades med de enheter som fanns när meddelandena skickades. Lösning: fäst viktig information och lägg den i "Intern information", eller låt klienten dela historiknycklar vid inbjudan (MSC3061, experimentellt i Matrix). **Detta är ett beslut för dig, se nedan.**
 3. **Moderering:** Moderatorer kan bara läsa meddelanden i rum där de själva är medlemmar. Vid rapport från ett DM skickar den som rapporterar en kopia av innehållet. Megolm saknar kryptografiskt bevis ("message franking") för att kopian är äkta. Moderatorn måste därför ta hänsyn till sammanhanget.
 4. **Servern kan inte söka i meddelanden.** Sökning i innehåll sker lokalt i varje enhets krypterade index och omfattar bara det enheten har dekrypterat.
-5. **Push-notiser innehåller inget innehåll.** Notisen visar till exempel "Nytt meddelande i #Förarchatt". Innehållet kan dekrypteras i service workern på enheter som stöder det.
+5. **Push-notiser innehåller inget innehåll.** Notisen visar till exempel "Nytt meddelande i #Förarlista". Innehållet kan dekrypteras i service workern på enheter som stöder det.
 6. **En användare som har fått en roll återkallad kan fortfarande ha gamla meddelanden** i sin egen enhet. Det går inte att radera data från någon annans enhet.
 7. **Stora kanaler:** Megolm fungerar bra upp till några hundra medlemmar. Vid tusentals medlemmar blir nyckeldistribution och rotation långsammare.
 8. **Säkerheten i webbläsaren beror på att koden som levereras är ärlig.** En komprometterad server kan i teorin leverera skadlig JavaScript. Motåtgärder: strikt CSP, Subresource Integrity och oföränderliga byggen. På sikt kan en installerad PWA eller en skrivbordsapp minska risken ytterligare.
@@ -155,6 +155,15 @@ Inget av detta kan göras i det tysta, och inget av det ger tillgång till medde
 - Inget sökindex sparas på disk, och sökorden skickas aldrig till servern.
 
 **Gruppbild:** en symbol och en färg som lagras i Trestads databas. Ett foto skulle ligga okrypterat i rummets tillstånd och kunna avslöja vilka som är med, så foton används inte.
+
+<a id="omröstningar"></a>
+**Omröstningar** (bara administratörer skapar dem)
+- Frågan, alternativen och en slumpad **röstnyckel** (AES-256) skickas som ett vanligt krypterat chattmeddelande. API:t får bara veta i vilken kanal omröstningen finns, hur många alternativ den har och när den stänger.
+- Varje omröstning har ett eget RSA-nyckelpar på servern (privata delen krypterad med fältnyckeln). Den som får rösta hämtar en röstbiljett, inloggad, och får den **blindsignerad** (Chaum, RSA-FDH): servern signerar utan att se biljetten. Databasen tillåter en biljett per person.
+- Valet krypteras med röstnyckeln (AES-GCM, biljettens fingeravtryck som AAD) och skickas **utan cookie** tillsammans med biljett och signatur, efter en slumpad paus på 1–8 sekunder. Servern ser att biljetten är äkta och oanvänd, men inte vems den är. Rösterna sparas utan användare och utan tidsstämpel.
+- Alla som kan läsa kanalen hämtar de krypterade rösterna och räknar själva. Resultatet visas när man har röstat, eller när omröstningen är stängd.
+- Klienten visar bara en omröstning om meddelandet kommer från den som skapade den på servern.
+- **Begränsningar:** servern vet *vem som har röstat* (vem som hämtat en biljett), men inte vad. En serveradministratör som i realtid jämför tidpunkten för biljett och röst kan ibland gissa (därför pausen, men i ett litet rum med få väljare hjälper den mindre). Den som kan läsa kanalen kan räkna rösterna under tiden; resultatet döljs bara i appen tills man har röstat.
 
 **Inte klart än:** verifiering av andra användare (bara egna enheter verifieras i dag).
 

@@ -25,6 +25,11 @@ export class EventBus {
     await this.pub.publish('broadcast', JSON.stringify({ type: 'competition.changed', id: competitionId }));
   }
 
+  /** Till alla inloggade: antalet röster i en omröstning har ändrats. Bara id, inget innehåll. */
+  async pollChanged(pollId: string) {
+    await this.pub.publish('broadcast', JSON.stringify({ type: 'poll.changed', id: pollId }));
+  }
+
   async toUser(userId: string, event: UserEvent) {
     for (const fn of this.listeners) fn(userId, event);
     await this.pub.publish(`user:${userId}`, JSON.stringify(event));

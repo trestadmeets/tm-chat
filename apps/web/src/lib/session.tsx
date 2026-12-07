@@ -78,6 +78,10 @@ function LiveEvents({ userId }: { userId: string }) {
           void qc.invalidateQueries({ queryKey: ['tavling-deltagare', ev.id] });
           void qc.invalidateQueries({ queryKey: ['tavling-tabell', ev.id] });
           void qc.invalidateQueries({ queryKey: ['tavling-ar'] });
+        } else if (ev.type === 'poll.changed' && ev.id) {
+          // Någon har röstat: antalet och (för den som röstat) resultatet uppdateras.
+          void qc.invalidateQueries({ queryKey: ['omrostning', ev.id] });
+          void qc.invalidateQueries({ queryKey: ['omrostning-roster', ev.id] });
         } else if (ev.type === 'session.revoked' || ev.type === 'account.disabled') {
           qc.setQueryData(SESSION_KEY, null);
           router.replace('/logga-in');

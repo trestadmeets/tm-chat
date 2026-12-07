@@ -41,7 +41,7 @@ export default function ConversationPage({ params }: { params: Promise<{ id: str
       <ChatState waitingForRoom={!room} roomLabel="samtalet">
         {room ? (
           <RoomView
-            room={room} canWrite canModerate={isGroup(c) && c.isOwner} searchOpen={search} onSearchClose={() => setSearch(false)}
+            room={room} channelId={c.id} canWrite canModerate={isGroup(c) && c.isOwner} searchOpen={search} onSearchClose={() => setSearch(false)}
             emptyText={c.kind === 'dm' ? `Skriv något till ${c.title}. Bara ni två kan läsa det.` : 'Inga meddelanden än. Bara gruppens medlemmar kan läsa det som skrivs här.'}
           />
         ) : null}

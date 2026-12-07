@@ -29,7 +29,7 @@ export default function ChannelPage({ params }: { params: Promise<{ id: string }
       <ChatState waitingForRoom={!room} roomLabel="kanalen">
         {room ? (
           <RoomView
-            room={room} canWrite={channel.canWrite} canModerate={channel.canModerate} searchOpen={search} onSearchClose={() => setSearch(false)}
+            room={room} channelId={channel.id} canWrite={channel.canWrite} canModerate={channel.canModerate} searchOpen={search} onSearchClose={() => setSearch(false)}
             emptyText="Inga meddelanden här än. Meddelanden från före du fick tillgång till kanalen visas inte."
           />
         ) : null}
