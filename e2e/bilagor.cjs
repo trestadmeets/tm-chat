@@ -12,7 +12,8 @@ const fail = (m) => { throw new Error(m); };
 const MEDIA_DIR = env.E2E_SYNAPSE_MEDIA_DIR || path.join(__dirname, '..', '.dev', 'synapse', 'media');
 
 async function login(browser, username) {
-  const ctx = await browser.newContext({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: 1, acceptDownloads: true });
+  const ctx = await browser.newContext({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: 1, acceptDownloads: true, bypassCSP: true });
+  // bypassCSP: testet läser den mottagna bilden direkt ur webbläsaren (blob:), som sidans CSP annars stoppar.
   const page = await ctx.newPage();
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
