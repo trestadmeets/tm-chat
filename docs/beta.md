@@ -34,6 +34,10 @@ Demon nås bara från din egen dator. Lösenorden och nycklarna i filen är bara
 
 Följ **Produktion** i [installation.md](installation.md): server, domän, `.env` med egna hemligheter, VAPID-nycklar för notiser och den första superadmin. Den versionen har ingen snabbinloggning och kräver https.
 
+## Skydd mot att innehållet förs ut
+
+I appen går det inte att markera eller kopiera text, ladda ner bilder, högerklicka eller skriva ut. När appen inte är i förgrunden visas en svart ruta, och en svag vattenstämpel med personens alias ligger över allt. En webbapp kan däremot inte stoppa telefonens egen skärmdump. Vattenstämpeln visar vem en läckt bild kommer från.
+
 ## Känt i betan
 
 - Docker-uppsättningen för en riktig server har inte körts på en riktig server ännu. Rapportera allt som krånglar.
