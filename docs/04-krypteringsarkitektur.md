@@ -121,7 +121,7 @@ Användare kan verifiera varandra med emoji-jämförelse eller QR-kod. Verifiera
 **Klient**
 - matrix-js-sdk med rust-kryptot (vodozemac). Nycklarna lagras i webbläsarens IndexedDB och raderas vid utloggning.
 - Första gången skapas korssigneringsnycklar, en återställningsnyckel och en krypterad säkerhetskopia av meddelandenycklarna.
-- En ny enhet verifieras med återställningsnyckeln eller med emoji-jämförelse mot en redan verifierad enhet. Efter verifieringen hämtas nyckeln till säkerhetskopian och äldre meddelanden låses upp.
+- En ny enhet verifieras med återställningsnyckeln, med en QR-kod eller med emoji-jämförelse mot en redan verifierad enhet. QR-koden visas på den ena enheten och skannas med kameran på den andra; den som visar koden bekräftar sedan att det var den egna enheten som skannade. Fungerar inte kameran går det att jämföra symboler i stället. Efter verifieringen hämtas nyckeln till säkerhetskopian och äldre meddelanden låses upp.
 - "Börja om" (ny identitet utan återställningsnyckel) kräver Trestad-lösenordet och går via API:t, som loggar händelsen. Äldre meddelanden blir oläsbara.
 - Enheter listas under Inställningar → Säkerhet. Att logga ut en annan enhet kräver lösenordet.
 
@@ -155,5 +155,5 @@ Inget av detta kan göras i det tysta, och inget av det ger tillgång till medde
 
 **Gruppbild:** en symbol och en färg som lagras i Trestads databas. Ett foto skulle ligga okrypterat i rummets tillstånd och kunna avslöja vilka som är med, så foton används inte.
 
-**Inte klart än:** verifiering av andra användare (bara egna enheter verifieras i dag) och QR-verifiering.
+**Inte klart än:** verifiering av andra användare (bara egna enheter verifieras i dag).
 

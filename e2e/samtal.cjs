@@ -102,6 +102,7 @@ async function send(page, text) {
   await sara2.page.getByRole('link', { name: /Fordonsfrågor/ }).click();
   await sara2.page.getByRole('button', { name: 'Verifiera med en annan inloggad enhet' }).click({ timeout: 60000 });
   await sara.page.getByRole('button', { name: 'Det var jag – fortsätt' }).click({ timeout: 30000 });
+  await sara2.page.getByRole('button', { name: 'Jämför symboler i stället' }).click({ timeout: 30000 });
   await sara2.page.waitForSelector('ol[aria-label="Symboler att jämföra"] li', { timeout: 30000 });
   await sara.page.waitForSelector('ol[aria-label="Symboler att jämföra"] li', { timeout: 30000 });
   const e1 = await sara.page.locator('ol[aria-label="Symboler att jämföra"]').innerText();

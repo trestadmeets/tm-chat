@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import jsQR from 'jsqr';
+import jsQR, { type QRCode } from 'jsqr';
 import { Button, ErrorBox, Field, Input } from '@/components/ui';
 
 /**
@@ -9,7 +9,6 @@ import { Button, ErrorBox, Field, Input } from '@/components/ui';
  */
 export function QrScanner({ onCode, paused = false }: { onCode: (code: string) => Promise<void>; paused?: boolean }) {
   const video = useRef<HTMLVideoElement>(null);
-  const [camera, setCamera] = useState<'startar' | 'pa' | 'saknas'>('startar');
   const [manual, setManual] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -26,42 +25,7 @@ export function QrScanner({ onCode, paused = false }: { onCode: (code: string) =
     try { await onCodeRef.current(code.trim()); } catch (e) { setError(e); } finally { setBusy(false); handling.current = false; }
   }
 
-  useEffect(() => {
-    let stream: MediaStream | null = null;
-    let raf = 0;
-    let stopped = false;
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    let last = '';
-    let lastAt = 0;
-    const tick = () => {
-      if (stopped) return;
-      const v = video.current;
-      if (!pausedRef.current && v && ctx && v.readyState >= 2 && v.videoWidth) {
-        const scale = Math.min(1, 640 / v.videoWidth);
-        canvas.width = Math.round(v.videoWidth * scale);
-        canvas.height = Math.round(v.videoHeight * scale);
-        ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-        const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const hit = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
-        // Samma kod läses inte om och om igen medan den hålls framför kameran.
-        if (hit?.data && (hit.data !== last || Date.now() - lastAt > 5000)) { last = hit.data; lastAt = Date.now(); void handle(hit.data); }
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    if (!navigator.mediaDevices?.getUserMedia) { setCamera('saknas'); return; }
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
-      .then((s) => {
-        if (stopped) { s.getTracks().forEach((t) => t.stop()); return; }
-        stream = s;
-        if (video.current) { video.current.srcObject = s; void video.current.play(); }
-        setCamera('pa');
-        raf = requestAnimationFrame(tick);
-      })
-      .catch(() => setCamera('saknas'));
-    return () => { stopped = true; cancelAnimationFrame(raf); stream?.getTracks().forEach((t) => t.stop()); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const camera = useQrCamera(video, (hit) => void handle(hit.data), pausedRef);
 
   return (
     <div className="grid gap-4">
@@ -82,4 +46,51 @@ export function QrScanner({ onCode, paused = false }: { onCode: (code: string) =
       <ErrorBox error={error} />
     </div>
   );
+}
+
+/**
+ * Startar kameran och läser QR-koder ur bilden. onHit får hela träffen, så att binära koder
+ * (t.ex. vid verifiering av enheter) också kan läsas. Samma kod rapporteras inte om och om igen.
+ */
+export function useQrCamera(video: React.RefObject<HTMLVideoElement | null>, onHit: (hit: QRCode) => void, paused?: React.RefObject<boolean>) {
+  const [camera, setCamera] = useState<'startar' | 'pa' | 'saknas'>('startar');
+  const onHitRef = useRef(onHit);
+  onHitRef.current = onHit;
+  useEffect(() => {
+    let stream: MediaStream | null = null;
+    let raf = 0;
+    let stopped = false;
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    let last = '';
+    let lastAt = 0;
+    const tick = () => {
+      if (stopped) return;
+      const v = video.current;
+      if (!paused?.current && v && ctx && v.readyState >= 2 && v.videoWidth) {
+        const scale = Math.min(1, 640 / v.videoWidth);
+        canvas.width = Math.round(v.videoWidth * scale);
+        canvas.height = Math.round(v.videoHeight * scale);
+        ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+        const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const hit = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+        const key = hit ? hit.binaryData.join(',') : '';
+        if (hit && key && (key !== last || Date.now() - lastAt > 5000)) { last = key; lastAt = Date.now(); onHitRef.current(hit); }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    if (!navigator.mediaDevices?.getUserMedia) { setCamera('saknas'); return; }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
+      .then((s) => {
+        if (stopped) { s.getTracks().forEach((t) => t.stop()); return; }
+        stream = s;
+        if (video.current) { video.current.srcObject = s; void video.current.play(); }
+        setCamera('pa');
+        raf = requestAnimationFrame(tick);
+      })
+      .catch(() => setCamera('saknas'));
+    return () => { stopped = true; cancelAnimationFrame(raf); stream?.getTracks().forEach((t) => t.stop()); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return camera;
 }

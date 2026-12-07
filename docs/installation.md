@@ -88,6 +88,12 @@ pnpm --filter @tm/e2e fasta
 pnpm --filter @tm/e2e grupper
 ```
 
+```bash
+pnpm --filter @tm/e2e qr
+```
+
+QR-testet startar Chromium med en låtsaskamera som får en bild av den andra enhetens QR-kod.
+
 Skärmbilder hamnar i `e2e/skarmbilder/`.
 
 ### Ändra behörigheter eller roller

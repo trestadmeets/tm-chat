@@ -106,6 +106,8 @@ export class ChatManager {
         deviceId: login.deviceId,
         accessToken: login.accessToken,
         timelineSupport: true,
+        // Egna enheter verifieras med QR-kod eller genom att jämföra symboler.
+        verificationMethods: ['m.sas.v1', 'm.qr_code.show.v1', 'm.qr_code.scan.v1', 'm.reciprocate.v1'],
         // Chatten har inga lösenord. När en ny krypteringsidentitet ska laddas upp går den
         // i stället via Trestad-API:t, som kontrollerar lösenordet först.
         fetchFn: async (input, init) => {

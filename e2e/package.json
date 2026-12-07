@@ -9,7 +9,8 @@
     "tavling": "node tavling.cjs",
     "bilagor": "node bilagor.cjs",
     "fasta": "node fasta.cjs",
-    "grupper": "node grupper.cjs"
+    "grupper": "node grupper.cjs",
+    "qr": "node qr-verifiering.cjs"
   },
   "dependencies": {
     "playwright": "1.63.0",
