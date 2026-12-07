@@ -60,6 +60,7 @@ services:
       MATRIX_JWT_SECRET: ${MATRIX_JWT_SECRET}
       MATRIX_AS_TOKEN: ${MATRIX_AS_TOKEN}
       MATRIX_HS_TOKEN: ${MATRIX_HS_TOKEN:?MATRIX_HS_TOKEN saknas}
+      MATRIX_APPSERVICE_URL: http://api:4000/matrix-as
       SYNAPSE_MACAROON_SECRET: ${SYNAPSE_MACAROON_SECRET:?SYNAPSE_MACAROON_SECRET saknas}
       SYNAPSE_FORM_SECRET: ${SYNAPSE_FORM_SECRET:?SYNAPSE_FORM_SECRET saknas}
     volumes: [synapsedata:/data]
@@ -89,6 +90,11 @@ services:
       MATRIX_BOT_LOCALPART: trestad
       MATRIX_JWT_SECRET: ${MATRIX_JWT_SECRET:?MATRIX_JWT_SECRET saknas}
       MATRIX_AS_TOKEN: ${MATRIX_AS_TOKEN:?MATRIX_AS_TOKEN saknas}
+      MATRIX_HS_TOKEN: ${MATRIX_HS_TOKEN:?MATRIX_HS_TOKEN saknas}
+      # Pushnotiser. Skapa nycklarna en gång med: docker compose run --rm --no-deps api node apps/api/dist/cli/vapid.js
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_started }

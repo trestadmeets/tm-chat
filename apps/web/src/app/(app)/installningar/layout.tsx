@@ -16,7 +16,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-[44rem] px-6 py-10">
         <h1 className="rubrik mb-6 text-[1.6rem]">Inställningar</h1>
-        <nav className="mb-8 flex gap-6 border-b border-linje">{tab('/installningar', 'Profil')}{tab('/installningar/sakerhet', 'Säkerhet')}</nav>
+        <nav className="mb-8 flex gap-6 border-b border-linje">{tab('/installningar', 'Profil')}{tab('/installningar/notiser', 'Notiser')}{tab('/installningar/sakerhet', 'Säkerhet')}</nav>
         {children}
       </div>
     </div>

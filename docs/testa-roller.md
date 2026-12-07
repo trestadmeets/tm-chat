@@ -28,6 +28,10 @@ Demon är bara åtkomlig från din egen dator. Lösenorden i filen gäller bara 
 
 Följ [installation.md](installation.md) och sätt `DEV_SNABBINLOGGNING=på` i `.env`. Kör `pnpm dev:reset` för att skapa testkontona, och öppna <http://localhost:3000>.
 
+### Två konton samtidigt
+
+Inloggningen gäller hela webbläsaren, så två flikar är alltid samma konto. Vill du se två konton bredvid varandra, till exempel en förare och crew, öppnar du ett **privat fönster** (Ctrl+Shift+N i Chrome och Edge) eller en annan webbläsare. Logga in som en person i det vanliga fönstret och som en annan i det privata.
+
 ## Kontona
 
 Alla har lösenordet `utveckling-1234` om du vill logga in på vanligt sätt.
@@ -51,13 +55,88 @@ Alla har lösenordet `utveckling-1234` om du vill logga in på vanligt sätt.
 
 - [ ] Logga in som `nils` och `maja`. Du ska bara se väntevyn, ingen kanallista och ingen meny.
 - [ ] Logga in som `johan`. Du ska se de allmänna kanalerna men inte Förarlista, Kvällslista, Säsongslista eller adminpanelen.
-- [ ] Som `johan`, `erik` och `ali`: det ska inte finnas något sätt att skapa en grupp eller kanal. Direktmeddelanden kan alla starta.
+- [ ] Som `johan`, `erik` och `ali`: det ska inte finnas något sätt att skapa en grupp eller kanal. Direktmeddelanden kan alla starta, men mottagaren måste godkänna dem.
+
+### Skapa ett nytt konto
+
+- [ ] Logga ut (eller öppna ett privat fönster) och klicka **Skapa konto** under inloggningen. Ingen inbjudan behövs.
+- [ ] Det nya kontot ser bara väntevyn med sin QR-kod, precis som `nils`.
+- [ ] Som `chef`: Adminpanelen → Verifieringar. Det nya kontot står under Ej verifierade. Verifiera det, så ser det de allmänna kanalerna.
 
 ### Krypterad chatt
 
 - [ ] Första gången ett konto öppnar en kanal skapar det en återställningsnyckel. Spara den om du vill kunna logga in på samma konto i en annan webbläsare.
 - [ ] Skriv i Bilbyggen som `johan`, byt till `sara` och läs. Meddelanden som skrevs innan ett konto gick med i kanalen syns inte för det kontot. Ett konto går med första gången det loggar in.
 - [ ] Byter du tillbaka till ett konto i samma webbläsare minns den enheten. I en annan webbläsare frågar den efter återställningsnyckeln. Har du inte nyckeln väljer du **Jag har inte tillgång till någon av dem**, anger lösenordet `utveckling-1234` och klickar **Börja om**. Kontot får då en ny nyckel, och äldre meddelanden går inte längre att läsa för det.
+
+### Direktmeddelanden och förfrågningar
+
+Använd två fönster (se ovan), till exempel `erik` och `stina`.
+
+- [ ] Som `erik`: skriv till Säsongaren. Har `stina` aldrig öppnat chatten står det att hon inte har aktiverat krypterad chatt än, och meddelandet väntar hos Erik med en klocka. Det kan inte skickas än, eftersom hon inte skulle kunna läsa det.
+- [ ] Som `stina`: under Meddelanden finns **Förfrågningar (1)**. Öppna den och skapa återställningsnyckeln. Eriks meddelande kommer fram så länge Erik har appen öppen.
+- [ ] Stina kan läsa men inte skriva förrän hon har valt. **Godkänn**: samtalet fortsätter och Eriks första meddelande finns kvar. **Avböj**: samtalet försvinner för båda.
+- [ ] Erik ser inte om Stina har läst förfrågan.
+
+### Tävling och betalning med QR-kod
+
+Du behöver två fönster: `chef` (crew) i det ena och `erik` (förare) i det andra.
+
+- [ ] `chef`: Adminpanelen → Tävlingar. Skapa en tävling och öppna anmälan.
+- [ ] `erik`: Tävlingar → anmäl dig. Du får en QR-kod och en nedräkning.
+- [ ] Under QR-koden finns **Visa koden som text**. Klicka **Kopiera**.
+- [ ] `chef`: Adminpanelen → Tävlingar → **Skanna betalning**. Kameran behövs inte: klistra in koden under **Eller klistra in koden** och klicka **Sök upp**. Godkänn betalningen.
+- [ ] `erik` ser direkt att platsen är betald, och potten ökar.
+
+### Tävlingens infokanal
+
+Varje tävling har en egen kanal under **TÄVLINGAR** i chatten, med samma namn som tävlingen. Bara administratörer skriver där.
+
+- [ ] När `chef` har godkänt Eriks betalning finns knappen **Tävlingens infokanal** på tävlingssidan hos `erik`, och kanalen syns i hans kanallista.
+- [ ] `chef` skriver i kanalen. `erik` läser, men kan inte skriva.
+- [ ] `sara` (förare utan betald plats) och `kalle` (publik) ser inte kanalen.
+- [ ] `chef`: Adminpanelen → Tävlingar → tävlingen → **Ändra**. Det finns ingen ruta för förarna. Kryssa i **Skicka även till publiken**: nu ser `kalle` och `stina` den. `sara` ser den aldrig. Kryssa ur igen så försvinner den för publiken.
+- [ ] Sätt tävlingen till **Avslutad**. Nu ser varken `erik` eller publiken kanalen. `chef` ser den kvar med historiken, och `erik` har fortfarande rollen FÖRARE.
+- [ ] `ali` (moderator) ser aldrig tävlingskanalerna.
+
+### Platser i tävlingen
+
+- [ ] `chef`: Adminpanelen → Tävlingar → tävlingen. Under **Platsutskick** klickar du **Ny plats**. De sparade platserna visas, och **Lägg till en ny plats** skapar en ny.
+- [ ] Välj en plats. Rutan säger vilka som får den. Är publiken inte ikryssad står det **Släpp i tävlingskanalen**, och platsen går bara till tävlingens kanal.
+- [ ] `erik` (betald) ser platsen överst i tävlingens kanal direkt. Den syns aldrig i Förarlista, och `sara` ser den inte.
+- [ ] Med **Skicka även till publiken** ser `kalle` och `stina` den i tävlingens kanal och i Kvällslista/Säsongslista, efter fördröjningen du valde eller direkt med **Skicka nu**.
+
+### Appen på hemskärmen, kom ihåg mig och notiser
+
+- [ ] Logga in på en mobil (eller med mobilvy i webbläsaren). En ruta visar hur man lägger appen på hemskärmen. iPhone eller Android är förvalt efter telefonen, och du kan byta. Stegen ändras efter valet.
+- [ ] **Inte nu** stänger rutan; den kommer tillbaka nästa inloggning. **Visa inte igen** stänger den för gott på enheten. På en dator visas den inte.
+- [ ] Logga in utan **Kom ihåg mig** och stäng webbläsaren: du är utloggad. Med **Kom ihåg mig** är du inloggad i 30 dagar efter senaste besöket. Samma ruta finns när man skapar konto.
+- [ ] På Android (Chrome) eller iPhone (appen på hemskärmen, iOS 16.4+): Inställningar → **Notiser** → **Slå på notiser**, och **Skicka en testnotis**. Tryck på notisen: appen öppnas.
+- [ ] Som `erik` med notiser på: `chef` släpper en plats med fördröjning. `erik` får en notis direkt, `kalle` först när den släpps till publiken. Notisen säger aldrig var.
+- [ ] En tävlingsplats utan publiken ikryssad: bara betalda förare får notis, inte `sara` eller `kalle`.
+- [ ] Stäng av **Nya platser** under Notiser: nästa plats ger ingen notis. Logga ut: enheten får inga fler notiser.
+
+### Läckskydd för platser
+
+- [ ] Släpp en plats (t.ex. GKN). Som `erik`, skriv "Vi kör på GKN ikväll" i Fordonsfrågor. Meddelandet skickas inte, texten ligger kvar och en röd ruta förklarar varför.
+- [ ] Samma sak med adressen ("Exempelvägen 1"), en kartlänk (Google Maps, Apple Kartor, Waze …) och koordinater ("57.7089, 11.9746").
+- [ ] Samma sak i ett direktmeddelande och i en grupp.
+- [ ] Vanliga meddelanden går fram som vanligt.
+- [ ] `chef`: Revisionsloggen visar **Försökte dela en plats utanför infokanalerna (stoppat)** med vem och var, men aldrig texten.
+- [ ] `chef` och `admin` stoppas inte: de kan skriva platsens namn, kartlänkar och koordinater i alla kanaler.
+
+### POLIS-larm
+
+- [ ] `erik`, `kalle` och `ali` har ingen **POLIS**-knapp.
+- [ ] `chef`: öppna Förarlista (eller en tävlingskanal). Klicka **POLIS**. Rutan visar bilden och vilka kanaler som får den: Förarlista, Kvällslista, Säsongslista och de tävlingar som inte är avslutade. Inga allmänna kanaler.
+- [ ] Klicka **Skicka POLIS-larm**. Varje kanal får en bock. `erik` ser bilden i Förarlista och tävlingskanalen, `kalle` i Kvällslista.
+- [ ] Revisionsloggen visar **Skickade POLIS-larm till infokanalerna** och vilka kanaler.
+
+### IP-adresser
+
+- [ ] `admin` (superadmin): Revisionsloggen visar **Nät: …** under posterna. `chef` (administratör) ser inget nät.
+
+På plats skannar crew förarens skärm med mobilens kamera. Inklistringen finns för när kameran inte fungerar. Den personliga QR-koden för verifiering (`maja`, `nils`) har också **Visa koden som text**.
 
 ### Race hub
 

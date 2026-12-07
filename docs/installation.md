@@ -50,6 +50,16 @@ Chatten kräver en lokal Synapse. Utan den fungerar resten av plattformen, och c
 
 Webben skickar `/_matrix/client/*` vidare till Synapse, så allt nås via http://localhost:3000.
 
+### Pushnotiser och appen på hemskärmen
+
+1. Skapa VAPID-nycklarna en gång och lägg dem i `.env`:
+   ```bash
+   pnpm --filter @tm/api vapid
+   ```
+   Byt dem inte i onödan: då måste alla slå på notiserna igen. Utan nycklar är pushnotiserna avstängda, och resten fungerar.
+2. `MATRIX_APPSERVICE_URL` (standard i `.env.example`: `http://127.0.0.1:4000/matrix-as`) talar om för Synapse vart chattens händelser ska skickas, så att API:t kan skicka notiser om nya meddelanden. Kör `render.py` igen och starta om Synapse efter att du ändrat den.
+3. Notiser kräver https, eller `localhost`. På iPhone fungerar de bara i appen på hemskärmen, från iOS 16.4.
+
 ### Tester
 
 ```bash
@@ -97,6 +107,8 @@ pnpm --filter @tm/e2e pingar
 pnpm --filter @tm/e2e omrostning
 pnpm --filter @tm/e2e listor
 pnpm --filter @tm/e2e racehub
+pnpm --filter @tm/e2e forfragan
+pnpm --filter @tm/e2e registrering
 ```
 
 QR-testet startar Chromium med en låtsaskamera som får en bild av den andra enhetens QR-kod.
@@ -137,7 +149,14 @@ För en databas som redan är i drift skriver du dessutom en ny migrering som g�
    SYNAPSE_DB_PASSWORD=<openssl rand -hex 24>
    SYNAPSE_MACAROON_SECRET=<openssl rand -hex 32>
    SYNAPSE_FORM_SECRET=<openssl rand -hex 32>
+   VAPID_SUBJECT=mailto:<driftens e-post>
    ```
+   För pushnotiser: skapa VAPID-nycklarna en gång och lägg till `VAPID_PUBLIC_KEY` och `VAPID_PRIVATE_KEY` i `.env`:
+   ```bash
+   cd infra && docker compose --env-file ../.env run --rm --no-deps api node apps/api/dist/cli/vapid.js
+   ```
+   Utan dem är notiserna avstängda. Byt dem inte i onödan: då måste alla slå på notiserna igen.
+
    `DOMAIN` blir också Matrix-servernamnet och kan inte bytas i efterhand utan att chatten börjar om från noll.
 
    `APP_ENCRYPTION_KEY` krypterar hemligheterna för tvåstegsverifiering. Förvara en kopia på ett säkert ställe utanför servern. Utan nyckeln måste alla aktivera tvåstegsverifiering på nytt.

@@ -2,39 +2,32 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
-/** Kvällslistan, säsongslistan och förarregistret. Allt visas med alias. */
+/** Kvällslistan och säsongslistan. Allt visas med alias. */
 
 export type EveningStatus = 'planerad' | 'bekraftad' | 'genomford' | 'installd';
 export type EveningPart = 'forare' | 'deltagare';
 export type EveningParticipantStatus = 'anmald_av_admin' | 'bekraftad' | 'reserv' | 'franvarande';
 export type SeasonStatus = 'kommande' | 'aktiv' | 'avslutad';
-export type DriverStatus = 'aktiv' | 'vilande' | 'avstangd';
 
 export interface Evening {
   id: string; date: string; title: string; description: string | null; status: EveningStatus;
   drivers: number; participants: number; updatedAt: string; internalNote?: string | null;
 }
 export interface EveningParticipant {
-  userId: string; alias: string; part: EveningPart; status: EveningParticipantStatus; addedAt: string; note?: string | null; car?: string;
+  userId: string; alias: string; part: EveningPart; status: EveningParticipantStatus; addedAt: string; note?: string | null;
 }
 export interface Season {
   id: string; name: string; description: string | null; startsOn: string; endsOn: string; status: SeasonStatus; active: number; total: number;
 }
 export interface SeasonParticipant {
-  userId: string; alias: string; status: 'aktiv' | 'inaktiv'; addedAt: string; note?: string | null; driver?: { car: string; status: DriverStatus };
+  userId: string; alias: string; status: 'aktiv' | 'inaktiv'; addedAt: string; note?: string | null;
 }
 export interface HistoryRow { at: string; action: string; after: Record<string, unknown> | null; actor: string | null; target: string | null }
-export interface Driver {
-  userId: string; alias: string; vehicle: string; vehicleModel: string; status: DriverStatus; updatedAt: string;
-  regNumber?: string | null; contact?: string | null;
-}
-export interface DriverNote { id: number; body: string; createdAt: string; author: string }
-export interface ListPerson { id: string; alias: string; isDriver: boolean; hasProfile: boolean }
+export interface ListPerson { id: string; alias: string; isDriver: boolean }
 
 export const KEYS = {
   evenings: ['listor', 'kvallar'] as const,
   seasons: ['listor', 'sasonger'] as const,
-  drivers: ['listor', 'forare'] as const,
 };
 
 const qs = (o: Record<string, string | undefined>) => {
@@ -53,13 +46,6 @@ export const useSeason = (id: string) =>
   useQuery({ queryKey: [...KEYS.seasons, id], queryFn: () => api<{ season: Season; participants: SeasonParticipant[] }>(`/lists/seasons/${id}`), retry: false });
 export const useSeasonHistory = (id: string, enabled: boolean) =>
   useQuery({ queryKey: [...KEYS.seasons, id, 'historik'], queryFn: () => api<{ history: HistoryRow[] }>(`/lists/seasons/${id}/history`).then((r) => r.history), enabled });
-
-export const useDrivers = (f: { q?: string; status?: string }) =>
-  useQuery({ queryKey: [...KEYS.drivers, 'lista', f], queryFn: () => api<{ drivers: Driver[] }>(`/lists/drivers${qs(f)}`).then((r) => r.drivers), placeholderData: (p) => p });
-export const useDriver = (id: string) =>
-  useQuery({ queryKey: [...KEYS.drivers, id], queryFn: () => api<{ driver: Driver; notes?: DriverNote[]; stats: { evenings: number; seasons: number } }>(`/lists/drivers/${id}`), retry: false });
-export const useMyDriver = (enabled: boolean) =>
-  useQuery({ queryKey: [...KEYS.drivers, 'jag'], queryFn: () => api<{ driver: Driver | null }>('/lists/drivers/me').then((r) => r.driver), enabled });
 
 export function usePeople(q: string, role?: 'forare') {
   return useQuery({

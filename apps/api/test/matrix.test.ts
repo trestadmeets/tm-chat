@@ -168,6 +168,42 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     }
   });
 
+  it('tävlingens infokanal: betald förare kommer in i det krypterade rummet och kan bara läsa', async () => {
+    await ctx.deps.redis.flushdb();
+    const adminId = await makeUser(ctx, 'tavlingsadmin', { roles: ['administrator'] });
+    const crew = await sessionFor(ctx, adminId);
+    const c = await call(ctx, crew, 'POST', '/competitions', { name: 'Chattävling', buyIn: 100, serviceFeePercent: 0 });
+    expect(c.statusCode, c.body).toBe(201);
+    const [ch] = await ctx.sql<{ matrixRoomId: string | null }[]>`SELECT matrix_room_id FROM channels WHERE competition_id = ${c.json().id}`;
+    expect(ch!.matrixRoomId).toBeTruthy();
+    const room = ch!.matrixRoomId!;
+
+    const id = await makeUser(ctx, 'tavlingsforare', { roles: ['forare'] });
+    const driver = await chatLogin(id);
+    expect((await joined(driver.token)).has(room)).toBe(false);
+    const e = await call(ctx, driver.auth, 'POST', `/competitions/${c.json().id}/entries`, { carMake: 'Saab', carModel: '900', regPlate: 'ABC123' });
+    expect((await call(ctx, crew, 'POST', `/competitions/entries/${e.json().entry.id}/decision`, { decision: 'godkann' })).statusCode).toBe(200);
+    await ctx.deps.matrix!.reconcileUser(id);
+    expect((await joined(driver.token)).has(room)).toBe(true);
+    expect(await level(driver.token, room, driver.mxid)).toBe(LEVEL.read);
+    const send = await mx(driver.token, 'PUT', `/rooms/${encodeURIComponent(room)}/send/m.room.message/t1`, { msgtype: 'm.text', body: 'hej' });
+    expect(send.status).toBe(403);
+
+    // Andra förare kommer aldrig in, inte ens när publiken får kanalen.
+    const otherId = await makeUser(ctx, 'tavlingsforare2', { roles: ['forare'] });
+    const other = await chatLogin(otherId);
+    expect((await call(ctx, crew, 'PATCH', `/competitions/${c.json().id}`, { infoToPublic: true })).statusCode).toBe(200);
+    await ctx.deps.matrix!.reconcileUser(otherId);
+    expect((await joined(other.token)).has(room)).toBe(false);
+    expect((await joined(driver.token)).has(room)).toBe(true);
+
+    // När tävlingen avslutas åker deltagaren ut ur rummet.
+    expect((await call(ctx, crew, 'PATCH', `/competitions/${c.json().id}`, { status: 'stangd' })).statusCode).toBe(200);
+    expect((await call(ctx, crew, 'PATCH', `/competitions/${c.json().id}`, { status: 'avslutad' })).statusCode).toBe(200);
+    await ctx.deps.matrix!.reconcileUser(id);
+    expect((await joined(driver.token)).has(room)).toBe(false);
+  });
+
   it('läsrättighet utan skrivrätt: förare kan läsa men inte skriva i Intern information', async () => {
     const driver = await chatLogin(await makeUser(ctx, 'forare2', { roles: ['forare'] }));
     const room = rooms.get('Intern information')!;
@@ -355,6 +391,51 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     // DM kan inte lämnas eller ändras som en grupp
     expect((await call(ctx, a.auth, 'DELETE', `/conversations/${id}/members/${a.auth.userId}`)).statusCode).toBe(403);
     expect((await call(ctx, a.auth, 'POST', `/conversations/${id}/members`, { userIds: [outsiderId] })).statusCode).toBe(403);
+  });
+
+  it('meddelandeförfrågan: mottagaren godkänner eller avböjer, och avböjt samtal försvinner för båda', async () => {
+    const a = await chatLogin(await makeUser(ctx, 'fr-a', { verified: true }));
+    const bId = await makeUser(ctx, 'fr-b', { verified: true });
+    const b = await chatLogin(bId);
+    const id = (await call(ctx, a.auth, 'POST', '/conversations/dm', { userId: bId })).json().id;
+    const room = (await ctx.sql<{ matrixRoomId: string }[]>`SELECT matrix_room_id FROM channels WHERE id = ${id}`)[0]!.matrixRoomId;
+    const view = async (auth: typeof a.auth) => (await call(ctx, auth, 'GET', '/conversations')).json().conversations.find((c: { id: string }) => c.id === id);
+    // B har en förfrågan och kan redan läsa (rummet), A väntar på svar.
+    expect(await view(b.auth)).toMatchObject({ request: true, awaitingReply: false });
+    expect(await view(a.auth)).toMatchObject({ request: false, awaitingReply: true });
+    expect((await joined(b.token)).has(room)).toBe(true);
+    // Avsändaren kan inte svara på sin egen förfrågan, och inga andra heller.
+    expect((await call(ctx, a.auth, 'POST', `/conversations/${id}/accept`)).statusCode).toBe(404);
+    expect((await call(ctx, a.auth, 'POST', `/conversations/${id}/decline`)).statusCode).toBe(404);
+    const c = await chatLogin(await makeUser(ctx, 'fr-c', { verified: true }));
+    expect((await call(ctx, c.auth, 'POST', `/conversations/${id}/accept`)).statusCode).toBe(404);
+    // Ett godkännande kan inte tas tillbaka, inte ens direkt i databasen.
+    expect((await call(ctx, b.auth, 'POST', `/conversations/${id}/accept`)).statusCode).toBe(200);
+    expect(await view(b.auth)).toMatchObject({ request: false });
+    expect(await view(a.auth)).toMatchObject({ awaitingReply: false });
+    await expect(ctx.sql`UPDATE conversation_members SET accepted_at = NULL WHERE channel_id = ${id} AND user_id = ${bId}`).rejects.toThrow(/redan godkänd/);
+    expect((await call(ctx, b.auth, 'POST', `/conversations/${id}/decline`)).statusCode).toBe(404);
+
+    // Ny förfrågan från C till B, som avböjs: samtalet försvinner för båda, även i Matrix.
+    const id2 = (await call(ctx, c.auth, 'POST', '/conversations/dm', { userId: bId })).json().id;
+    const room2 = (await ctx.sql<{ matrixRoomId: string }[]>`SELECT matrix_room_id FROM channels WHERE id = ${id2}`)[0]!.matrixRoomId;
+    expect((await call(ctx, b.auth, 'POST', `/conversations/${id2}/decline`)).statusCode).toBe(200);
+    expect(await view(b.auth)).toBeDefined(); // det första samtalet finns kvar
+    for (const who of [b, c]) {
+      const list = (await call(ctx, who.auth, 'GET', '/conversations')).json().conversations;
+      expect(list.some((x: { id: string }) => x.id === id2)).toBe(false);
+      expect((await joined(who.token)).has(room2)).toBe(false);
+    }
+    // C kan skicka en ny förfrågan senare, och den är ett nytt samtal.
+    const id3 = (await call(ctx, c.auth, 'POST', '/conversations/dm', { userId: bId })).json().id;
+    expect(id3).not.toBe(id2);
+    // Skriver B själv till C godkänns förfrågan.
+    expect((await call(ctx, b.auth, 'POST', '/conversations/dm', { userId: c.auth.userId })).json().id).toBe(id3);
+    const list = (await call(ctx, b.auth, 'GET', '/conversations')).json().conversations;
+    expect(list.find((x: { id: string }) => x.id === id3).request).toBe(false);
+    // Bara mottagaren av ett DM kan vara obekräftad.
+    const [g] = await ctx.sql<{ id: string }[]>`INSERT INTO channels (kind, name, created_by) VALUES ('privat_grupp', 'Test', ${ctx.superadminId}) RETURNING id`;
+    await expect(ctx.sql`INSERT INTO conversation_members (channel_id, user_id, added_by, accepted_at) VALUES (${g!.id}, ${bId}, ${ctx.superadminId}, NULL)`).rejects.toThrow(/obesvarad förfrågan/);
   });
 
   it('grupper: bara administratörer skapar, alla verifierade kan gå med i offentliga själva men blir aldrig ägare', async () => {

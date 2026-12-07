@@ -15,14 +15,27 @@ export interface RaceRelease {
 /** Bara den senaste platsen gäller. Publiken ser i väntan bara när nästa plats kommer. */
 export interface RaceView { current: RaceRelease | null; upcoming: { publicAt: string } | null }
 
-export const RACE_KEYS = { locations: ['race', 'platser'], history: ['race', 'historik'], list: (l: InfoList) => ['race', 'lista', l] };
+/** Var utskicken visas: en av listorna, eller en tävlings infokanal. */
+export type RaceScope = { list: InfoList } | { competition: string };
+const scopeQs = (s: RaceScope) => ('list' in s ? `list=${s.list}` : `competition=${s.competition}`);
+
+export const RACE_KEYS = {
+  locations: ['race', 'platser'],
+  history: (competition?: string) => ['race', 'historik', competition ?? 'hubben'],
+  list: (s: RaceScope) => ['race', 'lista', 'list' in s ? s.list : s.competition],
+  guard: ['race', 'skydd'],
+};
 
 export const useRaceLocations = () =>
   useQuery({ queryKey: RACE_KEYS.locations, queryFn: () => api<{ locations: RaceLocation[] }>('/race/locations').then((r) => r.locations) });
-export const useRaceHistory = () =>
-  useQuery({ queryKey: RACE_KEYS.history, queryFn: () => api<{ releases: RaceRelease[] }>('/race/history').then((r) => r.releases), refetchInterval: 30_000 });
-export const useRaceReleases = (list: InfoList) =>
-  useQuery({ queryKey: RACE_KEYS.list(list), queryFn: () => api<RaceView>(`/race/releases?list=${list}`), refetchInterval: 60_000 });
+export const useRaceHistory = (competition?: string) =>
+  useQuery({
+    queryKey: RACE_KEYS.history(competition),
+    queryFn: () => api<{ releases: RaceRelease[] }>(`/race/history${competition ? `?competition=${competition}` : ''}`).then((r) => r.releases),
+    refetchInterval: 30_000,
+  });
+export const useRaceReleases = (scope: RaceScope) =>
+  useQuery({ queryKey: RACE_KEYS.list(scope), queryFn: () => api<RaceView>(`/race/releases?${scopeQs(scope)}`), refetchInterval: 60_000 });
 
 const clock = new Intl.DateTimeFormat('sv-SE', { hour: '2-digit', minute: '2-digit' });
 const dayClock = new Intl.DateTimeFormat('sv-SE', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });

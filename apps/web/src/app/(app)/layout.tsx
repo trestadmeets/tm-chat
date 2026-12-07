@@ -1,6 +1,6 @@
 'use client';
-import { useState, type ReactNode } from 'react';
-import { usePathname } from 'next/navigation';
+import { useEffect, useState, type ReactNode } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import { Menu } from 'lucide-react';
 import { RequireSession, useAccountGate, useSession } from '@/lib/session';
 import { ChatProvider } from '@/lib/chat/context';
@@ -10,6 +10,24 @@ import { AwaitingVerification } from '@/components/AwaitingVerification';
 import { Rail } from '@/components/Rail';
 import { ChannelList } from '@/components/ChannelList';
 import { cx } from '@/components/ui';
+import { InstallGuideAfterLogin } from '@/components/InstallGuide';
+import { resyncPush } from '@/lib/pwa';
+
+/** Kopplar appen till service workern: notiser knyts till inloggningen, och ett tryck på en notis öppnar rätt sida. */
+function PwaBridge() {
+  const router = useRouter();
+  useEffect(() => {
+    void resyncPush();
+    if (!('serviceWorker' in navigator)) return;
+    const onMessage = (e: MessageEvent) => {
+      const d = e.data as { type?: string; url?: unknown };
+      if (d?.type === 'oppna' && typeof d.url === 'string' && d.url.startsWith('/') && !d.url.startsWith('//')) router.push(d.url);
+    };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+  }, [router]);
+  return <InstallGuideAfterLogin />;
+}
 
 function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
@@ -56,7 +74,7 @@ function Chat({ children }: { children: ReactNode }) {
 function Verified({ children }: { children: ReactNode }) {
   const s = useSession();
   const gate = useAccountGate();
-  if (s.verification === 'verifierad') return <Chat><Shell>{children}</Shell></Chat>;
+  if (s.verification === 'verifierad') return <Chat><Shell>{children}</Shell><PwaBridge /></Chat>;
   if (gate) return <main className="min-h-dvh bg-asfalt">{children}</main>;
   return <AwaitingVerification />;
 }

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CodeText } from '@/components/CodeText';
 import QRCode from 'qrcode';
 import { LogOut } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -61,6 +62,7 @@ export function AwaitingVerification() {
             <span className="block text-sm text-dampad">@{s.user.username}</span>
             <span className="mt-1 block text-xs text-svag">Koden byts automatiskt var femte minut.</span>
           </figcaption>
+          <CodeText code={data?.code} />
         </figure>
         <Button variant="spok" onClick={logout}><LogOut size={16} />Logga ut</Button>
       </div>

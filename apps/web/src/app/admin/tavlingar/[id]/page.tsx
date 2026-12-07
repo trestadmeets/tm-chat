@@ -2,7 +2,7 @@
 import { use, useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Pencil, Shuffle, Undo2 } from 'lucide-react';
+import { ArrowLeft, MapPin, Pencil, Shuffle, Undo2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
 import { dateTime } from '@/lib/text';
@@ -11,6 +11,8 @@ import { POINTS_PER_WIN } from '@tm/shared';
 import { CompetitionBoard } from '@/components/CompetitionBoard';
 import { CompetitionForm } from '@/components/admin/CompetitionForm';
 import { PaymentScannerButton } from '@/components/admin/PaymentScanner';
+import { History as ReleaseHistory, LocationDialog, LocationPicker, ReleaseDialog } from '@/components/race/ReleaseTools';
+import type { RaceLocation } from '@/lib/race';
 import {
   ENTRY_LABEL, FORMAT_LABEL, STATUS_LABEL, boardKey, competitionKey, competitionsKey, kr, mmss, useBoard, useCompetition, useSecondsLeft,
   type Board, type Competition, type CompetitionStatus, type CrewEntry, type Match,
@@ -34,12 +36,42 @@ export default function AdminCompetitionPage({ params }: { params: Promise<{ id:
         </>} />
       <Stats c={c} />
       {can('competition.manage') ? <StatusControl c={c} /> : null}
+      {can('race.manage') && c.status !== 'avslutad' ? <Places c={c} /> : null}
       <Heats c={c} />
       {can('competition.payments') ? <Entries id={c.id} /> : null}
       {edit ? (
         <EditCompetition c={c} onClose={() => setEdit(false)} />
       ) : null}
     </>
+  );
+}
+
+/** Platsutskick för tävlingen. De visas bara i tävlingens infokanal. */
+function Places({ c }: { c: Competition }) {
+  const [step, setStep] = useState<'valj' | 'ny' | RaceLocation | null>(null);
+  const [editing, setEditing] = useState<RaceLocation | null>(null);
+  const target = { id: c.id, name: c.name, infoToPublic: c.infoToPublic };
+  return (
+    <section className="mt-8" aria-labelledby="platser-rubrik">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="platser-rubrik" className="rubrik text-lg">Platsutskick</h2>
+        <Button onClick={() => setStep('valj')}><MapPin size={16} />Ny plats</Button>
+      </div>
+      <p className="mt-1 max-w-[65ch] text-sm text-dampad">
+        Platsen visas överst i tävlingskanalen, precis som i Förarlista. Den går inte ut i de andra listorna.
+      </p>
+      <ReleaseHistory competition={c.id} />
+      {step === 'valj' ? (
+        <Dialog open onOpenChange={(v) => { if (!v) setStep(null); }} title="Ny plats" description={`Välj en plats att släppa i ${c.name}.`}>
+          <LocationPicker onPick={(l) => setStep(l)} onNew={() => setStep('ny')} />
+        </Dialog>
+      ) : null}
+      {step === 'ny' ? <LocationDialog onClose={() => setStep('valj')} /> : null}
+      {step && typeof step === 'object' ? (
+        <ReleaseDialog key={step.id} location={step} competition={target} onClose={() => setStep(null)} onEdit={() => { setEditing(step); setStep(null); }} />
+      ) : null}
+      {editing ? <LocationDialog key={editing.id} location={editing} onClose={() => { setEditing(null); setStep('valj'); }} /> : null}
+    </section>
   );
 }
 

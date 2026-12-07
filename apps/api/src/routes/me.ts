@@ -52,11 +52,11 @@ export default async function meRoutes(app: FastifyInstance) {
     }
     if (b.currentPassword === b.newPassword) throw new HttpError(400, 'samma_losenord', 'Välj ett nytt lösenord.');
     const h = await hashPassword(b.newPassword);
-    await withTx(sql, req.ipPrefix, async (tx) => {
+    await withTx(sql, req.ipSealed, async (tx) => {
       await tx`UPDATE credentials SET password_hash = ${h}, changed_at = now() WHERE user_id = ${session.userId}`;
       await tx`UPDATE users SET must_change_password = false WHERE id = ${session.userId}`;
       await revokeAllSessions(tx, session.userId, session.id);
-      await securityLog(tx, session.userId, 'losenord.bytt', req.ipPrefix);
+      await securityLog(tx, session.userId, 'losenord.bytt', req.ipSealed);
     });
     return { ok: true };
   });
@@ -71,12 +71,12 @@ export default async function meRoutes(app: FastifyInstance) {
   app.post('/mfa/enable', { config: incomplete }, async (req) => {
     const { session } = requireAuth(req);
     const b = parse(mfaEnableBody, req.body);
-    const codes = await withTx(sql, req.ipPrefix, async (tx) => {
+    const codes = await withTx(sql, req.ipSealed, async (tx) => {
       const c = await confirmEnrollment(tx, cipher, session.userId, b.code);
       if (!c) return null;
       // Denna session har nu bevisat andra faktorn
       await tx`UPDATE sessions SET mfa_verified = true WHERE id = ${session.id}`;
-      await securityLog(tx, session.userId, 'mfa.aktiverad', req.ipPrefix);
+      await securityLog(tx, session.userId, 'mfa.aktiverad', req.ipSealed);
       return c;
     });
     if (!codes) throw new HttpError(400, 'fel_kod', 'Fel kod. Kontrollera att klockan i telefonen stämmer och försök igen.');
@@ -91,10 +91,10 @@ export default async function meRoutes(app: FastifyInstance) {
     }
     const [c] = await sql<{ passwordHash: string }[]>`SELECT password_hash FROM credentials WHERE user_id = ${session.userId}`;
     if (!(await verifyPassword(c?.passwordHash ?? null, b.password))) throw new HttpError(400, 'fel_losenord', 'Fel lösenord.');
-    await withTx(sql, req.ipPrefix, async (tx) => {
+    await withTx(sql, req.ipSealed, async (tx) => {
       if (!(await verifySecondFactor(tx, cipher, session.userId, b.code))) throw new HttpError(400, 'fel_kod', 'Fel kod.');
       await disableMfa(tx, session.userId);
-      await securityLog(tx, session.userId, 'mfa.avaktiverad', req.ipPrefix);
+      await securityLog(tx, session.userId, 'mfa.avaktiverad', req.ipSealed);
     });
     return { ok: true };
   });
@@ -113,7 +113,7 @@ export default async function meRoutes(app: FastifyInstance) {
     const r = await sql`UPDATE sessions SET revoked_at = now()
       WHERE id = ${req.params.id} AND user_id = ${session.userId} AND revoked_at IS NULL RETURNING id`;
     if (!r.length) throw notFound();
-    await audit(sql, { actorId: session.userId, action: 'session.utloggad', targetUserId: session.userId, targetId: req.params.id, ip: req.ipPrefix });
+    await audit(sql, { actorId: session.userId, action: 'session.utloggad', targetUserId: session.userId, targetId: req.params.id, ip: req.ipSealed });
     return { ok: true };
   });
 }

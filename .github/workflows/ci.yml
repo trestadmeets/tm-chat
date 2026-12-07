@@ -48,6 +48,8 @@ jobs:
           SYNAPSE_FORM_SECRET: ci-form
           SYNAPSE_RC_LOGIN_PER_SECOND: "50"
           SYNAPSE_RC_LOGIN_BURST: "500"
+          SYNAPSE_RC_LOGIN_ADDRESS_PER_SECOND: "50"
+          SYNAPSE_RC_LOGIN_ADDRESS_BURST: "500"
         run: |
           python -m venv /tmp/synapse-venv
           /tmp/synapse-venv/bin/pip install -q "matrix-synapse[postgres]==1.166.0" authlib

@@ -47,6 +47,14 @@ function deviceName() {
 
 type Listener = () => void;
 
+/**
+ * Ett direktmeddelande som väntar på att mottagaren ska kunna läsa det. Ett meddelande krypteras
+ * bara till de enheter som finns när det skickas; har mottagaren ännu ingen verifierad enhet skulle
+ * det aldrig gå att läsa. Det sparas därför här och skickas när mottagaren har en.
+ */
+export interface QueuedMessage { id: string; roomId: string; to: string; body: string; at: number }
+const outboxKey = (trestadUserId: string) => `tm.chatt.${trestadUserId}.utkorg`;
+
 export class ChatManager {
   client: MatrixClient | null = null;
   status: ChatStatus = { kind: 'startar' };
@@ -61,7 +69,59 @@ export class ChatManager {
   /** Hämtning från säkerhetskopian pågår (med omförsök). */
   private restoring = false;
 
-  constructor(private trestadUserId: string) {}
+  /** Meddelanden som väntar på att mottagaren ska kunna läsa dem. Byts ut vid varje ändring (för React). */
+  outbox: QueuedMessage[] = [];
+  private flushing = false;
+  private outboxTimer: ReturnType<typeof setInterval> | null = null;
+
+  constructor(private trestadUserId: string) {
+    try { this.outbox = JSON.parse(localStorage.getItem(outboxKey(trestadUserId)) ?? '[]') as QueuedMessage[]; } catch { this.outbox = []; }
+  }
+
+  private saveOutbox(list: QueuedMessage[]) {
+    this.outbox = list;
+    if (list.length) localStorage.setItem(outboxKey(this.trestadUserId), JSON.stringify(list));
+    else localStorage.removeItem(outboxKey(this.trestadUserId));
+    this.notify();
+  }
+
+  /** Har personen minst en enhet som hen själv har verifierat? Då kan hen läsa det vi skickar. */
+  async recipientReady(mxid: string): Promise<boolean> {
+    const crypto = this.client?.getCrypto();
+    if (!crypto) return false;
+    const devices = (await crypto.getUserDeviceInfo([mxid], true)).get(mxid);
+    for (const deviceId of devices?.keys() ?? []) {
+      if ((await crypto.getDeviceVerificationStatus(mxid, deviceId))?.signedByOwner) return true;
+    }
+    return false;
+  }
+
+  queueMessage(roomId: string, to: string, body: string) {
+    this.saveOutbox([...this.outbox, { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, roomId, to, body, at: Date.now() }]);
+    void this.flushOutbox();
+  }
+  removeQueued(id: string) { this.saveOutbox(this.outbox.filter((q) => q.id !== id)); }
+
+  /** Skickar det som väntar, i ordning, till dem som nu kan läsa det. */
+  async flushOutbox() {
+    const client = this.client;
+    if (!client || this.flushing || !this.outbox.length) return;
+    this.flushing = true;
+    try {
+      const ready = new Map<string, boolean>();
+      for (const q of this.outbox) {
+        if (!client.getRoom(q.roomId)) continue;
+        if (!ready.has(q.to)) ready.set(q.to, await this.recipientReady(q.to).catch(() => false));
+        if (!ready.get(q.to)) continue;
+        await client.sendMessage(q.roomId, { msgtype: 'm.text', body: q.body } as never);
+        this.saveOutbox(this.outbox.filter((x) => x.id !== q.id));
+      }
+    } catch (e) {
+      console.warn('Kunde inte skicka väntande meddelanden', e);
+    } finally {
+      this.flushing = false;
+    }
+  }
 
   subscribe(fn: Listener) {
     this.listeners.add(fn);
@@ -150,7 +210,7 @@ export class ChatManager {
       client.on(CryptoEvent.UserTrustStatusChanged, () => { void this.refreshEncryption(); this.retryUndecryptable(); });
       // Avsändarens enheter och identitet är hämtade: meddelanden som nekades för att avsändaren
       // ännu var okänd kan läsas nu.
-      client.on(CryptoEvent.DevicesUpdated, () => this.retryUndecryptable());
+      client.on(CryptoEvent.DevicesUpdated, () => { this.retryUndecryptable(); void this.flushOutbox(); });
       // När enheten fått nyckeln till säkerhetskopian (t.ex. efter emoji-verifiering från en annan
       // enhet): hämta äldre meddelandenycklar direkt i stället för att vänta på enstaka försök.
       client.on(CryptoEvent.KeyBackupDecryptionKeyCached, () => {
@@ -178,6 +238,9 @@ export class ChatManager {
       });
       if (this.stopped) return;
       this.set({ kind: 'klar', encryption: await this.encryptionState() });
+      // Väntande direktmeddelanden: skicka så fort mottagaren har en verifierad enhet.
+      void this.flushOutbox();
+      this.outboxTimer ??= setInterval(() => void this.flushOutbox(), 20_000);
     } catch (e) {
       if (e instanceof ApiError && e.status === 503) return this.set({ kind: 'avstangd' });
       const status = (e as { httpStatus?: number }).httpStatus;
@@ -365,12 +428,15 @@ export class ChatManager {
     try { await client?.clearStores(); } catch { /* finns inget att rensa */ }
     localStorage.removeItem(storageKey(this.trestadUserId));
     localStorage.removeItem(skipBackupKey(this.trestadUserId));
+    localStorage.removeItem(outboxKey(this.trestadUserId));
+    this.outbox = [];
   }
 
   stop() {
     // Dekrypterade bilagor ligger bara i minnet och släpps när chatten stängs.
     clearAttachmentCache();
     this.stopped = true;
+    if (this.outboxTimer) clearInterval(this.outboxTimer);
     this.client?.stopClient();
   }
 }

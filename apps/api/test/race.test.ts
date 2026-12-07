@@ -281,3 +281,192 @@ describe('Wipe', () => {
     expect((await readable(member.auth)).map((c) => c.name)).toContain('Bilbyggen');
   });
 });
+
+describe('Platsutskick från en tävling', () => {
+  const PLACE = { name: 'Bryggan', mapsUrl: 'https://maps.app.goo.gl/tavling999', address: 'Hamngatan 7, Uddevalla' };
+  type V = View | number;
+  const compView = async (a: Auth, id: string): Promise<V> => {
+    const r = await call(ctx, a, 'GET', `/race/releases?competition=${id}`);
+    return r.statusCode === 200 ? (r.json() as View) : r.statusCode;
+  };
+
+  it('visas i tävlingens kanal för betalda direkt, och för publiken (även i Kvällslista och Säsongslista) bara om eventet har kryssat i den', async () => {
+    const loc = (await call(ctx, admin, 'POST', '/race/locations', PLACE)).json().id as string;
+    const comp = (await call(ctx, admin, 'POST', '/competitions', { name: 'Platstävling', buyIn: 100, serviceFeePercent: 0 })).json().id as string;
+    const paid = await person(['forare']);
+    const entry = (await call(ctx, paid.auth, 'POST', `/competitions/${comp}/entries`, { carMake: 'Volvo', carModel: '740', regPlate: 'AAA111' })).json().entry.id;
+    expect((await call(ctx, admin, 'POST', `/competitions/entries/${entry}/decision`, { decision: 'godkann' })).statusCode).toBe(200);
+    const otherDriver = await person(['forare']);
+    const publik = await person(['kvallslista']);
+
+    // Förare kan inte släppa platser.
+    expect((await call(ctx, paid.auth, 'POST', '/race/releases', { locationId: loc, delayMinutes: 0, competitionId: comp })).statusCode).toBe(403);
+    const r = await call(ctx, admin, 'POST', '/race/releases', { locationId: loc, delayMinutes: 10, competitionId: comp });
+    expect(r.statusCode, r.body).toBe(201);
+
+    expect(await compView(paid.auth, comp)).toMatchObject({ current: { name: 'Bryggan', address: PLACE.address } });
+    expect(await compView(admin, comp)).toMatchObject({ current: { name: 'Bryggan' } });
+    // De som inte ser kanalen får inget.
+    expect(await compView(otherDriver.auth, comp)).toBe(403);
+    expect(await compView(publik.auth, comp)).toBe(403);
+    // Inte heller i Förarlista, Kvällslista eller Säsongslista.
+    for (const list of ['forare', 'kvall', 'sasong']) {
+      const v = await view(admin, list) as View;
+      expect(v.current?.name, list).not.toBe('Bryggan');
+    }
+    const hub = (await call(ctx, admin, 'GET', '/race/history')).json().releases as Release[];
+    expect(hub.some((x) => x.name === 'Bryggan')).toBe(false);
+    const hist = (await call(ctx, admin, 'GET', `/race/history?competition=${comp}`)).json().releases as Release[];
+    expect(hist.map((x) => x.name)).toEqual(['Bryggan']);
+
+    // Eventet kryssar i publiken: publiken får platsen efter fördröjningen, i tävlingskanalen och i
+    // Kvällslista och Säsongslista. Förarna får den aldrig, inte heller i Förarlista.
+    expect((await call(ctx, admin, 'PATCH', `/competitions/${comp}`, { infoToPublic: true })).statusCode).toBe(200);
+    expect(await compView(otherDriver.auth, comp)).toBe(403);
+    const waiting = await compView(publik.auth, comp) as View;
+    expect(waiting.current).toBeNull();
+    expect(waiting.upcoming).not.toBeNull();
+    expect(JSON.stringify(waiting)).not.toContain('Bryggan');
+    const waitingList = await view(publik.auth, 'kvall') as View;
+    expect(JSON.stringify(waitingList)).not.toContain('Bryggan');
+    expect(waitingList.upcoming).not.toBeNull();
+    const id = r.json().id as string;
+    expect((await call(ctx, admin, 'POST', `/race/releases/${id}/release-now`, {})).statusCode).toBe(200);
+    expect(await compView(publik.auth, comp)).toMatchObject({ current: { name: 'Bryggan' } });
+    expect(await view(publik.auth, 'kvall')).toMatchObject({ current: { name: 'Bryggan' } });
+    const season = await person(['sasongslista']);
+    expect(await view(season.auth, 'sasong')).toMatchObject({ current: { name: 'Bryggan' } });
+    expect((await view(admin, 'forare') as View).current?.name).not.toBe('Bryggan');
+    expect((await view(otherDriver.auth, 'forare') as View).current?.name).not.toBe('Bryggan');
+
+    // Ett utskick kan inte flyttas mellan tävlingar eller till race hubben.
+    await expect(ctx.sql`UPDATE race_releases SET competition_id = NULL WHERE id = ${id}`).rejects.toThrow(/tävling/);
+  });
+
+  it('läckskyddet får bara de platser personen själv ser, och ett stoppat försök loggas utan texten', async () => {
+    const outsider = await person([]);
+    const guard = async (a: Auth) => (await call(ctx, a, 'GET', '/race/guard')).json() as { exempt: boolean; places: { name: string }[] };
+    expect((await guard(outsider.auth)).places.some((p) => p.name === 'Bryggan')).toBe(false);
+    // Publiken i tävlingen ser platsen, så den skyddas för dem.
+    const publik = await person(['kvallslista']);
+    expect(await guard(publik.auth)).toMatchObject({ exempt: false });
+    expect((await guard(publik.auth)).places.some((p) => p.name === 'Bryggan')).toBe(true);
+    // Administratörer är undantagna: de måste kunna dela platser för hand.
+    expect(await guard(admin)).toEqual({ exempt: true, places: [] });
+
+    const cid = await channelId('Fordonsfrågor');
+    const r = await call(ctx, outsider.auth, 'POST', '/race/leak-attempt', { kind: 'kartlank', where: 'kanal', channelId: cid });
+    expect(r.statusCode).toBe(200);
+    // Ingen text kan skickas med.
+    expect((await call(ctx, outsider.auth, 'POST', '/race/leak-attempt', { kind: 'plats', where: 'dm', text: 'Hamngatan 7' })).statusCode).toBe(400);
+    const [log] = await ctx.sql<{ after: { typ: string; var: string }; targetId: string }[]>`
+      SELECT after, target_id FROM audit_log WHERE action = 'plats.lackforsok' AND actor_id = ${outsider.id}`;
+    expect(log).toMatchObject({ after: { typ: 'kartlank', var: 'kanal' }, targetId: cid });
+    // Overifierade kan inte anropa det.
+    const unverified = await sessionFor(ctx, await makeUser(ctx, `ov${++n}`));
+    expect((await call(ctx, unverified, 'POST', '/race/leak-attempt', { kind: 'plats', where: 'dm' })).statusCode).toBe(403);
+  });
+});
+
+describe('POLIS-larm', () => {
+  type Target = { id: string; name: string; matrixRoomId: string; kind: string };
+  const targets = async (a: Auth) => {
+    const r = await call(ctx, a, 'GET', '/alerts/police');
+    return r.statusCode === 200 ? (r.json().channels as Target[]) : r.statusCode;
+  };
+
+  it('går till listorna och de tävlingskanaler som finns, skapar inga kanaler och loggas', async () => {
+    const live = (await call(ctx, admin, 'POST', '/competitions', { name: 'Larmtävling', buyIn: 100, serviceFeePercent: 0 })).json().id as string;
+    const done = (await call(ctx, admin, 'POST', '/competitions', { name: 'Gammal tävling', buyIn: 100, serviceFeePercent: 0 })).json().id as string;
+    await asSuperuser((tx) => tx`UPDATE competitions SET status = 'avslutad' WHERE id = ${done}`);
+    await ctx.sql`UPDATE channels SET matrix_room_id = '!rum' || id::text || ':test' WHERE matrix_room_id IS NULL`;
+
+    const before = (await ctx.sql<{ n: number }[]>`SELECT count(*)::int AS n FROM channels`)[0]!.n;
+    const list = await targets(admin) as Target[];
+    const names = list.map((c) => c.name);
+    const openLists = await ctx.sql<{ name: string }[]>`SELECT name FROM channels WHERE info_list IS NOT NULL AND closed_at IS NULL`;
+    for (const l of openLists) expect(names).toContain(l.name);
+    expect(names).toContain('Larmtävling');
+    expect(names).not.toContain('Gammal tävling');
+    expect(names).not.toContain('Fordonsfrågor');
+    // En stängd kanal (efter wipe) får inget larm.
+    const closed = await ctx.sql<{ name: string }[]>`SELECT name FROM channels WHERE closed_at IS NOT NULL`;
+    for (const c of closed) expect(names).not.toContain(c.name);
+
+    const r = await call(ctx, admin, 'POST', '/alerts/police', {});
+    expect(r.statusCode).toBe(200);
+    expect((r.json().channels as Target[]).map((c) => c.name)).toEqual(names);
+    expect((await ctx.sql<{ n: number }[]>`SELECT count(*)::int AS n FROM channels`)[0]!.n).toBe(before);
+    const [log] = await ctx.sql<{ after: { kanaler: string[] } }[]>`
+      SELECT after FROM audit_log WHERE action = 'larm.polis' AND actor_id = ${admin.userId} ORDER BY id DESC LIMIT 1`;
+    expect(log!.after.kanaler).toEqual(names);
+    expect(live).toBeTruthy();
+  });
+
+  it('bara administratörer och superadmin kan larma', async () => {
+    for (const roles of [['forare'], ['moderator'], ['kvallslista'], []] as RoleKey[][]) {
+      const p = await person(roles);
+      expect(await targets(p.auth), roles.join()).toBe(403);
+      expect((await call(ctx, p.auth, 'POST', '/alerts/police', {})).statusCode, roles.join()).toBe(403);
+    }
+    expect(Array.isArray(await targets(superadmin))).toBe(true);
+  });
+});
+
+describe('IP-adresser', () => {
+  it('sparas bara krypterade, och bara superadmin ser nätet i revisionsloggen', async () => {
+    const p = await person([]);
+    expect((await call(ctx, admin, 'POST', `/admin/users/${p.id}/roles`, { role: 'kvallslista' })).statusCode).toBe(201);
+    const rows = await ctx.sql<{ ipPrefix: string | null; ipEnc: Buffer | null }[]>`
+      SELECT ip_prefix::text, ip_enc FROM audit_log WHERE target_user_id = ${p.id} AND actor_id = ${admin.userId}`;
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) {
+      expect(r.ipPrefix).toBeNull();
+      expect(r.ipEnc).not.toBeNull();
+      expect(r.ipEnc!.toString('latin1')).not.toContain('127.0.0');
+      expect(ctx.deps.cipher.decrypt(r.ipEnc!)).toBe('127.0.0.0/24');
+    }
+    // Sessioner, inloggningsförsök och säkerhetsloggen har ingen klartext.
+    for (const t of ['sessions', 'login_attempts', 'audit_log', 'security_log']) {
+      const [c] = await ctx.sql<{ n: number }[]>`SELECT count(*)::int AS n FROM ${ctx.sql(t)} WHERE ip_prefix IS NOT NULL`;
+      expect(c!.n, t).toBe(0);
+    }
+
+    const audit = async (a: Auth) => ((await call(ctx, a, 'GET', `/admin/audit?targetUserId=${p.id}`)).json().entries as { ipPrefix: string | null; actorId: string }[]);
+    const mine = (await audit(superadmin)).filter((e) => e.actorId === admin.userId);
+    expect(mine.length).toBeGreaterThan(0);
+    expect(mine.every((e) => e.ipPrefix === '127.0.0.0/24')).toBe(true);
+    expect((await audit(admin)).every((e) => e.ipPrefix === null)).toBe(true);
+    expect(JSON.stringify(await audit(admin))).not.toContain('ipEnc');
+  });
+
+  it('äldre klartext krypteras en gång, annars kan loggen fortfarande inte ändras', async () => {
+    const { sealLegacyIps } = await import('../src/services/ip');
+    let id = '';
+    // En post som den såg ut före krypteringen. Hashkedjan räknas som vanligt.
+    const url = new URL(TEST_ENV.adminUrl);
+    url.pathname = new URL(ctx.deps.config.DATABASE_URL).pathname;
+    const su = postgres(url.toString(), { max: 1, onnotice: () => {} });
+    await su.begin(async (tx) => {
+      await tx`ALTER TABLE audit_log DISABLE TRIGGER audit_log_ip`;
+      const [r] = await tx<{ id: string }[]>`
+        INSERT INTO audit_log (actor_id, action, ip_prefix) VALUES (NULL, 'test.gammal', '10.1.2.0/24') RETURNING id::text`;
+      id = r!.id;
+      await tx`ALTER TABLE audit_log ENABLE TRIGGER audit_log_ip`;
+    });
+    await su.end();
+    expect(await sealLegacyIps(ctx.sql, ctx.deps.cipher)).toBeGreaterThanOrEqual(1);
+    const [row] = await ctx.sql<{ ipPrefix: string | null; ipEnc: Buffer; action: string }[]>`
+      SELECT ip_prefix::text, ip_enc, action FROM audit_log WHERE id = ${id}::bigint`;
+    expect(row!.ipPrefix).toBeNull();
+    expect(ctx.deps.cipher.decrypt(row!.ipEnc)).toBe('10.1.2.0/24');
+    expect(row!.action).toBe('test.gammal');
+    // Inte en gång till, och inget annat får ändras.
+    await expect(ctx.sql`SELECT log_seal_ip('audit_log', ${id}::bigint, '\\x01'::bytea)`).resolves.toBeDefined();
+    expect(ctx.deps.cipher.decrypt((await ctx.sql<{ ipEnc: Buffer }[]>`SELECT ip_enc FROM audit_log WHERE id = ${id}::bigint`)[0]!.ipEnc)).toBe('10.1.2.0/24');
+    await expect(ctx.sql`UPDATE audit_log SET action = 'x' WHERE id = ${id}::bigint`).rejects.toThrow();
+    await expect(ctx.sql`DELETE FROM audit_log WHERE id = ${id}::bigint`).rejects.toThrow();
+    // Hashkedjan är hel.
+    expect((await ctx.sql<{ b: string | null }[]>`SELECT audit_verify_chain()::text AS b`)[0]!.b).toBeNull();
+  });
+});

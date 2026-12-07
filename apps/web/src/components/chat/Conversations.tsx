@@ -15,6 +15,10 @@ export interface Conversation {
   id: string; kind: 'dm' | 'privat_grupp' | 'offentlig_grupp'; title: string; name: string; description: string | null;
   avatarEmoji: string | null; avatarColor: string | null;
   matrixRoomId: string | null; isOwner: boolean; members: ConversationMember[];
+  /** Ett direktmeddelande som jag har fått och inte svarat på (godkänn eller avböj). */
+  request: boolean;
+  /** Ett direktmeddelande där den andra inte har godkänt min förfrågan än. */
+  awaitingReply: boolean;
 }
 export interface PublicGroup { id: string; name: string; description: string | null; avatarEmoji: string | null; avatarColor: string | null; memberCount: number; joined: boolean }
 export const isGroup = (c: Pick<Conversation, 'kind'>) => c.kind === 'privat_grupp' || c.kind === 'offentlig_grupp';
@@ -32,6 +36,7 @@ export function ConversationList({ onNavigate }: { onNavigate?: () => void }) {
   const [creating, setCreating] = useState(false);
   const mayStart = can('dm.send') || can('group.create_private');
   const list = data?.conversations ?? [];
+  const requests = list.filter((c) => c.request);
   if (!mayStart && list.length === 0) return null;
   return (
     <section className="mb-5">
@@ -44,25 +49,35 @@ export function ConversationList({ onNavigate }: { onNavigate?: () => void }) {
         ) : null}
       </div>
       {list.length === 0 ? <p className="px-2 text-sm text-svag">Inga samtal än.</p> : null}
+      {requests.length ? (
+        <>
+          <h3 className="mb-0.5 mt-1 px-2 text-xs font-medium text-natrium">Förfrågningar ({requests.length})</h3>
+          <ul className="mb-2 grid gap-px" aria-label="Meddelandeförfrågningar">
+            {requests.map((c) => <Row key={c.id} c={c} path={path} onNavigate={onNavigate} />)}
+          </ul>
+        </>
+      ) : null}
       <ul className="grid gap-px">
-        {list.map((c) => {
-          const active = path === `/samtal/${c.id}`;
-          return (
-            <li key={c.id}>
-              <Link
-                href={`/samtal/${c.id}`} onClick={onNavigate} aria-current={active ? 'page' : undefined}
-                className={cx('flex h-8 items-center gap-2 rounded-md px-2 text-[0.95rem]', active ? 'aktiv-kanal' : 'text-dampad hover:bg-upphojd/60 hover:text-text')}
-              >
-                {c.kind === 'dm' ? <Avatar name={c.title} size={20} /> : <GroupAvatar emoji={c.avatarEmoji} color={c.avatarColor} />}
-                <span className="truncate">{c.title}</span>
-                <Unread roomId={c.matrixRoomId} active={active} />
-              </Link>
-            </li>
-          );
-        })}
+        {list.filter((c) => !c.request).map((c) => <Row key={c.id} c={c} path={path} onNavigate={onNavigate} />)}
       </ul>
       <NewConversationDialog open={creating} onOpenChange={setCreating} onDone={onNavigate} />
     </section>
+  );
+}
+
+function Row({ c, path, onNavigate }: { c: Conversation; path: string; onNavigate?: () => void }) {
+  const active = path === `/samtal/${c.id}`;
+  return (
+    <li>
+      <Link
+        href={`/samtal/${c.id}`} onClick={onNavigate} aria-current={active ? 'page' : undefined}
+        className={cx('flex h-8 items-center gap-2 rounded-md px-2 text-[0.95rem]', active ? 'aktiv-kanal' : 'text-dampad hover:bg-upphojd/60 hover:text-text')}
+      >
+        {c.kind === 'dm' ? <Avatar name={c.title} size={20} /> : <GroupAvatar emoji={c.avatarEmoji} color={c.avatarColor} />}
+        <span className="truncate">{c.title}</span>
+        {c.request ? <span className="ml-auto size-2 shrink-0 rounded-full bg-natrium" aria-label="Ny förfrågan" /> : <Unread roomId={c.matrixRoomId} active={active} />}
+      </Link>
+    </li>
   );
 }
 

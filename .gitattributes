@@ -1,0 +1,6 @@
+# Skript och konfiguration körs i Linux-containrar: alltid LF-radslut, även när koden hämtas på Windows.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary

@@ -102,7 +102,7 @@ När en roll återkallas sker följande i ordning:
 ## 6. Verifieringsflöde (endast administratör)
 
 ```
-Registrering via inbjudan ──► BAS + status "ej_verifierad"  (appen visar bara väntevyn + QR-kod)
+Registrering ──► BAS + status "ej_verifierad"  (appen visar bara väntevyn + QR-kod)
                                         │  (admin träffar personen fysiskt)
                                         ▼
        Adminpanel → Verifieringar → [Skanna QR-kod] eller öppna användaren
@@ -114,6 +114,8 @@ Registrering via inbjudan ──► BAS + status "ej_verifierad"  (appen visar b
          ☐ FÖRARE   ☐ KVÄLLSLISTA   ☐ SÄSONGSLISTA   ☐ MODERATOR
        Varje ändring: bekräftelsedialog + valfri intern anteckning → revisionslogg
 ```
+
+**Registrering.** Vem som helst kan skapa ett konto från inloggningssidan, utan inbjudan. Kontot får bara BAS och ser ingenting förrän en administratör har verifierat personen fysiskt: inga kanaler, inga tävlingar, ingen meny. Varje sådant konto loggas som `konto.registrerat_oppet`. Med `OPPEN_REGISTRERING=av` krävs en inbjudan, som förut. Inbjudningar fungerar i båda lägena.
 
 **QR-koden** identifierar bara personen. Den är signerad av servern, gäller i fem minuter (en gammal skärmbild fungerar inte) och kan bara slås upp av den som har behörigheten `verification.manage`. Skanningen ändrar ingenting och loggas i revisionsloggen. Administratören kontrollerar sedan personen på plats och trycker på Verifiera person. Det är ingen ansökan: användaren kan inte skicka något med koden.
 
@@ -160,6 +162,60 @@ Reglerna ligger i databasen (triggern `competition_entry_rules`), inte bara i AP
 
 Det finns ingen ansökan om förarrollen här: den som inte är förare ser inga tävlingar alls.
 
+### Tävlingens infokanal
+
+Varje tävling får en egen kanal under kategorin TÄVLINGAR. Den skapas av databasen när tävlingen skapas och heter som tävlingen. Bara administratörer skriver där.
+
+| Vem läser | När |
+|---|---|
+| Förare som har betalat sin plats | Från det att betalningen godkänns, tills tävlingen avslutas |
+| KVÄLLSLISTA och SÄSONGSLISTA (publiken) | Om administratören kryssar i **Skicka även till publiken**, tills tävlingen avslutas |
+| Övriga med rollen FÖRARE | Aldrig. Tävlingens info går aldrig till förarna. |
+| ADMINISTRATÖR och SUPERADMIN | Alltid, och de skriver |
+| MODERATOR | Aldrig. Moderatorer sköter de allmänna kanalerna. |
+
+- Det enda valet administratören har är publiken. Det finns ingen ruta för förarna (kolumnen `info_to_drivers` togs bort i migrering 0018).
+- När tävlingen avslutas försvinner kanalen för de betalda förarna och för publiken. Den finns kvar, med historiken, för administratörerna. Rollen FÖRARE påverkas inte: den tilldelas bara av en administratör.
+- Vilka roller som får läsa räknas fram av triggern `competition_channel_sync` ur tävlingens kryssruta och status. Rollåtkomsten ändras alltså bara genom tävlingen, och ändringen loggas som `tavling.andrad`.
+- Betalda förare får läsrätt i `user_channel_access`, samma funktion som styr kanallistan och medlemskapet i det krypterade rummet. En reservation räcker inte.
+- Kanalen kan inte flyttas till en annan tävling (triggern `channel_competition_immutable`).
+- När en betalning godkänns eller en kryssruta ändras synkas chattrummet direkt: nya läsare bjuds in, och de som inte längre får läsa tas bort ur rummet.
+
+### Platser i tävlingens kanal
+
+Administratören släpper platser från tävlingen (Adminpanelen → Tävlingar → tävlingen → **Ny plats**). Ett sådant utskick hör till tävlingen (`race_releases.competition_id`) och visas i tävlingens kanal. Är publiken ikryssad visas det också i Kvällslista och Säsongslista. Det visas aldrig i Förarlista. Det kan inte flyttas till en annan tävling eller till race hubben (triggern `race_release_competition_immutable`).
+
+| Vem ser platsen | När |
+|---|---|
+| Betalda förare, administratörer | Direkt |
+| KVÄLLSLISTA och SÄSONGSLISTA, om **Skicka även till publiken** är ikryssad, i tävlingens kanal och i sina listor | Efter den fördröjning administratören väljer, eller direkt med **Skicka nu** |
+| Övriga förare | Aldrig |
+| Alla andra | Aldrig |
+
+API:t kontrollerar läsrätten till tävlingens kanal vid varje hämtning, så det räcker inte att känna till tävlingens id. Kryssas publiken ur efteråt, eller avslutas tävlingen, ser publiken inte längre platsen. Utskick loggas som `race.slappt` med tävlingen.
+
+### Läckskydd för platser
+
+Platser ska bara delas i Förarlista, Kvällslista, Säsongslista och tävlingarnas kanaler. I allmänna kanaler, grupper och direktmeddelanden stoppar appen ett meddelande innan det krypteras och skickas om det innehåller:
+
+- en kartlänk (Google Maps, Apple Kartor, Waze, OpenStreetMap, Bing, HERE, hitta.se, Eniro, what3words, `geo:`),
+- koordinater (decimalgrader med minst tre decimaler, grader/minuter) eller en plus-kod,
+- namnet, adressen eller gatan för en plats som har släppts de senaste 24 timmarna och som personen själv kan se (`GET /race/guard`).
+
+**Administratörer och superadmin är undantagna** (de har `race.manage`). De måste kunna skicka kartlänkar, koordinater och namn för hand om ett system krånglar. Servern avgör undantaget (`GET /race/guard` svarar `exempt`).
+
+Texten ligger kvar i rutan och personen får veta varför. Varje stoppat försök loggas i revisionsloggen som `plats.lackforsok` med typ (kartlänk, koordinater, plats) och var (kanal, grupp, DM), aldrig med texten. API:t tar inte emot någon text i loggningen.
+
+**Begränsningar.** Meddelandena är krypterade hela vägen, så servern kan inte läsa dem och kontrollen måste göras i appen. Den stoppar misstag och vanliga försök, men inte den som avsiktligt kringgår den: en ändrad app, en skärmdump eller bild, eller omskriven text ("gé ka enn"). Det som skyddar platsen är därför också att den bara visas för dem som får se den, och att läckförsök syns i loggen.
+
+### POLIS-larm
+
+I Förarlista, Kvällslista, Säsongslista och tävlingskanalerna har administratörer och superadmin (`alert.police`) en blå **POLIS**-knapp. Den skickar bilden "POLIS PÅ PLATS – invänta ny info" till alla infokanaler på en gång, oavsett i vilken av dem knappen trycks.
+
+- Servern väljer kanalerna: Förarlista, Kvällslista, Säsongslista och tävlingskanalerna för tävlingar som inte är avslutade. Bara kanaler som redan finns kommer med, och inga skapas. Kanaler som stängts efter en wipe och kanaler personen inte får skriva i hoppas över.
+- Bilden krypteras i administratörens app och laddas upp en gång. Meddelandet krypteras sedan för varje rum för sig, så bara de som får läsa kanalen ser det.
+- Larmet loggas som `larm.polis` med kanalerna. Kom det inte fram till någon kanal visas det med ett kryss, så att administratören kan skicka bilden där för hand.
+
 ### Skrivskyddade kanaler och pingar
 
 - I **Förarlista**, **Intern information**, **Kvällslista** och **Säsongslista** skriver bara administratörer. Förare, kvällslistan och säsongslistan läser. Kanalerna heter som listorna: Förarlista, Kvällslista och Säsongslista. Skrivrätten styrs av rummens behörighetsnivåer i Synapse, så ett skrivförsök från någon annan nekas av servern, oavsett app.
@@ -170,6 +226,7 @@ Det finns ingen ansökan om förarrollen här: den som inte är förare ser inga
 ### Grupper
 
 - **Bara administratörer skapar grupper och kanaler.** Ingen annan (inte BAS, förare eller moderatorer) kan skapa en grupp eller kanal; API:t och databasen kräver `group.create_private`/`group.create_public` respektive `channel.manage`, som bara administratörer har. Direktmeddelanden mellan två personer kan alla verifierade starta.
+- **Meddelandeförfrågningar:** ett nytt direktmeddelande är en förfrågan. Mottagaren ser det som skrivits, men kan inte svara förrän hen godkänner, och skickar inga läskvitton innan dess. Godkänner hen fortsätter samtalet med det som redan skrivits. Avböjer hen arkiveras samtalet och båda tas bort ur rummet. Avsändaren kan senare skicka en ny förfrågan (ett nytt samtal). Skriver mottagaren själv till avsändaren räknas det som ett godkännande. Bara mottagaren av ett DM kan ha en obesvarad förfrågan, och ett godkännande kan inte tas tillbaka (`conversation_accept_rules`).
 - **Privata grupper:** administratören som skapar gruppen blir ägare. Bara ägaren (eller en administratör med `group.manage`) lägger till och tar bort medlemmar.
 - **Offentliga grupper:** skapas av administratörer (`group.create_public`). Alla verifierade kan hitta dem och gå med eller lämna själva. Att gå med i en grupp är inte en roll och ger ingen behörighet utanför gruppen. Den som går med blir aldrig ägare. Ägaren kan alltid göra gruppen privat igen; att göra den offentlig kräver behörigheten.
 - Medlemskap avgörs av API:t och databasen. Ingen kan gå med direkt i Matrix (rummen är bara för inbjudna, och bara tjänstekontot bjuder in). En kanal (rollstyrd) kan aldrig göras om till en grupp, inte ens direkt i databasen (`channel_kind_rules`).
@@ -190,20 +247,18 @@ Det finns ingen ansökan om förarrollen här: den som inte är förare ser inga
 |---|---|---|---|---|---|---|---|
 | Se kvällslistan (`evening.view`) | | | | | | ✓ | ✓ |
 | Se säsongslistan (`season.view`) | | | | | | ✓ | ✓ |
-| Se förarregistret (`driver.registry.view`): alias, bil, status | | ✓ | | | | ✓ | ✓ |
-| Se sin egen förarprofil, med eget reg.nr och kontakt (`driver.self.view`) | | ✓ | | | | | |
-| Se andras reg.nr och kontaktuppgifter (`driver.sensitive.read`) | | | | | | ✓ | ✓ |
-| Se interna anteckningar (`driver.notes.read`, interna kvällsanteckningar med `evening.manage`) | | | | | | ✓ | ✓ |
-| Skapa och ändra kvällar, säsonger, förare och deltagare (`*.manage`) | | | | | | ✓ | ✓ |
+| Se interna kvällsanteckningar (`evening.manage`) | | | | | | ✓ | ✓ |
+| Skapa och ändra kvällar, säsonger och deltagare (`*.manage`) | | | | | | ✓ | ✓ |
 
-- **Ingen kan lägga till, ändra eller ta bort sig själv** på en lista eller i förarregistret. Det gäller även administratörer: en annan administratör måste göra det. Databasen stoppar det (CHECK `added_by <> user_id` och triggers), inte bara API:t.
+Förarregistret är borttaget (migrering 0015). Bilen anges i stället vid anmälan till en tävling.
+
+- **Ingen kan lägga till, ändra eller ta bort sig själv** på en lista. Det gäller även administratörer: en annan administratör måste göra det. Databasen stoppar det (CHECK `added_by <> user_id` och triggers), inte bara API:t.
 - **Databasen vet vem som gör ändringen.** API:t sätter `tm.actor` i transaktionen. Saknas den, eller stämmer den inte med `added_by`/`updated_by`, stoppas ändringen. Avsändaren måste ha hanteringsbehörigheten.
-- Bara aktiva, fysiskt verifierade personer kan stå på en lista. Förare på en kväll, och i förarregistret, måste ha rollen FÖRARE.
+- Bara aktiva, fysiskt verifierade personer kan stå på en lista. Förare på en kväll måste ha rollen FÖRARE.
 - Det finns inga routes för att anmäla sig, ansöka eller begära plats. Alla skrivande routes kräver en `*.manage`-behörighet (testat).
-- **Fältkryptering:** registreringsnummer, kontaktuppgifter, föraranteckningar och kvällarnas interna anteckningar krypteras med AES-256-GCM innan de sparas. Nyckeln finns utanför databasen. Revisionsloggen sparar bara *vilka* fält som ändrades, aldrig värdena.
-- Föraranteckningar och listor kan inte raderas (trigger och saknad DELETE-rätt). Deltagare kan tas bort; det loggas.
+- **Fältkryptering:** kvällarnas interna anteckningar krypteras med AES-256-GCM innan de sparas. Nyckeln finns utanför databasen. Revisionsloggen sparar bara *vilka* fält som ändrades, aldrig värdena.
+- Listor kan inte raderas (trigger och saknad DELETE-rätt). Deltagare kan tas bort; det loggas.
 - Säsongens historik visas ur revisionsloggen, som inte kan ändras.
-- Sökning på registreringsnummer görs efter dekryptering i API:t och bara för den som får se numren.
 
 ### Race hub
 
@@ -249,3 +304,23 @@ Varje test körs mot det riktiga API:t och den riktiga databasen.
 9. **Anti-ansökningstest:** Route-registret, OpenAPI-specifikationen och de svenska översättningssträngarna söks igenom efter mönster som `apply`, `request-role`, `ansök` och `begär behörighet`. Ett fynd gör att CI fallerar.
 10. Revisionsloggen: `UPDATE` och `DELETE` som applikationsrollen misslyckas, och hashkedjan valideras.
 11. En inbjudningslänk kan inte ge någon annan roll än BAS, inte ens om parametrar läggs till.
+
+## Pushnotiser
+
+Servern räknar alltid fram vem som får en notis, ur samma behörigheter som styr vad var och en ser. Appen bestämmer ingenting.
+
+| Händelse | Vem får notisen | När |
+|---|---|---|
+| Plats i race hubben | De som läser Förarlista (förare och administratörer) | När den släpps |
+| | De som läser Kvällslista eller Säsongslista och inte redan fått den | När publiken får se den |
+| Plats i en tävling | Betalda förare och administratörer | När den släpps |
+| | Publiken, bara om **Skicka även till publiken** är ikryssad och tävlingen inte är avslutad | När publiken får se den |
+| POLIS-larm | Alla som läser någon av kanalerna larmet går till, utom den som larmade | Direkt |
+| Betalning godkänd eller nekad | Föraren det gäller | Direkt |
+| Lottning, tävlingen avslutad | Betalda förare i tävlingen | Direkt |
+| Meddelande i en kanal | De som får läsa kanalen, utom den som skrev | Högst en notis per person och rum var 30:e sekund |
+| Direktmeddelande, grupp | De som är med i samtalet, utom den som skrev | Samma |
+
+- En notis säger aldrig var en plats är, och aldrig vad någon skrev. Bara att något har hänt, och vem som skrev.
+- Kontot måste vara aktivt och verifierat, och inloggningen som prenumerationen hör till måste gälla. Loggar man ut slutar enheten få notiser.
+- Var och en väljer själv vilka sorters notiser hen vill ha (Inställningar → Notiser). Det kan bara begränsa, aldrig ge fler notiser än behörigheterna tillåter.

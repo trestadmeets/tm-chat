@@ -1,7 +1,7 @@
 {
   "name": "@tm/e2e",
   "private": true,
-  "description": "Webbl\u00e4sartester av den krypterade chatten mot en k\u00f6rande utvecklingsmilj\u00f6.",
+  "description": "Webbläsartester av den krypterade chatten mot en körande utvecklingsmiljö.",
   "scripts": {
     "chatt": "node chat.cjs",
     "samtal": "node samtal.cjs",
@@ -14,7 +14,10 @@
     "pingar": "node pingar.cjs",
     "omrostning": "node omrostning.cjs",
     "listor": "node listor.cjs",
-    "racehub": "node racehub.cjs"
+    "racehub": "node racehub.cjs",
+    "forfragan": "node forfragan.cjs",
+    "registrering": "node registrering.cjs",
+    "appen": "node appen.cjs"
   },
   "dependencies": {
     "playwright": "1.63.0",

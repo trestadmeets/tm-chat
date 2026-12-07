@@ -32,7 +32,7 @@ Varje fas avslutas med fungerande, testad kod. Inga attrappknappar eller låtsas
 ## Fas 4 – Listsystem
 1. Kvällslistan: skapa kvällar, datum, beskrivning, deltagare och förare, status, interna anteckningar, filtrera på datum och status.
 2. Säsongslistan: säsonger, deltagare, aktiv eller inaktiv, historik, sök, koppling till förare.
-3. Förarregister: profiler, fältnivåkryptering av känsliga fält, åtkomst per behörighet, sök och filter.
+3. Förarregister: byggdes och togs sedan bort (migrering 0015). Bilen anges vid anmälan till en tävling.
 4. Realtidsuppdatering via WebSocket.
 5. Tester: varje roll × varje listoperation, inklusive att ingen kan lägga till sig själv.
 6. Race hub: förvalda platser som släpps till förarna direkt och till publiken direkt, efter 5 eller 10 minuter eller egna minuter. KVÄLLSLISTA går ut efter 24 timmar.

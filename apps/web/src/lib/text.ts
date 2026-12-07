@@ -16,6 +16,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'behorighet.undantag_satt': 'Individuell behörighet satt',
   'behorighet.undantag_borttaget': 'Individuell behörighet borttagen',
   'konto.registrerat': 'Konto registrerat via inbjudan',
+  'konto.registrerat_oppet': 'Konto registrerat utan inbjudan',
   'konto.skapat_av_admin': 'Konto skapat av administratör',
   'konto.uppgifter_andrade': 'Kontouppgifter ändrade',
   'konto.inaktiverat': 'Konto inaktiverat',
@@ -34,5 +35,9 @@ export const AUDIT_LABELS: Record<string, string> = {
   'race.slappt_till_publik': 'Race hub: släppt till publiken i förtid',
   'kanal.wipe': 'Kanal wipead',
   'kanal.oppnad': 'Kanal öppnad igen',
+  'dm.forfragan_godkand': 'Meddelandeförfrågan godkänd',
+  'dm.forfragan_avbojd': 'Meddelandeförfrågan avböjd',
+  'larm.polis': 'Skickade POLIS-larm till infokanalerna',
+  'plats.lackforsok': 'Försökte dela en plats utanför infokanalerna (stoppat)',
 };
 export const auditLabel = (a: string) => AUDIT_LABELS[a] ?? a;

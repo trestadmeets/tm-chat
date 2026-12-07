@@ -5,6 +5,7 @@ import { parse } from '../../validate';
 import { withTx } from '../../db';
 import { HttpError, notFound } from '../../errors';
 import { requireAuth } from '../../plugins/auth';
+import { openIp } from '../../services/ip';
 import { randomToken, sha256 } from '../../crypto';
 import { audit } from '../../services/audit';
 import { likePattern, UUID_RE } from '../../services/admin';
@@ -118,7 +119,7 @@ export default async function miscRoutes(app: FastifyInstance) {
       FROM users u JOIN user_profiles p ON p.user_id = u.id JOIN user_verifications v ON v.user_id = u.id
       WHERE u.id = ${userId} AND u.status = 'aktiv'`;
     if (!u) throw notFound();
-    await audit(sql, { actorId: session.userId, action: 'verifiering.qr_skannad', targetUserId: u.id, targetType: 'user', targetId: u.id, ip: req.ipPrefix });
+    await audit(sql, { actorId: session.userId, action: 'verifiering.qr_skannad', targetUserId: u.id, targetType: 'user', targetId: u.id, ip: req.ipSealed });
     return { user: u };
   });
 
@@ -135,13 +136,13 @@ export default async function miscRoutes(app: FastifyInstance) {
     const { session } = requireAuth(req);
     const b = parse(createInvitationBody, req.body);
     const token = randomToken(24);
-    const [inv] = await withTx(sql, req.ipPrefix, async (tx) => {
+    const [inv] = await withTx(sql, req.ipSealed, async (tx) => {
       const r = await tx<{ id: string }[]>`
         INSERT INTO invitations (token_hash, created_by, email, max_uses, expires_at)
         VALUES (${sha256(token)}, ${session.userId}, ${b.email ?? null}, ${b.maxUses}, now() + make_interval(hours => ${b.expiresInHours}))
         RETURNING id`;
       await audit(tx, { actorId: session.userId, action: 'inbjudan.skapad', targetType: 'inbjudan', targetId: r[0]!.id,
-        after: { email: b.email ?? null, maxAnvandningar: b.maxUses, timmar: b.expiresInHours }, ip: req.ipPrefix });
+        after: { email: b.email ?? null, maxAnvandningar: b.maxUses, timmar: b.expiresInHours }, ip: req.ipSealed });
       return r;
     });
     // Länken visas bara en gång – endast hashen lagras.
@@ -151,11 +152,11 @@ export default async function miscRoutes(app: FastifyInstance) {
   app.delete<{ Params: { id: string } }>('/invitations/:id', { config: { access: { permission: 'invitation.manage' } } }, async (req) => {
     const { session } = requireAuth(req);
     if (!UUID_RE.test(req.params.id)) throw notFound();
-    await withTx(sql, req.ipPrefix, async (tx) => {
+    await withTx(sql, req.ipSealed, async (tx) => {
       const r = await tx`UPDATE invitations SET revoked_at = now(), revoked_by = ${session.userId}
                          WHERE id = ${req.params.id} AND revoked_at IS NULL RETURNING id`;
       if (!r.length) throw notFound('Inbjudan finns inte eller är redan återkallad.');
-      await audit(tx, { actorId: session.userId, action: 'inbjudan.aterkallad', targetType: 'inbjudan', targetId: req.params.id, ip: req.ipPrefix });
+      await audit(tx, { actorId: session.userId, action: 'inbjudan.aterkallad', targetType: 'inbjudan', targetId: req.params.id, ip: req.ipSealed });
     });
     return { ok: true };
   });
@@ -164,7 +165,7 @@ export default async function miscRoutes(app: FastifyInstance) {
   app.get('/audit', { config: { access: { permission: 'audit.view' } } }, async (req) => {
     const q = parse(auditQuery, req.query);
     const rows = await sql`
-      SELECT a.id, a.created_at, a.action, a.target_type, a.target_id, a.before, a.after, a.ip_prefix::text AS ip_prefix,
+      SELECT a.id, a.created_at, a.action, a.target_type, a.target_id, a.before, a.after, a.ip_enc,
              a.actor_id, ap.display_name AS actor_name, au.username AS actor_username,
              a.target_user_id, tp.display_name AS target_name, tu.username AS target_username
       FROM audit_log a
@@ -178,6 +179,9 @@ export default async function miscRoutes(app: FastifyInstance) {
                         OR tp.display_name ILIKE ${likePattern(q.q)} OR a.target_id ILIKE ${likePattern(q.q)})` : sql``}
       ORDER BY a.id DESC LIMIT 100`;
     const { brokenAt } = (await sql<{ brokenAt: number | null }[]>`SELECT audit_verify_chain() AS broken_at`)[0]!;
-    return { entries: rows, nextBefore: rows.length === 100 ? rows[rows.length - 1]!.id : null, chainIntact: brokenAt === null, brokenAt };
+    // IP-nätet är krypterat i databasen och visas bara för superadmin.
+    const showIp = requireAuth(req).eff.permissions.includes('settings.security.manage');
+    const entries = rows.map(({ ipEnc, ...r }) => ({ ...r, ipPrefix: showIp ? openIp(app.deps.cipher, ipEnc as Buffer | null) : null }));
+    return { entries, nextBefore: rows.length === 100 ? rows[rows.length - 1]!.id : null, chainIntact: brokenAt === null, brokenAt };
   });
 }

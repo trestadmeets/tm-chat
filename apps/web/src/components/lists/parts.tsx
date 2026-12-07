@@ -14,7 +14,6 @@ export function ListShell({ children, wide = false }: { children: ReactNode; wid
   const tabs = [
     can('evening.view') ? { href: '/listor/kvallar', label: 'Kvällslistan' } : null,
     can('season.view') ? { href: '/listor/sasonger', label: 'Säsongslistan' } : null,
-    can('driver.registry.view') || can('driver.self.view') ? { href: '/listor/forare', label: 'Förarregistret' } : null,
   ].filter((t): t is { href: string; label: string } => !!t);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">

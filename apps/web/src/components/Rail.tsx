@@ -26,7 +26,7 @@ export function Rail() {
       <img src="/icon.svg" alt="Trestad Meets" className="mb-2 size-10" />
       {item('/', 'Chatt', <MessagesSquare size={21} />, path === '/' || path.startsWith('/kanal'))}
       {can('competition.view') ? item('/tavlingar', 'Tävlingar', <Trophy size={21} />, path.startsWith('/tavlingar')) : null}
-      {can('evening.view') || can('season.view') || can('driver.registry.view') || can('driver.self.view')
+      {can('evening.view') || can('season.view')
         ? item('/listor', 'Listor', <ClipboardList size={21} />, path.startsWith('/listor')) : null}
       {can('admin.panel.access') ? item('/admin', 'Adminpanel', <ShieldCheck size={21} />, path.startsWith('/admin')) : null}
       <div className="mt-auto flex flex-col items-center gap-2">

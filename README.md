@@ -1,7 +1,7 @@
 # Trestad Meets – säker kommunikationsplattform
 
 Privat intern kommunikationsplattform med end-to-end-kryptering, rollbaserad åtkomst,
-kvällslista, säsongslista, förarregister och adminpanel.
+kvällslista, säsongslista, tävlingar med egna infokanaler och adminpanel.
 
 ## Status
 
@@ -10,7 +10,7 @@ kvällslista, säsongslista, förarregister och adminpanel.
 | 1 | Analys, arkitektur, datamodell, behörighets- och krypteringsmodell | Klar |
 | 2 | Inloggning, sessioner, tvåstegsverifiering, roller, fysisk verifiering, adminpanel (användare, verifieringar, inbjudningar, revisionslogg) | **Klar** |
 | 3 | Krypterad chatt (Matrix/E2EE), kanaler, gruppchattar, DM | **Pågår** – chatt, DM, grupper, enhetsverifiering, krypterade bilagor, fästa meddelanden, @-förslag och lokal sökning, offentliga grupper, gruppbild och QR-verifiering och anonyma krypterade omröstningar klara; verifiering av andra användare återstår |
-| 4 | Kvällslista, säsongslista, förarregister, race hub (förare först, publiken efter), KVÄLLSLISTA som går ut efter 24 h, wipe av kanaler (fältkryptering, realtid, ingen kan lägga till sig själv) | **Klar** |
+| 4 | Kvällslista, säsongslista, race hub (förare först, publiken efter), KVÄLLSLISTA som går ut efter 24 h, wipe av kanaler (fältkryptering, realtid, ingen kan lägga till sig själv) | **Klar** |
 | 5 | Kanalhantering, moderering, notifikationer, sök, GDPR-export | Planerad |
 | 6 | Sluttest, säkerhetsgranskning, backup | Planerad |
 | Extra | Tävlingar: event med buy-in, serviceavgift, live-prispott, alias i stället för namn, 5 minuters reservation, betalning via QR, utslagsträd eller lottade par, resultat, 100 poäng per vinst, live-leaderboard och årets leaderboard | **Klar** |

@@ -37,7 +37,7 @@ function PasswordForm() {
   return (
     <form method="post" onSubmit={submit} className="grid max-w-[26rem] gap-4">
       <Field label="Nuvarande lösenord">{(id) => <Input id={id} type="password" autoComplete="current-password" value={f.currentPassword} onChange={(e) => setF({ ...f, currentPassword: e.target.value })} required />}</Field>
-      <Field label="Nytt lösenord" hint="Minst 12 tecken.">{(id) => <Input id={id} type="password" autoComplete="new-password" minLength={12} value={f.newPassword} onChange={(e) => setF({ ...f, newPassword: e.target.value })} required />}</Field>
+      <Field label="Nytt lösenord" hint="Minst 8 tecken.">{(id) => <Input id={id} type="password" autoComplete="new-password" minLength={8} value={f.newPassword} onChange={(e) => setF({ ...f, newPassword: e.target.value })} required />}</Field>
       <Field label="Upprepa nytt lösenord">{(id) => <Input id={id} type="password" autoComplete="new-password" value={f.repeat} onChange={(e) => setF({ ...f, repeat: e.target.value })} required />}</Field>
       <ErrorBox error={error} />
       <div className="flex items-center gap-3">

@@ -27,7 +27,7 @@ interface Meta {
 }
 
 const ROLE_INFO: Record<string, string> = {
-  forare: 'Förarkanaler och förarregistret.',
+  forare: 'Förarkanaler och tävlingar.',
   kvallslista: 'Infokanalen Kvällslista. Tas bort automatiskt efter 24 timmar.',
   sasongslista: 'Infokanalen Säsongslista, hela säsongen. Tas bort för hand.',
   moderator: 'Rapporter, varningar och moderering. Kräver tvåstegsverifiering.',

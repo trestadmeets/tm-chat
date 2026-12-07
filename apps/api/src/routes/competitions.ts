@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { ipRateKey } from '../crypto';
 import { buildBoard, drawKnockout, drawPairs, type MatchRow } from '../services/competition-board';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
@@ -15,6 +16,7 @@ import { issuePaymentCode, readPaymentCode } from '../services/idcode';
 interface CompetitionRow {
   id: string; name: string; description: string | null; buyInOre: number; serviceFeeBp: number;
   maxEntries: number | null; status: 'oppen' | 'stangd' | 'avslutad'; format: 'utslag' | 'lottning'; createdAt: Date;
+  infoToPublic: boolean;
 }
 interface Stats { paid: number; reserved: number; denied: number; expired: number; grossOre: string; feeOre: string; potOre: string }
 interface EntryRow {
@@ -29,10 +31,49 @@ interface EntryRow {
  */
 export default async function competitionRoutes(app: FastifyInstance) {
   const sql = app.sql;
-  const { cipher, config, events } = app.deps;
+  const { cipher, config, events, matrix, push } = app.deps;
+  /** Pushnotis om tävlingen. Bara till dem det gäller, och aldrig någon plats. */
+  const pushTo = async (userIds: string[] | 'betalda', competitionId: string, title: string, body: string) => {
+    if (!push.enabled) return;
+    try {
+      const ids = userIds === 'betalda'
+        ? (await sql<{ userId: string }[]>`SELECT user_id FROM competition_entries WHERE competition_id = ${competitionId} AND status = 'betald'`).map((r) => r.userId)
+        : userIds;
+      await push.send(ids, 'tavling', { kind: 'tavling', title, body, url: `/tavlingar/${competitionId}`, tag: `tavling-${competitionId}` });
+    } catch (err) {
+      app.log.error({ err }, 'Kunde inte skicka notis om tävlingen');
+    }
+  };
   const changed = (id: string) => events.competitionChanged(id).catch(() => {});
+  const notify = async (userIds: string[]) => {
+    for (const u of new Set(userIds)) await events.toUser(u, { type: 'permissions.changed' }).catch(() => {});
+  };
+
+  /**
+   * Tävlingens infokanal: chattrummet skapas, och de som kan läsa kanalen (enligt databasen)
+   * får rummet direkt. Bara de som kan ha fått eller förlorat åtkomst behöver synkas.
+   */
+  async function syncChannel(competitionId: string, roles: string[]) {
+    const [ch] = await sql<{ id: string; name: string; description: string | null; matrixRoomId: string | null }[]>`
+      SELECT id, name, description, matrix_room_id FROM channels WHERE competition_id = ${competitionId}`;
+    if (!ch) return;
+    if (matrix) {
+      try {
+        const room = ch.matrixRoomId ?? (await matrix.ensureChannelRoom(ch.id));
+        await matrix.syncRoomDetails(room, ch.name, ch.description);
+      } catch (err) {
+        app.log.error({ err, competitionId }, 'Kunde inte skapa tävlingens chattrum');
+      }
+    }
+    // Administratörerna, rollerna som fick eller tappade kanalen, och tävlingens deltagare.
+    const people = await sql<{ userId: string }[]>`
+      SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+      WHERE r.key IN ${sql(['administrator', 'superadmin', ...roles])} AND ur.revoked_at IS NULL
+      UNION SELECT user_id FROM competition_entries WHERE competition_id = ${competitionId}`;
+    await notify(people.map((p) => p.userId));
+  }
   // På ett event sitter många på samma wifi (samma IP). Gränsen gäller därför per inloggning.
-  const perSession = (req: FastifyRequest) => `${req.ip}|${createHash('sha256').update(req.cookies[config.cookieName] ?? '').digest('hex').slice(0, 16)}`;
+  const perSession = (req: FastifyRequest) => `${ipRateKey(config.APP_ENCRYPTION_KEY, req.ip)}|${createHash('sha256').update(req.cookies[config.cookieName] ?? '').digest('hex').slice(0, 16)}`;
 
   const money = (s: Stats) => ({
     paid: s.paid, reserved: s.reserved, denied: s.denied, expired: s.expired,
@@ -47,6 +88,7 @@ export default async function competitionRoutes(app: FastifyInstance) {
       spotsLeft: c.maxEntries === null ? null : Math.max(0, c.maxEntries - taken),
       // Alla ser potten och antal betalda. Bara crew ser reservationer, nekade och avgiften.
       stats: admin ? m : { paid: m.paid, potOre: m.potOre },
+      infoToPublic: c.infoToPublic,
     };
   };
   async function load(id: string) {
@@ -85,8 +127,13 @@ export default async function competitionRoutes(app: FastifyInstance) {
       SELECT e.*, (SELECT display_name FROM user_profiles WHERE user_id = e.user_id) AS current_alias FROM competition_entries e WHERE competition_id = ${id} AND user_id = ${session.userId}
       ORDER BY created_at DESC LIMIT 1`;
     const my = mine ? entryOut(mine) : null;
+    // Tävlingens infokanal, om personen kan läsa den.
+    const [channel] = await sql<{ id: string }[]>`
+      SELECT ch.id FROM channels ch JOIN user_channel_access(${session.userId}) a ON a.channel_id = ch.id
+      WHERE ch.competition_id = ${id} AND a.can_read`;
     return {
       competition: view(c, s, crew),
+      channelId: channel?.id ?? null,
       myEntry: my ? { ...my, paymentCode: my.status === 'reserverad' ? issuePaymentCode(config.APP_ENCRYPTION_KEY, my.id, mine!.reservedUntil) : null } : null,
     };
   });
@@ -98,7 +145,7 @@ export default async function competitionRoutes(app: FastifyInstance) {
     const { session } = requireAuth(req);
     const id = uuidParam(req.params.id);
     const b = parse(joinCompetitionBody, req.body);
-    const [e] = await withTx(sql, req.ipPrefix, async (tx) => {
+    const [e] = await withTx(sql, req.ipSealed, async (tx) => {
       const [c] = await tx<{ id: string }[]>`SELECT id FROM competitions WHERE id = ${id}`;
       if (!c) throw notFound('Tävlingen finns inte.');
       const [active] = await tx<{ status: string }[]>`
@@ -111,7 +158,7 @@ export default async function competitionRoutes(app: FastifyInstance) {
         VALUES (${id}, ${session.userId}, '', ${b.carMake}, ${b.carModel}, ${cipher.encrypt(b.regPlate)}, 0)
         RETURNING *`;
     });
-    await audit(sql, { actorId: session.userId, action: 'tavling.anmalan', targetType: 'competition', targetId: id, after: { entryId: e!.id }, ip: req.ipPrefix });
+    await audit(sql, { actorId: session.userId, action: 'tavling.anmalan', targetType: 'competition', targetId: id, after: { entryId: e!.id }, ip: req.ipSealed });
     void changed(id);
     reply.status(201);
     const out = entryOut(e!);
@@ -133,15 +180,17 @@ export default async function competitionRoutes(app: FastifyInstance) {
   app.post('/', { config: { access: { permission: 'competition.manage' } } }, async (req, reply) => {
     const { session } = requireAuth(req);
     const b = parse(createCompetitionBody, req.body);
-    const [c] = await withTx(sql, req.ipPrefix, async (tx) => {
+    const [c] = await withTx(sql, req.ipSealed, async (tx) => {
       const rows = await tx<CompetitionRow[]>`
-        INSERT INTO competitions (name, format, description, buy_in_ore, service_fee_bp, max_entries, created_by)
-        VALUES (${b.name}, ${b.format}, ${b.description ?? null}, ${b.buyIn * 100}, ${Math.round(b.serviceFeePercent * 100)}, ${b.maxEntries ?? null}, ${session.userId})
+        INSERT INTO competitions (name, format, description, buy_in_ore, service_fee_bp, max_entries, info_to_public, created_by)
+        VALUES (${b.name}, ${b.format}, ${b.description ?? null}, ${b.buyIn * 100}, ${Math.round(b.serviceFeePercent * 100)}, ${b.maxEntries ?? null},
+                ${b.infoToPublic}, ${session.userId})
         RETURNING *`;
-      await audit(tx, { actorId: session.userId, action: 'tavling.skapad', targetType: 'competition', targetId: rows[0]!.id, after: b, ip: req.ipPrefix });
+      await audit(tx, { actorId: session.userId, action: 'tavling.skapad', targetType: 'competition', targetId: rows[0]!.id, after: b, ip: req.ipSealed });
       return rows;
     });
     void changed(c!.id);
+    await syncChannel(c!.id, b.infoToPublic ? ['kvallslista', 'sasongslista'] : []);
     reply.status(201);
     return { id: c!.id };
   });
@@ -150,7 +199,7 @@ export default async function competitionRoutes(app: FastifyInstance) {
     const { session } = requireAuth(req);
     const id = uuidParam(req.params.id);
     const b = parse(updateCompetitionBody, req.body);
-    await withTx(sql, req.ipPrefix, async (tx) => {
+    const before = await withTx(sql, req.ipSealed, async (tx) => {
       const [before] = await tx<CompetitionRow[]>`SELECT * FROM competitions WHERE id = ${id} FOR UPDATE`;
       if (!before) throw notFound('Tävlingen finns inte.');
       await tx`UPDATE competitions SET
@@ -160,11 +209,22 @@ export default async function competitionRoutes(app: FastifyInstance) {
           service_fee_bp = ${b.serviceFeePercent === undefined ? before.serviceFeeBp : Math.round(b.serviceFeePercent * 100)},
           max_entries = ${b.maxEntries === undefined ? before.maxEntries : b.maxEntries},
           status = ${b.status ?? before.status},
-          format = ${b.format ?? before.format}
+          format = ${b.format ?? before.format},
+          info_to_public = ${b.infoToPublic ?? before.infoToPublic}
         WHERE id = ${id}`;
-      await audit(tx, { actorId: session.userId, action: 'tavling.andrad', targetType: 'competition', targetId: id, before, after: b, ip: req.ipPrefix });
+      await audit(tx, { actorId: session.userId, action: 'tavling.andrad', targetType: 'competition', targetId: id, before, after: b, ip: req.ipSealed });
+      return before;
     });
     void changed(id);
+    const roles = [
+      ...(b.infoToPublic !== undefined && b.infoToPublic !== before.infoToPublic ? ['kvallslista', 'sasongslista'] : []),
+    ];
+    // När tävlingen avslutas förlorar deltagarna och publiken kanalen.
+    const ended = b.status === 'avslutad' && before.status !== 'avslutad';
+    if (ended && before.infoToPublic) roles.push('kvallslista', 'sasongslista');
+    // Deltagarna får veta det innan de förlorar kanalen (notisen räknar ut mottagarna nu, före synken).
+    if (ended) await pushTo('betalda', id, b.name ?? before.name, 'Tävlingen är avslutad.');
+    if (roles.length || ended || (b.name && b.name !== before.name)) await syncChannel(id, roles);
     return { ok: true };
   });
 
@@ -190,7 +250,7 @@ export default async function competitionRoutes(app: FastifyInstance) {
       SELECT e.*, c.name AS competition_name, (SELECT display_name FROM user_profiles WHERE user_id = e.user_id) AS current_alias
       FROM competition_entries e JOIN competitions c ON c.id = e.competition_id WHERE e.id = ${entryId}`;
     if (!e) throw notFound();
-    await audit(sql, { actorId: session.userId, action: 'tavling.betalning_skannad', targetUserId: e.userId, targetType: 'competition_entry', targetId: e.id, ip: req.ipPrefix });
+    await audit(sql, { actorId: session.userId, action: 'tavling.betalning_skannad', targetUserId: e.userId, targetType: 'competition_entry', targetId: e.id, ip: req.ipSealed });
     return {
       entry: { ...entryOut(e), competitionId: e.competitionId, competitionName: e.competitionName },
     };
@@ -201,7 +261,7 @@ export default async function competitionRoutes(app: FastifyInstance) {
     const entryId = uuidParam(req.params.entryId);
     const { decision } = parse(paymentDecisionBody, req.body);
     const status = decision === 'godkann' ? 'betald' : 'nekad';
-    const comp = await withTx(sql, req.ipPrefix, async (tx) => {
+    const comp = await withTx(sql, req.ipSealed, async (tx) => {
       const [e] = await tx<EntryRow[]>`SELECT * FROM competition_entries WHERE id = ${entryId} FOR UPDATE`;
       if (!e) throw notFound();
       if (e.userId === session.userId) throw new HttpError(403, 'atkomst_nekad', 'Du kan inte godkänna din egen betalning.');
@@ -212,11 +272,16 @@ export default async function competitionRoutes(app: FastifyInstance) {
       await tx`UPDATE competition_entries SET status = ${status}, decided_by = ${session.userId} WHERE id = ${entryId}`;
       await audit(tx, {
         actorId: session.userId, action: status === 'betald' ? 'tavling.betalning_godkand' : 'tavling.betalning_nekad',
-        targetUserId: e.userId, targetType: 'competition_entry', targetId: e.id, after: { buyInOre: e.buyInOre }, ip: req.ipPrefix,
+        targetUserId: e.userId, targetType: 'competition_entry', targetId: e.id, after: { buyInOre: e.buyInOre }, ip: req.ipSealed,
       });
-      return e.competitionId;
+      return { competitionId: e.competitionId, userId: e.userId };
     });
-    void changed(comp);
+    const [c] = await sql<{ name: string }[]>`SELECT name FROM competitions WHERE id = ${comp.competitionId}`;
+    await pushTo([comp.userId], comp.competitionId, c?.name ?? 'Tävlingen',
+      status === 'betald' ? 'Din betalning är godkänd. Du är med i tävlingen.' : 'Din betalning nekades. Kontakta administratörerna.');
+    void changed(comp.competitionId);
+    // Betald plats: föraren kommer in i tävlingens infokanal direkt.
+    if (status === 'betald') await notify([comp.userId]);
     return { ok: true, status };
   });
 
@@ -285,7 +350,7 @@ export default async function competitionRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/:id/draw', { config: { access: { permission: 'competition.manage' } } }, async (req) => {
     const { session } = requireAuth(req);
     const id = uuidParam(req.params.id);
-    const round = await withTx(sql, req.ipPrefix, async (tx) => {
+    const round = await withTx(sql, req.ipSealed, async (tx) => {
       const [c] = await tx<CompetitionRow[]>`SELECT * FROM competitions WHERE id = ${id} FOR UPDATE`;
       if (!c) throw notFound('Tävlingen finns inte.');
       if (c.status !== 'stangd') throw new HttpError(409, 'anmalan_oppen', c.status === 'oppen' ? 'Stäng anmälan innan du lottar.' : 'Tävlingen är avslutad.');
@@ -313,18 +378,19 @@ export default async function competitionRoutes(app: FastifyInstance) {
         await tx.unsafe(`UPDATE competition_matches SET ${m.position % 2 === 0 ? 'entry_a' : 'entry_b'} = $1
           WHERE competition_id = $2 AND round = $3 AND position = $4`, [m.a, id, m.round + 1, Math.floor(m.position / 2)]);
       }
-      await audit(tx, { actorId: session.userId, action: 'tavling.lottad', targetType: 'competition', targetId: id, after: { format: c.format, round: plan.round, drivers: paid.length }, ip: req.ipPrefix });
-      return plan.round;
+      await audit(tx, { actorId: session.userId, action: 'tavling.lottad', targetType: 'competition', targetId: id, after: { format: c.format, round: plan.round, drivers: paid.length }, ip: req.ipSealed });
+      return { round: plan.round, name: c.name };
     });
     void changed(id);
-    return { ok: true, round };
+    await pushTo('betalda', id, round.name, round.round > 1 ? `Omgång ${round.round} är lottad.` : 'Lottningen är klar.');
+    return { ok: true, round: round.round };
   });
 
   // Gör om lottningen, så länge inga resultat har förts in.
   app.delete<{ Params: { id: string } }>('/:id/draw', { config: { access: { permission: 'competition.manage' } } }, async (req) => {
     const { session } = requireAuth(req);
     const id = uuidParam(req.params.id);
-    await withTx(sql, req.ipPrefix, async (tx) => {
+    await withTx(sql, req.ipSealed, async (tx) => {
       const [c] = await tx<CompetitionRow[]>`SELECT * FROM competitions WHERE id = ${id} FOR UPDATE`;
       if (!c) throw notFound('Tävlingen finns inte.');
       const [lastRow] = await tx<{ last: number | null }[]>`SELECT max(round) AS last FROM competition_matches WHERE competition_id = ${id}`;
@@ -336,7 +402,7 @@ export default async function competitionRoutes(app: FastifyInstance) {
         WHERE competition_id = ${id} AND round >= ${from} AND winner IS NOT NULL AND NOT is_bye`;
       if ((decidedRow?.decided ?? 0) > 0) throw new HttpError(409, 'har_resultat', 'Det finns redan resultat, så lottningen kan inte göras om.');
       await tx`DELETE FROM competition_matches WHERE competition_id = ${id} AND round >= ${from}`;
-      await audit(tx, { actorId: session.userId, action: 'tavling.lottning_borttagen', targetType: 'competition', targetId: id, after: { fromRound: from }, ip: req.ipPrefix });
+      await audit(tx, { actorId: session.userId, action: 'tavling.lottning_borttagen', targetType: 'competition', targetId: id, after: { fromRound: from }, ip: req.ipSealed });
     });
     void changed(id);
     return { ok: true };
@@ -346,7 +412,7 @@ export default async function competitionRoutes(app: FastifyInstance) {
     const { session } = requireAuth(req);
     const matchId = uuidParam(req.params.matchId);
     const b = parse(matchResultBody, req.body);
-    const comp = await withTx(sql, req.ipPrefix, async (tx) => {
+    const comp = await withTx(sql, req.ipSealed, async (tx) => {
       const [m] = await tx<(MatchRow & { competitionId: string })[]>`
         SELECT id, competition_id, round, position, entry_a, entry_b, is_bye, winner, score_a, score_b
         FROM competition_matches WHERE id = ${matchId} FOR UPDATE`;
@@ -363,7 +429,7 @@ export default async function competitionRoutes(app: FastifyInstance) {
       }
       await audit(tx, {
         actorId: session.userId, action: 'tavling.resultat', targetType: 'competition_match', targetId: matchId,
-        before: { winner: m.winner, scoreA: m.scoreA, scoreB: m.scoreB }, after: b, ip: req.ipPrefix,
+        before: { winner: m.winner, scoreA: m.scoreA, scoreB: m.scoreB }, after: b, ip: req.ipSealed,
       });
       return m.competitionId;
     });

@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { ExternalLink, Hourglass, MapPin } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { RACE_KEYS, useRaceReleases, when, type InfoList, type RaceRelease } from '@/lib/race';
+import { RACE_KEYS, useRaceReleases, when, type InfoList, type RaceRelease, type RaceScope } from '@/lib/race';
 
 const EMPTY: Record<InfoList, string> = {
   forare: 'Ingen plats släppt just nu. Den hamnar här så fort en administratör släpper den.',
@@ -10,21 +10,25 @@ const EMPTY: Record<InfoList, string> = {
   sasong: 'Ingen plats släppt just nu. Den hamnar här när den släpps till publiken.',
 };
 
-/** Var racet är, överst i Förarlista, Kvällslista och Säsongslista. Bara den senaste platsen gäller. */
-export function RacePanel({ list }: { list: InfoList }) {
-  const { data, isLoading } = useRaceReleases(list);
+/**
+ * Var racet är, överst i Förarlista, Kvällslista, Säsongslista och tävlingarnas infokanaler.
+ * Bara den senaste platsen gäller.
+ */
+export function RacePanel({ scope }: { scope: RaceScope }) {
+  const { data, isLoading } = useRaceReleases(scope);
   if (isLoading || !data) return null;
+  const empty = 'list' in scope ? EMPTY[scope.list] : 'Ingen plats släppt för tävlingen än. Den hamnar här så fort en administratör släpper den.';
   return (
     <section aria-label="Var racet är" className="shrink-0 border-b border-linje bg-panel px-5 py-3">
-      {data.upcoming ? <Upcoming list={list} publicAt={data.upcoming.publicAt} />
+      {data.upcoming ? <Upcoming scope={scope} publicAt={data.upcoming.publicAt} />
         : data.current ? <ReleaseCard r={data.current} />
-        : <p className="flex items-center gap-2 text-sm text-dampad"><MapPin size={15} aria-hidden />{EMPTY[list]}</p>}
+        : <p className="flex items-center gap-2 text-sm text-dampad"><MapPin size={15} aria-hidden />{empty}</p>}
     </section>
   );
 }
 
 /** Publiken: förarna har fått platsen, publiken får den strax. Räknar ner och hämtar platsen när tiden är ute. */
-function Upcoming({ list, publicAt }: { list: InfoList; publicAt: string }) {
+function Upcoming({ scope, publicAt }: { scope: RaceScope; publicAt: string }) {
   const qc = useQueryClient();
   const [now, setNow] = useState(() => Date.now());
   const at = new Date(publicAt).getTime();
@@ -35,8 +39,8 @@ function Upcoming({ list, publicAt }: { list: InfoList; publicAt: string }) {
   const left = Math.max(0, at - now);
   useEffect(() => {
     // Liveuppdateringen kommer från servern; det här är en reserv om den skulle missas.
-    if (left === 0) { const t = setTimeout(() => void qc.invalidateQueries({ queryKey: RACE_KEYS.list(list) }), 3000); return () => clearTimeout(t); }
-  }, [left === 0, list, qc]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (left === 0) { const t = setTimeout(() => void qc.invalidateQueries({ queryKey: RACE_KEYS.list(scope) }), 3000); return () => clearTimeout(t); }
+  }, [left === 0, scope, qc]); // eslint-disable-line react-hooks/exhaustive-deps
   const min = Math.floor(left / 60000);
   const sec = Math.floor((left % 60000) / 1000);
   return (

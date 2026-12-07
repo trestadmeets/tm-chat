@@ -7,7 +7,7 @@ import { ASSIGNABLE_ROLE_KEYS, PERMISSION_KEYS, VERIFICATION_ACTIONS, type Verif
  */
 export const username = z.string().trim().toLowerCase()
   .regex(/^[a-z0-9_.-]{3,32}$/, 'Användarnamnet får bara innehålla a–z, 0–9, _ . - och vara 3–32 tecken');
-export const password = z.string().min(12, 'Lösenordet måste vara minst 12 tecken').max(256);
+export const password = z.string().min(8, 'Lösenordet måste vara minst 8 tecken').max(256);
 /**
  * Alias: det enda namn som visas för andra i hela appen (chatt, tävlingar, leaderboards).
  * Kolumnen heter display_name av historiska skäl. Unikt i plattformen (index i databasen).
@@ -46,14 +46,18 @@ export const loginBody = z.object({
   username: z.string().trim().toLowerCase().min(1).max(64),
   password: z.string().min(1).max(256),
   totp: z.union([totpCode, recoveryCode]).optional(),
+  /** "Kom ihåg mig": inloggningen gäller i 30 dagar och förlängs när den används. */
+  remember: z.boolean().default(false),
 }).strict();
 
 export const registerBody = z.object({
-  invite: z.string().min(20).max(128),
+  /** Utan inbjudan om öppen registrering är påslagen. */
+  invite: z.string().min(20).max(128).optional(),
   username,
   displayName,
   email: z.string().trim().toLowerCase().email().max(254).optional(),
   password,
+  remember: z.boolean().default(false),
 }).strict().refine((b) => aliasDiffersFromUsername(b.displayName, b.username), {
   path: ['displayName'], message: 'Aliaset får inte vara samma som användarnamnet',
 });
@@ -181,6 +185,8 @@ export const createCompetitionBody = z.object({
   buyIn: kronor,
   serviceFeePercent: feePercent,
   maxEntries: z.number().int().min(1).max(10000).nullable().optional(),
+  /** Tävlingens info går även till publiken (Kvällslista och Säsongslista). Aldrig till förarna. */
+  infoToPublic: z.boolean().default(false),
 }).strict();
 export const updateCompetitionBody = z.object({
   name: competitionName.optional(),
@@ -190,6 +196,7 @@ export const updateCompetitionBody = z.object({
   maxEntries: z.number().int().min(1).max(10000).nullable().optional(),
   status: z.enum(['oppen', 'stangd', 'avslutad']).optional(),
   format: competitionFormat.optional(),
+  infoToPublic: z.boolean().optional(),
 }).strict();
 
 /** Registreringsnummer: bokstäver och siffror, mellanslag och bindestreck tas bort. */
@@ -243,7 +250,6 @@ export const EVENING_PART = { forare: 'Förare', deltagare: 'Deltagare' } as con
 export const EVENING_PARTICIPANT_STATUS = { anmald_av_admin: 'Anmäld', bekraftad: 'Bekräftad', reserv: 'Reserv', franvarande: 'Frånvarande' } as const;
 export const SEASON_STATUS = { kommande: 'Kommande', aktiv: 'Aktiv', avslutad: 'Avslutad' } as const;
 export const SEASON_PARTICIPANT_STATUS = { aktiv: 'Aktiv', inaktiv: 'Inaktiv' } as const;
-export const DRIVER_STATUS = { aktiv: 'Aktiv', vilande: 'Vilande', avstangd: 'Avstängd' } as const;
 
 const keys = <T extends Record<string, string>>(o: T) => Object.keys(o) as [keyof T & string, ...(keyof T & string)[]];
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Ange datum som ÅÅÅÅ-MM-DD')
@@ -302,25 +308,6 @@ export const updateSeasonParticipantBody = z.object({
   status: z.enum(keys(SEASON_PARTICIPANT_STATUS)).optional(), note: optText(300),
 }).strict();
 
-export const driverQuery = z.object({ q: z.string().trim().max(64).optional(), status: z.enum(keys(DRIVER_STATUS)).optional() }).strict();
-const plate = z.string().transform(normalizePlate).pipe(z.string().regex(/^[A-ZÅÄÖ0-9]{2,10}$/, 'Ange registreringsnumret med bokstäver och siffror'));
-export const createDriverBody = z.object({
-  userId: z.uuid(),
-  vehicle: z.string().trim().min(1, 'Ange bilmärke').max(60),
-  vehicleModel: z.string().trim().min(1, 'Ange modell').max(60),
-  regNumber: plate.nullable().optional(),
-  contact: optText(200),
-  status: z.enum(keys(DRIVER_STATUS)).default('aktiv'),
-}).strict();
-export const updateDriverBody = z.object({
-  vehicle: z.string().trim().min(1).max(60).optional(),
-  vehicleModel: z.string().trim().min(1).max(60).optional(),
-  regNumber: plate.nullable().optional(),
-  contact: optText(200),
-  status: z.enum(keys(DRIVER_STATUS)).optional(),
-}).strict();
-export const driverNoteBody = z.object({ body: z.string().trim().min(1, 'Skriv något').max(2000) }).strict();
-
 // ─────────── Race hub ───────────
 /** Bara riktiga Google Maps-länkar, över https. Inga andra adresser kan smygas in som "karta". */
 const MAPS_HOSTS = ['www.google.com', 'google.com', 'maps.google.com', 'www.google.se', 'google.se', 'maps.google.se', 'maps.app.goo.gl', 'goo.gl'];
@@ -346,8 +333,20 @@ export const RACE_DELAY_MAX = 240;
 export const raceReleaseBody = z.object({
   locationId: z.string().uuid(),
   delayMinutes: z.number().int().min(0).max(RACE_DELAY_MAX, `Högst ${RACE_DELAY_MAX} minuter`),
+  /** Utskick från en tävling: visas bara i tävlingens infokanal. */
+  competitionId: z.string().uuid().optional(),
 }).strict();
-export const raceListQuery = z.object({ list: z.enum(['forare', 'kvall', 'sasong']) }).strict();
+export const raceListQuery = z.union([
+  z.object({ list: z.enum(['forare', 'kvall', 'sasong']) }).strict(),
+  z.object({ competition: z.string().uuid() }).strict(),
+]);
+export const raceHistoryQuery = z.object({ competition: z.string().uuid().optional() }).strict();
+/** Ett stoppat läckförsök. Bara vad för slags platsuppgift och var – aldrig texten. */
+export const leakAttemptBody = z.object({
+  kind: z.enum(['kartlank', 'koordinater', 'plats']),
+  where: z.enum(['kanal', 'grupp', 'dm']),
+  channelId: z.string().uuid().optional(),
+}).strict();
 
 // ─────────── Wipe ───────────
 export const wipeBody = z.object({
@@ -356,3 +355,17 @@ export const wipeBody = z.object({
   /** Ny MFA-kod från administratörens app. */
   code: z.string().trim().min(6).max(32),
 }).strict();
+
+// ─────────── Pushnotiser ───────────
+const b64url = z.string().regex(/^[A-Za-z0-9_-]+=*$/);
+export const pushSubscribeBody = z.object({
+  endpoint: z.string().url().max(1024),
+  keys: z.object({ p256dh: b64url.min(40).max(200), auth: b64url.min(10).max(100) }).strict(),
+  /** T.ex. "iPhone" eller "Android". Bara för listan över enheter. */
+  device: z.string().trim().max(60).optional(),
+}).strict();
+export const pushUnsubscribeBody = z.object({ endpoint: z.string().url().max(1024) }).strict();
+export const notificationSettingsBody = z.object({
+  platser: z.boolean(), polis: z.boolean(), tavling: z.boolean(),
+  dm: z.boolean(), grupper: z.boolean(), infokanaler: z.boolean(), kanaler: z.boolean(),
+}).partial().strict();

@@ -19,6 +19,18 @@ const schema = z.object({
   // ENDAST FÖR LOKAL TESTNING: snabbinloggning som valfritt testkonto, utan lösenord och tvåsteg.
   // Fungerar bara med NODE_ENV=development och vägrar starta med en https-adress (dvs. en riktig server).
   DEV_SNABBINLOGGNING: z.enum(['på', 'av']).default('av'),
+  // Vem som helst kan skapa ett konto utan inbjudan. Kontot ser ingenting förrän en administratör
+  // har verifierat personen fysiskt. Sätt till av för att bara tillåta inbjudningar.
+  OPPEN_REGISTRERING: z.enum(['på', 'av']).default('på'),
+  /** Anrop per minut och IP-adress. I utvecklingsmiljön delar alla testwebbläsare samma adress. */
+  // Pushnotiser (Web Push). Skapa nycklarna med: pnpm --filter @tm/api vapid. Utan dem är push avstängt.
+  VAPID_PUBLIC_KEY: z.string().regex(/^[A-Za-z0-9_-]{80,100}$/).optional(),
+  VAPID_PRIVATE_KEY: z.string().regex(/^[A-Za-z0-9_-]{40,50}$/).optional(),
+  /** Kontaktadress till den som driver servern, för pushtjänsterna (mailto: eller https:). Standard: PUBLIC_ORIGIN. */
+  VAPID_SUBJECT: z.string().regex(/^(mailto:|https:\/\/)/).optional(),
+  // Synapse skickar chattens händelser hit (appservice), så att API:t kan skicka notiser om nya meddelanden.
+  MATRIX_HS_TOKEN: z.string().min(32).optional(),
+  ANROP_PER_MINUT: z.coerce.number().int().min(10).max(100000).default(300),
 });
 
 export type Config = z.infer<typeof schema> & { isProd: boolean; cookieName: string; secureCookies: boolean };

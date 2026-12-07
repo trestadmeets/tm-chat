@@ -1,6 +1,7 @@
 import { loadConfig } from './config';
 import { buildApp, createDeps } from './app';
 import { expireReservations } from './routes/competitions';
+import { sealLegacyIps } from './services/ip';
 
 const config = loadConfig();
 const deps = createDeps(config);
@@ -14,6 +15,11 @@ const close = async () => {
 };
 process.on('SIGTERM', close);
 process.on('SIGINT', close);
+
+// IP-nät från före krypteringen krypteras en gång.
+void sealLegacyIps(deps.sql, deps.cipher)
+  .then((n) => { if (n) app.log.info(`Krypterade ${n} äldre IP-nät i loggarna`); })
+  .catch((err) => app.log.error({ err }, 'Kunde inte kryptera äldre IP-nät'));
 
 await app.listen({ port: config.API_PORT, host: config.API_HOST });
 

@@ -1,5 +1,6 @@
 // Tävling från början till slut: admin öppnar ett event, förare anmäler sig och får en QR-kod,
 // crew skannar koden och godkänner eller nekar. Prispotten uppdateras live hos alla.
+// Den som har betalat kan läsa tävlingens infokanal, där bara admin skriver.
 // Kör mot en nyåterställd utvecklingsmiljö (pnpm dev:reset).
 const crypto = require('node:crypto');
 const { chromium } = require('playwright');
@@ -33,6 +34,14 @@ async function login(browser, username, viewport) {
   await page.getByRole('button', { name: 'Logga in' }).click();
   await page.waitForURL((u) => !u.pathname.startsWith('/logga-in'));
   return page;
+}
+
+/** Första gången i chatten: skapa återställningsnyckel. */
+async function setupKeys(page) {
+  await page.getByRole('button', { name: 'Skapa återställningsnyckel' }).click({ timeout: 60000 });
+  await page.getByTestId('aterstallningsnyckel').waitFor({ timeout: 60000 });
+  await page.getByText('Jag har sparat nyckeln på ett säkert ställe.').click();
+  await page.getByRole('button', { name: 'Fortsätt till chatten' }).click();
 }
 
 async function crewScan(admin, code) {
@@ -79,6 +88,8 @@ async function join(page, carMake, carModel, regPlate) {
   await admin.screenshot({ path: S + '01-nytt-event.png' });
   await admin.getByRole('button', { name: 'Öppna eventet' }).click();
   await admin.waitForURL(/\/admin\/tavlingar\/[0-9a-f-]{36}$/);
+  const compAdminUrl = admin.url();
+  const compUrl = compAdminUrl.replace('/admin/tavlingar/', '/tavlingar/');
   await admin.getByRole('heading', { name }).waitFor();
   log('Admin öppnade eventet med buy-in 300 kr och 10 % serviceavgift: OK');
 
@@ -195,6 +206,132 @@ async function join(page, carMake, carModel, regPlate) {
   await erik.screenshot({ path: S + '09-arets.png' });
   log('Årets leaderboard visar Nattugglan med 100 poäng: OK');
 
+  // ── Tävlingens infokanal: de som har betalat läser, admin skriver. Publiken ser den inte. ──
+  await erik.goto(compUrl);
+  const channelLink = erik.getByTestId('tavlingskanal');
+  await channelLink.waitFor({ timeout: 15000 });
+  const channelHref = await channelLink.getAttribute('href');
+  const kalle = await login(browser, 'kalle');
+  const kalleSees = await kalle.evaluate(async (n) => (await (await fetch('/api/channels')).json()).categories
+    .some((c) => c.channels.some((ch) => ch.name === n)), name);
+  if (kalleSees) fail('Publiken ser infokanalen');
+  await admin.goto(`${BASE}${channelHref}`);
+  await setupKeys(admin);
+  await admin.waitForSelector('textarea#meddelande', { timeout: 60000 });
+  await channelLink.click();
+  await setupKeys(erik);
+  await erik.waitForSelector(`h1:has-text("${name}")`, { timeout: 60000 });
+  const info = `Samling vid porten 20:45 ${Date.now()}`;
+  await admin.locator('textarea#meddelande').fill(info);
+  await admin.keyboard.press('Enter');
+  await erik.waitForSelector(`text=${info}`, { timeout: 60000 });
+  if (await erik.locator('textarea#meddelande').count()) fail('Föraren kan skriva i infokanalen');
+  await erik.screenshot({ path: S + '08-infokanal.png' });
+  log('Infokanalen: betald förare läser, admin skriver, publiken ser den inte: OK');
+
+  // Admin kryssar i "publiken": Kalle får kanalen i sin kanallista direkt.
+  await admin.goto(compAdminUrl);
+  await admin.getByRole('button', { name: 'Ändra' }).first().click();
+  await admin.getByLabel('Skicka även till publiken (Kvällslista och Säsongslista)').check();
+  await admin.getByRole('button', { name: 'Spara ändringar' }).click();
+  await kalle.getByRole('link', { name: new RegExp(name) }).waitFor({ timeout: 15000 });
+  await kalle.screenshot({ path: S + '09-publik-ser-kanalen.png' });
+  log('Med "Skicka även till publiken" ser Kvällslista kanalen: OK');
+
+  // ── Platsutskick från eventet: hamnar bara i tävlingskanalen ──
+  await admin.goto(compAdminUrl);
+  await admin.getByRole('button', { name: 'Ny plats' }).click();
+  await admin.getByRole('dialog').getByRole('button', { name: /^GKN/ }).click();
+  await admin.getByTestId('vem-far-platsen').getByText('i Kvällslista och i Säsongslista', { exact: false }).waitFor();
+  await admin.screenshot({ path: S + '10-ny-plats.png' });
+  await admin.getByRole('button', { name: 'Släpp för deltagare och publik direkt' }).click();
+  await admin.getByText('Gäller nu. Publiken ser den.').waitFor({ timeout: 15000 });
+  await erik.goto(`${BASE}${channelHref}`);
+  const panel = erik.getByRole('region', { name: 'Var racet är' });
+  await panel.getByText('Exempelvägen 1, Trestad').waitFor({ timeout: 15000 });
+  await erik.screenshot({ path: S + '11-plats-i-kanalen.png' });
+  // Inte i Förarlista.
+  const forarlista = await erik.evaluate(async () => (await (await fetch('/api/race/releases?list=forare')).json()).current);
+  if (forarlista && forarlista.name === 'GKN') fail('Tävlingens plats syns i Förarlista');
+  // Publiken (Kvällslista) ser den, eftersom rutan för publiken är ikryssad.
+  const kvallPlats = await kalle.evaluate(async () => (await (await fetch('/api/race/releases?list=kvall')).json()).current);
+  if (!kvallPlats || kvallPlats.name !== 'GKN') fail('Tävlingens plats syns inte i Kvällslista fast publiken är ikryssad');
+  log('Ny plats från eventet: tävlingskanalen och Kvällslista, aldrig Förarlista: OK');
+
+  // ── Läckskyddet: platsen kan inte skrivas i en allmän kanal eller ett direktmeddelande ──
+  // Erik har mobilstorlek här, så kanallistan är dold. Gå direkt till kanalen.
+  const fordon = await erik.evaluate(async () => (await (await fetch('/api/channels')).json()).categories.flatMap((c) => c.channels).find((c) => c.name === 'Fordonsfrågor').id);
+  await erik.goto(`${BASE}/kanal/${fordon}`);
+  await erik.waitForSelector('textarea#meddelande', { timeout: 60000 });
+  for (const [text, why] of [
+    ['Vi kör på GKN ikväll', 'Meddelandet nämner en plats som har släppts.'],
+    ['Adressen är exempelvägen 1', 'Meddelandet nämner en plats som har släppts.'],
+    ['kolla https://maps.app.goo.gl/annan123', 'Meddelandet innehåller en kartlänk.'],
+    ['vi ses på 57.7089, 11.9746', 'Meddelandet innehåller koordinater.'],
+  ]) {
+    await erik.locator('textarea#meddelande').fill(text);
+    await erik.keyboard.press('Enter');
+    await erik.getByTestId('platslacka').getByText(why).waitFor();
+    if ((await erik.locator('textarea#meddelande').inputValue()) !== text) fail('Texten försvann ur rutan');
+    if (await erik.locator('[data-event-id^="$"]', { hasText: text }).count()) fail(`Skickades ändå: ${text}`);
+  }
+  await erik.screenshot({ path: S + '12-lackskydd.png' });
+  const okText = `Vem kommer ikväll ${Date.now()}?`;
+  await erik.locator('textarea#meddelande').fill(okText);
+  await erik.keyboard.press('Enter');
+  await erik.locator('[data-event-id^="$"]', { hasText: okText }).waitFor({ timeout: 30000 });
+  log('Läckskyddet stoppar platsnamn, adress, kartlänk och koordinater i allmänna kanaler, vanliga meddelanden går fram: OK');
+
+  await erik.getByRole('button', { name: 'Öppna menyn' }).click();
+  await erik.getByRole('button', { name: 'Nytt meddelande' }).click();
+  await erik.getByPlaceholder('Sök på namn eller användarnamn').fill('Säsongaren');
+  await erik.getByRole('button', { name: /Säsongaren/ }).click();
+  await erik.waitForURL(/\/samtal\//);
+  await erik.locator('textarea#meddelande').fill('Hamnen eller GKN?');
+  await erik.keyboard.press('Enter');
+  await erik.getByTestId('platslacka').waitFor();
+  if (await erik.getByTestId('vantande').count()) fail('Platsen lades i kö för att skickas');
+  log('Läckskyddet gäller också direktmeddelanden: OK');
+
+  // ── Administratörer är undantagna från läckskyddet ──
+  const fordonAdmin = await admin.evaluate(async () => (await (await fetch('/api/channels')).json()).categories.flatMap((c) => c.channels).find((c) => c.name === 'Fordonsfrågor').id);
+  await admin.goto(`${BASE}/kanal/${fordonAdmin}`);
+  await admin.waitForSelector('textarea#meddelande', { timeout: 60000 });
+  const manual = `GKN Exempelvägen 1 https://maps.app.goo.gl/exempelGKN 57.7089, 11.9746 (${Date.now()})`;
+  await admin.locator('textarea#meddelande').fill(manual);
+  await admin.keyboard.press('Enter');
+  await admin.locator('[data-event-id^="$"]', { hasText: manual }).waitFor({ timeout: 30000 });
+  if (await admin.getByTestId('platslacka').count()) fail('Läckskyddet stoppade administratören');
+  log('Administratören kan dela plats, kartlänk och koordinater för hand: OK');
+
+  // ── POLIS-larm: en knapp, bilden går till alla infokanaler ──
+  // Publiken (Kalle) har chatten igång innan larmet går, så att hans enhet får nyckeln.
+  const kvall = await kalle.evaluate(async () => (await (await fetch('/api/channels')).json()).categories.flatMap((c) => c.channels).find((c) => c.infoList === 'kvall').id);
+  await kalle.goto(`${BASE}/kanal/${kvall}`);
+  await setupKeys(kalle);
+  await kalle.getByRole('heading', { name: 'Kvällslista' }).waitFor({ timeout: 60000 });
+  if (await kalle.getByTestId('polis-knapp').count()) fail('Publiken har POLIS-knappen');
+  await erik.goto(`${BASE}${channelHref}`);
+  await erik.getByRole('region', { name: 'Var racet är' }).waitFor({ timeout: 30000 });
+  if (await erik.getByTestId('polis-knapp').count()) fail('Föraren har POLIS-knappen');
+  await admin.goto(`${BASE}${channelHref}`);
+  await admin.getByTestId('polis-knapp').click();
+  const larm = admin.getByRole('dialog');
+  const targets = larm.getByRole('list', { name: 'Kanaler som får larmet' });
+  for (const ch of ['Förarlista', 'Kvällslista', 'Säsongslista', name]) await targets.getByText(ch, { exact: true }).waitFor();
+  if (await targets.getByText('Fordonsfrågor').count()) fail('Larmet går till en allmän kanal');
+  await admin.screenshot({ path: S + '13-polis.png' });
+  await larm.getByRole('button', { name: 'Skicka POLIS-larm' }).click();
+  await larm.getByRole('button', { name: 'Klar' }).waitFor({ timeout: 60000 });
+  if (await larm.getByLabel('Kunde inte skickas').count()) fail('Larmet kom inte fram till alla kanaler');
+  await larm.getByRole('button', { name: 'Klar' }).click();
+  // Föraren ser bilden i tävlingskanalen, publiken i Kvällslista.
+  await erik.reload();
+  await erik.getByTestId('bilaga-bild').first().waitFor({ timeout: 60000 });
+  await erik.screenshot({ path: S + '14-polis-hos-foraren.png' });
+  await kalle.getByTestId('bilaga-bild').first().waitFor({ timeout: 60000 });
+  log('POLIS-larmet gick till Förarlista, Kvällslista, Säsongslista och tävlingskanalen, inte till allmänna kanaler: OK');
+
   // ── Johan: verifierad men inte förare – ser inga tävlingar ──
   const johan = await login(browser, 'johan');
   if (await johan.getByRole('link', { name: 'Tävlingar' }).count()) fail('Johan ser Tävlingar utan förarroll');
@@ -202,7 +339,7 @@ async function join(page, carMake, carModel, regPlate) {
   if (status !== 403) fail(`/api/competitions gav ${status} för johan`);
   log('Utan förarroll syns inga tävlingar, inte heller via API:t: OK');
 
-  for (const p of [admin, erik, sara, johan]) if (p.errors.length) log('Sidfel:', p.errors.slice(0, 3));
+  for (const p of [admin, erik, sara, johan, kalle]) if (p.errors.length) log('Sidfel:', p.errors.slice(0, 3));
   await browser.close();
   log('Klart.');
 })().catch((e) => { console.error(e); process.exit(1); });

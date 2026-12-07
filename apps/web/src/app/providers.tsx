@@ -1,6 +1,7 @@
 'use client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { startPwa } from '@/lib/pwa';
 import { setNonce } from 'get-nonce';
 import { ApiError } from '@/lib/api';
 
@@ -15,5 +16,7 @@ export function Providers({ children, nonce }: { children: ReactNode; nonce?: st
       },
     },
   }));
+  // Service workern (pushnotiser) och appläget.
+  useEffect(() => { startPwa(); }, []);
   return <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
 }

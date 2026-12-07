@@ -56,10 +56,10 @@ export default async function usersRoutes(app: FastifyInstance) {
     const b = parse(adminCreateUserBody, req.body);
     const tempPassword = temporaryPassword();
     const passwordHash = await hashPassword(tempPassword);
-    const id = await withTx(sql, req.ipPrefix, async (tx) => {
+    const id = await withTx(sql, req.ipSealed, async (tx) => {
       if ((await tx`SELECT 1 FROM users WHERE username = ${b.username}`).length) throw conflict('Användarnamnet är upptaget.');
       const id = await createAccount(tx, { ...b, passwordHash, mustChangePassword: true });
-      await audit(tx, { actorId: session.userId, action: 'konto.skapat_av_admin', targetUserId: id, after: { username: b.username }, ip: req.ipPrefix });
+      await audit(tx, { actorId: session.userId, action: 'konto.skapat_av_admin', targetUserId: id, after: { username: b.username }, ip: req.ipSealed });
       return id;
     });
     return reply.status(201).send({ id, temporaryPassword: tempPassword });
@@ -118,7 +118,7 @@ export default async function usersRoutes(app: FastifyInstance) {
     const { session } = requireAuth(req);
     const id = uuidParam(req.params.id);
     const b = parse(adminUpdateUserBody, req.body);
-    await withTx(sql, req.ipPrefix, async (tx) => {
+    await withTx(sql, req.ipSealed, async (tx) => {
       await lockTarget(tx, session.userId, id);
       const [before] = await tx`SELECT u.email, p.display_name FROM users u JOIN user_profiles p ON p.user_id = u.id WHERE u.id = ${id}`;
       if (b.displayName !== undefined) {
@@ -129,7 +129,7 @@ export default async function usersRoutes(app: FastifyInstance) {
         await tx`UPDATE user_profiles SET display_name = ${b.displayName} WHERE user_id = ${id}`;
       }
       if (b.email !== undefined) await tx`UPDATE users SET email = ${b.email} WHERE id = ${id}`;
-      await audit(tx, { actorId: session.userId, action: 'konto.uppgifter_andrade', targetUserId: id, before, after: b, ip: req.ipPrefix });
+      await audit(tx, { actorId: session.userId, action: 'konto.uppgifter_andrade', targetUserId: id, before, after: b, ip: req.ipSealed });
     });
     return { ok: true };
   });
@@ -140,7 +140,7 @@ export default async function usersRoutes(app: FastifyInstance) {
       const { session } = requireAuth(req);
       const id = uuidParam(req.params.id);
       const b = parse(reasonBody, req.body);
-      await withTx(sql, req.ipPrefix, async (tx) => {
+      await withTx(sql, req.ipSealed, async (tx) => {
         const t = await lockTarget(tx, session.userId, id);
         if (path === 'reactivate') {
           if (t.status !== 'inaktiverad') throw conflict('Kontot är inte inaktiverat.');
@@ -161,7 +161,7 @@ export default async function usersRoutes(app: FastifyInstance) {
           await revokeAllSessions(tx, id);
         }
         const action = { deactivate: 'konto.inaktiverat', reactivate: 'konto.ateraktiverat', delete: 'konto.raderat' }[path];
-        await audit(tx, { actorId: session.userId, action, targetUserId: id, before: { status: t.status }, after: { orsak: b.reason ?? null }, ip: req.ipPrefix });
+        await audit(tx, { actorId: session.userId, action, targetUserId: id, before: { status: t.status }, after: { orsak: b.reason ?? null }, ip: req.ipSealed });
       });
       await events.toUser(id, { type: 'account.disabled' }).catch(() => {});
       return { ok: true };
@@ -173,10 +173,10 @@ export default async function usersRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/:id/sessions/revoke', { config: { access: { permission: 'user.manage' } } }, async (req) => {
     const { session } = requireAuth(req);
     const id = uuidParam(req.params.id);
-    await withTx(sql, req.ipPrefix, async (tx) => {
+    await withTx(sql, req.ipSealed, async (tx) => {
       await lockTarget(tx, session.userId, id);
       await revokeAllSessions(tx, id);
-      await audit(tx, { actorId: session.userId, action: 'konto.sessioner_aterkallade', targetUserId: id, ip: req.ipPrefix });
+      await audit(tx, { actorId: session.userId, action: 'konto.sessioner_aterkallade', targetUserId: id, ip: req.ipSealed });
     });
     await events.toUser(id, { type: 'session.revoked' }).catch(() => {});
     return { ok: true };
@@ -188,7 +188,7 @@ export default async function usersRoutes(app: FastifyInstance) {
     const id = uuidParam(req.params.id);
     const b = parse(verificationBody, req.body);
     const to = VERIFICATION_ACTIONS[b.action].to;
-    await withTx(sql, req.ipPrefix, async (tx) => {
+    await withTx(sql, req.ipSealed, async (tx) => {
       const t = await lockTarget(tx, session.userId, id);
       if (t.status !== 'aktiv') throw conflict('Kontot är inte aktivt.');
       if (!ALLOWED_FROM[b.action].includes(t.verification)) {
@@ -221,7 +221,7 @@ export default async function usersRoutes(app: FastifyInstance) {
     if (!role.assignPermission || !eff.permissions.includes(role.assignPermission)) {
       throw forbidden(`Du saknar behörighet att tilldela ${role.name}.`);
     }
-    await withTx(sql, req.ipPrefix, async (tx) => {
+    await withTx(sql, req.ipSealed, async (tx) => {
       const t = await lockTarget(tx, session.userId, id);
       if (t.status !== 'aktiv') throw conflict('Roller kan bara tilldelas aktiva konton.');
       if (role.requiresVerification && t.verification !== 'verifierad') {
@@ -246,7 +246,7 @@ export default async function usersRoutes(app: FastifyInstance) {
     if (!role || !role.assignPermission) throw notFound('Rollen finns inte eller kan inte tas bort.');
     if (!eff.permissions.includes(role.assignPermission)) throw forbidden(`Du saknar behörighet att ta bort ${role.name}.`);
     const b = parse(reasonBody, req.body);
-    await withTx(sql, req.ipPrefix, async (tx) => {
+    await withTx(sql, req.ipSealed, async (tx) => {
       await lockTarget(tx, session.userId, id);
       if (key === 'superadmin') await assertNotLastSuperadmin(tx, id);
       const r = await tx`UPDATE user_roles ur SET revoked_at = now(), revoked_by = ${session.userId}, revoke_reason = ${b.reason ?? null}
@@ -263,7 +263,7 @@ export default async function usersRoutes(app: FastifyInstance) {
     const { session, eff } = requireAuth(req);
     const id = uuidParam(req.params.id);
     const b = parse(overrideBody, req.body);
-    await withTx(sql, req.ipPrefix, async (tx) => {
+    await withTx(sql, req.ipSealed, async (tx) => {
       await lockTarget(tx, session.userId, id);
       if (b.effect === 'allow') {
         const [p] = await tx<{ grantRank: number }[]>`SELECT grant_rank FROM permissions WHERE key = ${b.permission}`;
@@ -284,7 +284,7 @@ export default async function usersRoutes(app: FastifyInstance) {
   app.delete<{ Params: { id: string; permission: string } }>('/:id/overrides/:permission', { config: { access: { permission: 'permission.override.manage' } } }, async (req) => {
     const { session } = requireAuth(req);
     const id = uuidParam(req.params.id);
-    await withTx(sql, req.ipPrefix, async (tx) => {
+    await withTx(sql, req.ipSealed, async (tx) => {
       await lockTarget(tx, session.userId, id);
       const r = await tx`UPDATE user_permission_overrides o SET revoked_at = now(), revoked_by = ${session.userId}
                          FROM permissions p WHERE p.id = o.permission_id AND p.key = ${req.params.permission}

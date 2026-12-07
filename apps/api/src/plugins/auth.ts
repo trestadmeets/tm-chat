@@ -2,7 +2,7 @@ import fp from 'fastify-plugin';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Permission } from '@tm/shared';
 import { PERMISSIONS } from '@tm/shared';
-import { findSession, touchSession, type SessionRow } from '../services/sessions';
+import { findSession, sessionCookieOptions, touchSession, type SessionRow } from '../services/sessions';
 import { MFA_REQUIRED_RANK, type Effective } from '../services/permissions';
 import { forbidden, HttpError, unauthorized } from '../errors';
 import { ipPrefix, safeEqual } from '../crypto';
@@ -25,7 +25,8 @@ declare module 'fastify' {
   }
   interface FastifyRequest {
     auth: { session: SessionRow; eff: Effective } | null;
-    ipPrefix: string | null;
+    /** Klientens IP-nät (/24 eller /48), krypterat. Klartext lämnar aldrig minnet. */
+    ipSealed: Buffer | null;
   }
 }
 
@@ -36,7 +37,7 @@ export default fp(async function authPlugin(app: FastifyInstance) {
   const routes: RegisteredRoute[] = [];
   app.decorate('registeredRoutes', routes);
   app.decorateRequest('auth', null);
-  app.decorateRequest('ipPrefix', null);
+  app.decorateRequest('ipSealed', null);
 
   app.addHook('onRoute', (route) => {
     const access = route.config?.access;
@@ -52,7 +53,8 @@ export default fp(async function authPlugin(app: FastifyInstance) {
   });
 
   app.addHook('onRequest', async (req: FastifyRequest, reply: FastifyReply) => {
-    req.ipPrefix = ipPrefix(req.ip);
+    const net = ipPrefix(req.ip);
+    req.ipSealed = net ? app.deps.cipher.encrypt(net) : null;
     const access = req.routeOptions.config?.access;
     if (!access) {
       // Okänd route (404) – inget att skydda, men aldrig en öppning.
@@ -73,7 +75,9 @@ export default fp(async function authPlugin(app: FastifyInstance) {
       if (session && session.status === 'aktiv') {
         const eff = await permissionService.get(session.userId, session.permVersion);
         req.auth = { session, eff };
-        void touchSession(app.sql, session).catch(() => {});
+        // En ihågkommen session förlängs, och kakan med den.
+        const extended = await touchSession(app.sql, session).catch(() => false);
+        if (extended) reply.setCookie(cfg.cookieName, token, sessionCookieOptions(cfg.secureCookies, true));
       } else {
         reply.clearCookie(cfg.cookieName, { path: '/' });
       }
