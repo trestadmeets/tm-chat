@@ -20,6 +20,8 @@ export function PollView({ content, sender }: { content: PollContent; sender: st
   const [stage, setStage] = useState<'biljett' | 'vantar' | 'skickar' | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [pending, setPending] = useState(false);
+  // Två steg: välj, sedan bekräfta. En röst kan inte ändras, så ett felklick ska inte räcka.
+  const [confirming, setConfirming] = useState(false);
   const groupName = useId();
 
   // En röst som inte hann skickas (t.ex. sidan laddades om under pausen) skickas nu.
@@ -51,6 +53,7 @@ export function PollView({ content, sender }: { content: PollContent; sender: st
 
   async function vote() {
     if (!poll || choice === null) return;
+    setConfirming(false);
     setError(null);
     try {
       await castVote(poll, content, choice, setStage);
@@ -102,7 +105,7 @@ export function PollView({ content, sender }: { content: PollContent; sender: st
           })}
         </ol>
       ) : (
-        <fieldset className="grid gap-1 px-2 py-2" disabled={!poll?.open || busy || voted}>
+        <fieldset className="grid gap-1 px-2 py-2" disabled={!poll?.open || busy || voted || confirming}>
           <legend className="sr-only">Välj ett alternativ</legend>
           {content.options.map((o, i) => (
             <label key={i} className={cx('flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 hover:bg-upphojd', choice === i && 'bg-upphojd')}>
@@ -113,6 +116,17 @@ export function PollView({ content, sender }: { content: PollContent; sender: st
         </fieldset>
       )}
 
+      {confirming && choice !== null ? (
+        <div role="alertdialog" aria-labelledby={`${groupName}-bekrafta`} className="mx-2 mb-2 rounded-md border border-natrium/40 bg-natrium/10 px-3 py-2.5">
+          <p id={`${groupName}-bekrafta`} className="text-sm">
+            Rösta på <span className="font-semibold">{content.options[choice]}</span>? Rösten är anonym och kan inte ändras efteråt.
+          </p>
+          <div className="mt-2 flex justify-end gap-2">
+            <Button size="sm" variant="spok" onClick={() => setConfirming(false)}>Avbryt</Button>
+            <Button size="sm" variant="primar" autoFocus onClick={() => void vote()}>Bekräfta röst</Button>
+          </div>
+        </div>
+      ) : null}
       {error ? <div className="px-4 pb-2"><ErrorBox error={error} /></div> : null}
 
       <footer className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-linje px-4 py-2.5 text-sm text-dampad">
@@ -120,8 +134,8 @@ export function PollView({ content, sender }: { content: PollContent; sender: st
         {poll ? <span data-testid="omrostning-antal">{votesLabel(poll.ballotCount)}</span> : null}
         {poll ? <span>{poll.open ? `Stänger ${closesLabel(new Date(poll.closesAt))}` : 'Stängd'}</span> : null}
         <span className="ml-auto flex items-center gap-2">
-          {poll?.open && !voted && !showResults ? (
-            <Button size="sm" variant="primar" disabled={choice === null} busy={busy} onClick={() => void vote()}>
+          {poll?.open && !voted && !showResults && !confirming ? (
+            <Button size="sm" variant="primar" disabled={choice === null} busy={busy} onClick={() => setConfirming(true)}>
               {stage === 'biljett' ? 'Hämtar röstbiljett' : stage === 'vantar' || stage === 'skickar' ? 'Skickar anonymt' : 'Rösta'}
             </Button>
           ) : null}

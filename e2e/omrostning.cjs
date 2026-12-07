@@ -59,6 +59,10 @@ async function vote(page, q, option) {
   await c.waitFor({ timeout: 30000 });
   await c.getByRole('radio', { name: option }).check();
   await c.getByRole('button', { name: 'Rösta' }).click();
+  // Ett felklick räcker inte: rösten måste bekräftas.
+  await c.getByRole('alertdialog').getByText(option).waitFor();
+  if (await c.getByText('Du har röstat').count()) fail('Rösten skickades utan bekräftelse');
+  await c.getByRole('button', { name: 'Bekräfta röst' }).click();
   await c.getByText('Du har röstat').waitFor({ timeout: 30000 });
 }
 
@@ -84,10 +88,10 @@ let pages = {};
   if (await erik.getByRole('button', { name: 'Skapa omröstning' }).count()) fail('Erik kan skapa omröstningar');
   await admin.getByRole('button', { name: 'Skapa omröstning' }).click();
   await admin.getByLabel('Fråga').fill(question);
-  await admin.getByLabel('Alternativ 1').fill(options[0]);
-  await admin.getByLabel('Alternativ 2').fill(options[1]);
+  await admin.getByRole('textbox', { name: 'Alternativ 1' }).fill(options[0]);
+  await admin.getByRole('textbox', { name: 'Alternativ 2' }).fill(options[1]);
   await admin.getByRole('button', { name: 'Lägg till alternativ' }).click();
-  await admin.getByLabel('Alternativ 3').fill(options[2]);
+  await admin.getByRole('textbox', { name: 'Alternativ 3' }).fill(options[2]);
   await admin.screenshot({ path: S + '01-skapa.png' });
   await admin.getByRole('dialog').getByRole('button', { name: 'Skapa omröstning' }).click();
   await card(admin, question).waitFor({ timeout: 30000 });
@@ -95,7 +99,13 @@ let pages = {};
 
   // ── Röster ──
   await card(erik, question).waitFor({ timeout: 30000 });
-  await erik.screenshot({ path: S + '02-rosta.png' });
+  // Avbryt: inget skickas, och man kan välja om.
+  await card(erik, question).getByRole('radio', { name: options[0] }).check();
+  await card(erik, question).getByRole('button', { name: 'Rösta' }).click();
+  await erik.screenshot({ path: S + '02-bekrafta.png' });
+  await card(erik, question).getByRole('alertdialog').getByRole('button', { name: 'Avbryt' }).click();
+  if (ballotRequests.length) fail('En röst skickades trots att den avbröts');
+  log('Rösten måste bekräftas, och avbryt skickar inget: OK');
   await Promise.all([vote(erik, question, options[1]), vote(johan, question, options[1]), vote(admin, question, options[2])]);
   for (const p of [admin, erik, johan]) {
     await card(p, question).getByTestId('omrostning-antal').filter({ hasText: '3 röster' }).waitFor({ timeout: 30000 });
@@ -115,7 +125,7 @@ let pages = {};
   const [poll] = await adb`SELECT id FROM polls ORDER BY created_at DESC LIMIT 1`;
   const ballots = await adb`SELECT * FROM poll_ballots WHERE poll_id = ${poll.id}`;
   if (ballots.length !== 3) fail(`Databasen har ${ballots.length} röster`);
-  for (const b of ballots) if (Object.keys(b).some((k) => /user|created|ts|ip/.test(k))) fail(`Rösten har fältet ${Object.keys(b)}`);
+  for (const b of ballots) if (Object.keys(b).sort().join() !== 'ciphertext,iv,poll_id,token_hash') fail(`Rösten har fälten ${Object.keys(b)}`);
   const dump = JSON.stringify(await adb`SELECT * FROM polls WHERE id = ${poll.id}`) + JSON.stringify(ballots)
     + JSON.stringify(await adb`SELECT * FROM audit_log WHERE after->>'pollId' = ${poll.id}`);
   for (const s of [question, ...options]) if (dump.includes(s)) fail(`API-databasen har klartext: ${s}`);
