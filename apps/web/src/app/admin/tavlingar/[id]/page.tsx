@@ -6,7 +6,8 @@ import { ArrowLeft, Pencil, Shuffle, Undo2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
 import { dateTime } from '@/lib/text';
-import { Button, Dialog, Empty, ErrorBox, Field, Input, PageHeader, cx } from '@/components/ui';
+import { Button, Dialog, Empty, ErrorBox, PageHeader, cx } from '@/components/ui';
+import { POINTS_PER_WIN } from '@tm/shared';
 import { CompetitionBoard } from '@/components/CompetitionBoard';
 import { CompetitionForm } from '@/components/admin/CompetitionForm';
 import { PaymentScannerButton } from '@/components/admin/PaymentScanner';
@@ -171,47 +172,33 @@ function Heats({ c }: { c: Competition }) {
 function ResultDialog({ match, board, competitionId, onClose }: { match: Match; board: Board; competitionId: string; onClose: () => void }) {
   const qc = useQueryClient();
   const [winner, setWinner] = useState<'a' | 'b' | null>(match.winner);
-  const [scoreA, setScoreA] = useState(match.scoreA === null ? '' : String(match.scoreA));
-  const [scoreB, setScoreB] = useState(match.scoreB === null ? '' : String(match.scoreB));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const round = board.rounds.find((r) => r.matches.some((m) => m.id === match.id));
-  const num = (v: string) => (v.trim() === '' ? null : Number(v.replace(',', '.')));
 
   async function save(clear = false) {
     setBusy(true); setError(null);
     try {
-      await api(`/competitions/matches/${match.id}/result`, {
-        method: 'POST',
-        body: clear ? { winner: null, scoreA: null, scoreB: null } : { winner, scoreA: num(scoreA), scoreB: num(scoreB) },
-      });
+      await api(`/competitions/matches/${match.id}/result`, { method: 'POST', body: { winner: clear ? null : winner } });
       await qc.invalidateQueries({ queryKey: boardKey(competitionId) });
       onClose();
     } catch (e) { setError(e); } finally { setBusy(false); }
   }
 
-  const side = (key: 'a' | 'b', value: string, set: (v: string) => void) => {
-    const s = match[key]!;
-    return (
-      <div className={cx('grid gap-3 rounded-md border p-3', winner === key ? 'border-natrium bg-natrium/10' : 'border-linje')}>
-        <label className="flex cursor-pointer items-center gap-2.5">
-          <input type="radio" name="vinnare" checked={winner === key} onChange={() => setWinner(key)} className="accent-[var(--c-natrium)]" />
-          <span><span className="block font-semibold">{s.alias}</span><span className="block text-sm text-dampad">{s.car}</span></span>
-        </label>
-        <Field label={`Poäng för ${s.alias}`}>
-          {(id) => <Input id={id} inputMode="decimal" pattern="-?[0-9]+([.,][0-9]{1,3})?" title="Ett tal, till exempel 9,5" autoComplete="off" value={value} onChange={(e) => set(e.target.value)} placeholder="Valfritt" />}
-        </Field>
-      </div>
-    );
-  };
-
   return (
     <Dialog open onOpenChange={(v) => { if (!v) onClose(); }} title={`Resultat${round ? `, ${round.name.toLowerCase()}` : ''}`}
-      description="Välj vinnaren. Poäng är valfritt, till exempel domarpoäng. Leaderboarden uppdateras direkt.">
+      description={`Välj vinnaren. En vinst ger ${POINTS_PER_WIN} poäng, i tävlingen och på årets leaderboard.`}>
       <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="grid gap-4">
         <div className="grid gap-3 sm:grid-cols-2">
-          {side('a', scoreA, setScoreA)}
-          {side('b', scoreB, setScoreB)}
+          {(['a', 'b'] as const).map((key) => {
+            const s = match[key]!;
+            return (
+              <label key={key} className={cx('flex cursor-pointer items-center gap-2.5 rounded-md border p-3', winner === key ? 'border-natrium bg-natrium/10' : 'border-linje')}>
+                <input type="radio" name="vinnare" checked={winner === key} onChange={() => setWinner(key)} className="accent-[var(--c-natrium)]" />
+                <span><span className="block font-semibold">{s.alias}</span><span className="block text-sm text-dampad">{s.car}</span></span>
+              </label>
+            );
+          })}
         </div>
         <ErrorBox error={error} />
         <div className="flex flex-wrap gap-2">

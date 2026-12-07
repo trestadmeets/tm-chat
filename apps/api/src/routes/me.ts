@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { changePasswordBody, mfaDisableBody, mfaEnableBody, updateOwnProfileBody } from '@tm/shared';
+import { changePasswordBody, mfaDisableBody, mfaEnableBody, updateOwnProfileBody, aliasDiffersFromUsername } from '@tm/shared';
 import { parse } from '../validate';
 import { withTx } from '../db';
 import { HttpError, notFound } from '../errors';
@@ -24,11 +24,17 @@ export default async function meRoutes(app: FastifyInstance) {
     return issueIdCode(app.deps.config.APP_ENCRYPTION_KEY, session.userId);
   });
 
-  // Endast visningsnamn, statusrad och tema. Schemat är strikt: fält som
+  // Endast alias, statusrad och tema. Schemat är strikt: fält som
   // "roles", "verification" eller "isAdmin" avvisas med 400.
   app.patch('/profile', { config: { access: { permission: 'profile.edit_own' } } }, async (req) => {
     const { session } = requireAuth(req);
     const b = parse(updateOwnProfileBody, req.body);
+    if (b.displayName !== undefined) {
+      const [u] = await sql<{ username: string }[]>`SELECT username FROM users WHERE id = ${session.userId}`;
+      if (!aliasDiffersFromUsername(b.displayName, u!.username)) {
+        throw new HttpError(400, 'ogiltigt_alias', 'Aliaset får inte vara samma som användarnamnet.');
+      }
+    }
     await sql`UPDATE user_profiles SET
         display_name = coalesce(${b.displayName ?? null}, display_name),
         status_text  = ${b.statusText === undefined ? sql`status_text` : b.statusText},

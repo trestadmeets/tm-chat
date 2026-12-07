@@ -11,9 +11,8 @@ let ctx: Ctx;
 let admin: Auth;
 let adminId: string;
 const car = { carMake: 'Volvo', carModel: '240', regPlate: 'abc 123' };
-let aliasNo = 0;
-/** Anmälan med ett unikt alias. */
-const signup = () => ({ ...car, alias: `Nattuggla ${++aliasNo}` });
+/** Anmälan: bara bilen. Aliaset kommer från kontot. */
+const signup = () => ({ ...car });
 
 beforeAll(async () => {
   ctx = await createCtx();
@@ -204,11 +203,11 @@ describe('Tävlingar', () => {
 async function paidDriver(compId: string, name: string, roles: ('forare' | 'administrator')[] = ['forare']) {
   const id = await makeUser(ctx, name, { roles });
   const auth = await sessionFor(ctx, id);
-  const r = await call(ctx, auth, 'POST', `/competitions/${compId}/entries`, { ...car, alias: `Alias ${name}` });
+  const r = await call(ctx, auth, 'POST', `/competitions/${compId}/entries`, car);
   expect(r.statusCode, r.body).toBe(201);
   const entryId = r.json().entry.id as string;
   expect((await call(ctx, admin, 'POST', `/competitions/entries/${entryId}/decision`, { decision: 'godkann' })).statusCode).toBe(200);
-  return { id, auth, entryId, alias: `Alias ${name}` };
+  return { id, auth, entryId, alias: name.toUpperCase() };
 }
 interface Side { entryId: string; alias: string; car: string; mine: boolean }
 interface BoardMatch { id: string; position: number; bye: boolean; winner: 'a' | 'b' | null; a: Side | null; b: Side | null }
@@ -222,41 +221,45 @@ const result = (matchId: string, body: Record<string, unknown>, who: Auth = admi
   call(ctx, who, 'POST', `/competitions/matches/${matchId}/result`, body);
 
 describe('Alias', () => {
-  it('anmälan kräver ett alias som inte avslöjar vem man är', async () => {
+  it('förare anmäler sig under kontots alias; ett alias som skickas med avvisas', async () => {
     const id = await create();
-    const d = await driver('aliasforare');
-    // makeUser ger visningsnamnet ALIASFORARE.
-    expect((await call(ctx, d.auth, 'POST', `/competitions/${id}/entries`, car)).statusCode).toBe(400);
-    expect((await call(ctx, d.auth, 'POST', `/competitions/${id}/entries`, { ...car, alias: 'x' })).statusCode).toBe(400);
-    expect((await call(ctx, d.auth, 'POST', `/competitions/${id}/entries`, { ...car, alias: '<script>' })).statusCode).toBe(400);
-    for (const alias of ['aliasforare', 'AliasForare', ' ALIASFORARE ']) {
-      const r = await call(ctx, d.auth, 'POST', `/competitions/${id}/entries`, { ...car, alias });
-      expect(r.statusCode, alias).toBe(409);
-      expect(r.json().message).toMatch(/inte är ditt namn/);
-    }
-    // Även en del av ett namn med flera ord stoppas, direkt i databasen.
-    await asSuperuser((tx) => tx`UPDATE user_profiles SET display_name = 'Erik Johansson' WHERE user_id = ${d.id}`);
-    expect((await call(ctx, d.auth, 'POST', `/competitions/${id}/entries`, { ...car, alias: 'johansson' })).statusCode).toBe(409);
-
-    expect((await call(ctx, d.auth, 'POST', `/competitions/${id}/entries`, { ...car, alias: 'Spökbilen' })).statusCode).toBe(201);
-    // Samma alias kan inte användas av två i samma tävling.
-    const other = await driver('aliasforare-2');
-    const dup = await call(ctx, other.auth, 'POST', `/competitions/${id}/entries`, { ...car, alias: 'spökbilen' });
-    expect(dup.statusCode).toBe(409);
-    expect(dup.json().message).toMatch(/redan taget/);
+    const d = await driver('nattugglan');
+    expect((await call(ctx, d.auth, 'POST', `/competitions/${id}/entries`, { ...car, alias: 'Annat namn' })).statusCode).toBe(400);
+    const r = await call(ctx, d.auth, 'POST', `/competitions/${id}/entries`, car);
+    expect(r.statusCode, r.body).toBe(201);
+    expect(r.json().entry.alias).toBe('NATTUGGLAN');
+    // Byter föraren alias syns det nya överallt.
+    expect((await call(ctx, d.auth, 'PATCH', '/me/profile', { displayName: 'Gatlyktan' })).statusCode).toBe(200);
+    expect((await call(ctx, d.auth, 'GET', `/competitions/${id}`)).json().myEntry.alias).toBe('Gatlyktan');
   });
 
-  it('crew och leaderboard ser bara alias – aldrig namn, konto eller reg.nr för andra', async () => {
+  it('aliaset är unikt och får inte vara användarnamnet', async () => {
+    const d = await driver('unik-alias');
+    const other = await driver('annan-alias');
+    expect((await call(ctx, other.auth, 'PATCH', '/me/profile', { displayName: 'Spökbilen' })).statusCode).toBe(200);
+    const taken = await call(ctx, d.auth, 'PATCH', '/me/profile', { displayName: 'spökbilen' });
+    expect(taken.statusCode).toBe(409);
+    expect(taken.json().message).toMatch(/redan taget/);
+    for (const a of ['unik-alias', 'Unik Alias', 'unik.alias']) {
+      const r = await call(ctx, d.auth, 'PATCH', '/me/profile', { displayName: a });
+      expect(r.statusCode, a).toBe(400);
+    }
+    expect((await call(ctx, d.auth, 'PATCH', '/me/profile', { displayName: '<b>x</b>' })).statusCode).toBe(400);
+    expect((await call(ctx, d.auth, 'PATCH', '/me/profile', { displayName: 'x' })).statusCode).toBe(400);
+  });
+
+  it('crew och leaderboard ser bara alias – aldrig konto eller reg.nr för andra', async () => {
     const id = await create();
     const p = await paidDriver(id, 'hemlig-person');
+    await asSuperuser((tx) => tx`UPDATE user_profiles SET display_name = 'Skuggan' WHERE user_id = ${p.id}`);
     const crewView = (await call(ctx, admin, 'GET', `/competitions/${id}/entries`)).body;
-    expect(crewView).toContain('Alias hemlig-person');
-    expect(crewView).not.toMatch(/HEMLIG-PERSON|"username"|"displayName"|"userId"/);
+    expect(crewView).toContain('Skuggan');
+    expect(crewView).not.toMatch(/hemlig-person|"username"|"userId"/);
     expect(crewView).not.toContain(p.id);
     const other = await driver('tittare');
     const seen = (await call(ctx, other.auth, 'GET', `/competitions/${id}/board`)).body;
-    expect(seen).toContain('Alias hemlig-person');
-    expect(seen).not.toMatch(/HEMLIG-PERSON|ABC123|userId|username|displayName/);
+    expect(seen).toContain('Skuggan');
+    expect(seen).not.toMatch(/hemlig-person|ABC123|userId|username/);
     expect(seen).not.toContain(p.id);
     expect((await board(id, p.auth)).leaderboard[0]!.mine).toBe(true);
     expect((await board(id, other.auth)).leaderboard[0]!.mine).toBe(false);
@@ -392,11 +395,49 @@ describe('Lottade par', () => {
     expect(lb.filter((r) => r.wins === 1)).toHaveLength(3);
     expect(lb.filter((r) => r.wins === 0)).toHaveLength(2);
     expect(lb[0]!.place).toBe(1);
-    expect(lb.filter((r) => r.wins === 1 && r.points === 10)).toHaveLength(2);
-    expect(lb.find((r) => r.wins === 0)!.points).toBe(5);
+    // 100 poäng per vinst.
+    expect(lb.filter((r) => r.wins === 1).every((r) => r.points === 100)).toBe(true);
+    expect(lb.find((r) => r.wins === 0)!.points).toBe(0);
     // Rätta ett resultat (ta bort det) i lottade par.
     const m0 = round1.find((m) => !m.bye)!;
     expect((await result(m0.id, { winner: null })).statusCode).toBe(200);
     expect((await board(id)).rounds[0]!.matches.find((m) => m.id === m0.id)!.winner).toBeNull();
+  });
+});
+
+describe('Årets leaderboard', () => {
+  it('summerar 100 poäng per vinst från årets tävlingar, per alias', async () => {
+    const before = (await call(ctx, admin, 'GET', '/competitions/season')).json();
+    const id1 = await create();
+    const a = await paidDriver(id1, 'ars-a');
+    const b = await paidDriver(id1, 'ars-b');
+    await call(ctx, admin, 'PATCH', `/competitions/${id1}`, { status: 'stangd' });
+    await call(ctx, admin, 'POST', `/competitions/${id1}/draw`);
+    const m1 = (await board(id1)).rounds[0]!.matches[0]!;
+    await result(m1.id, { winner: m1.a!.entryId === a.entryId ? 'a' : 'b' });
+
+    const id2 = await create({ format: 'lottning' });
+    const a2 = await call(ctx, a.auth, 'POST', `/competitions/${id2}/entries`, car);
+    const b2 = await call(ctx, b.auth, 'POST', `/competitions/${id2}/entries`, car);
+    for (const r of [a2, b2]) await call(ctx, admin, 'POST', `/competitions/entries/${r.json().entry.id}/decision`, { decision: 'godkann' });
+    await call(ctx, admin, 'PATCH', `/competitions/${id2}`, { status: 'stangd' });
+    await call(ctx, admin, 'POST', `/competitions/${id2}/draw`);
+    const m2 = (await board(id2)).rounds[0]!.matches[0]!;
+    await result(m2.id, { winner: m2.a!.entryId === a2.json().entry.id ? 'b' : 'a' }); // b vinner
+    await call(ctx, admin, 'PATCH', `/competitions/${id2}`, { status: 'avslutad' });
+
+    const s = (await call(ctx, a.auth, 'GET', '/competitions/season')).json();
+    expect(s.competitions).toBe(before.competitions + 2);
+    const rowA = s.leaderboard.find((r: { alias: string }) => r.alias === 'ARS-A');
+    const rowB = s.leaderboard.find((r: { alias: string }) => r.alias === 'ARS-B');
+    expect(rowA).toMatchObject({ points: 100, wins: 1, competitions: 2, titles: 1, mine: true });
+    expect(rowB).toMatchObject({ points: 100, wins: 1, competitions: 2, titles: 1, mine: false });
+    expect(rowA.place).toBe(rowB.place);
+    expect(JSON.stringify(s)).not.toMatch(/userId|username|ABC123/);
+    // Ett annat år är tomt; ogiltigt år avvisas; BAS ser ingenting.
+    expect((await call(ctx, a.auth, 'GET', '/competitions/season?year=2001')).json().leaderboard).toEqual([]);
+    expect((await call(ctx, a.auth, 'GET', '/competitions/season?year=abc')).statusCode).toBe(400);
+    const bas = await sessionFor(ctx, await makeUser(ctx, 'ars-bas', { verified: true }));
+    expect((await call(ctx, bas, 'GET', '/competitions/season')).statusCode).toBe(403);
   });
 });

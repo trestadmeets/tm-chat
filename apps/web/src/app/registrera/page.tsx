@@ -1,5 +1,6 @@
 'use client';
 import { Suspense, useEffect, useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, fetchSession } from '@/lib/api';
@@ -58,8 +59,12 @@ function RegisterForm() {
   return (
     <AuthShell title="Skapa konto" lead="Ditt konto får grundbehörighet. Övriga behörigheter ges av en administratör efter att ni har träffats.">
       <form method="post" onSubmit={submit} className="grid gap-4">
-        <Field label="Namn" hint="Visas för andra medlemmar.">{(id) => <Input id={id} value={f.displayName} onChange={set('displayName')} required maxLength={64} autoComplete="name" />}</Field>
-        <Field label="Användarnamn" hint="a–z, 0–9, punkt, bindestreck och understreck.">{(id) => <Input id={id} value={f.username} onChange={set('username')} required minLength={3} maxLength={32} autoComplete="username" pattern="[a-zA-Z0-9_.\-]{3,32}" />}</Field>
+        <div role="note" className="flex gap-3 rounded-lg border border-natrium/50 bg-natrium/10 p-3.5 text-[0.95rem]">
+          <AlertTriangle className="mt-0.5 shrink-0 text-natrium" size={19} />
+          <p><strong className="text-natrium">Välj ett alias.</strong> Ditt alias är det enda andra ser: i chatten, i tävlingar och på leaderboards. Använd inte ditt riktiga namn.</p>
+        </div>
+        <Field label="Alias" hint="2–24 tecken, till exempel Nattugglan. Kan inte vara samma som användarnamnet.">{(id) => <Input id={id} value={f.displayName} onChange={set('displayName')} required minLength={2} maxLength={24} autoComplete="off" placeholder="Ditt alias" />}</Field>
+        <Field label="Användarnamn" hint="Används för inloggning och syns som @användarnamn. Inte heller ditt riktiga namn. a–z, 0–9, punkt, bindestreck och understreck.">{(id) => <Input id={id} value={f.username} onChange={set('username')} required minLength={3} maxLength={32} autoComplete="username" pattern="[a-zA-Z0-9_.\-]{3,32}" />}</Field>
         <Field label={emailLocked ? 'E-post (samma som i inbjudan)' : 'E-post (valfritt)'}>{(id) => <Input id={id} type="email" value={f.email} onChange={set('email')} required={emailLocked} autoComplete="email" />}</Field>
         <Field label="Lösenord" hint="Minst 12 tecken. En mening fungerar bra.">{(id) => <Input id={id} type="password" value={f.password} onChange={set('password')} required minLength={12} autoComplete="new-password" />}</Field>
         <Field label="Upprepa lösenord">{(id) => <Input id={id} type="password" value={f.repeat} onChange={set('repeat')} required autoComplete="new-password" />}</Field>

@@ -344,7 +344,7 @@ function EditDialog({ user, onClose, onDone }: { user: Detail['user']; onClose: 
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()} title="Redigera uppgifter">
       <form method="post" onSubmit={submit} className="grid gap-4">
-        <Field label="Namn">{(id) => <Input id={id} value={displayName} onChange={(e) => setDisplayName(e.target.value)} required maxLength={64} />}</Field>
+        <Field label="Alias" hint="Det enda andra medlemmar ser. Inte personens riktiga namn.">{(id) => <Input id={id} value={displayName} onChange={(e) => setDisplayName(e.target.value)} required minLength={2} maxLength={24} />}</Field>
         <Field label="E-post">{(id) => <Input id={id} type="email" value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
         <ErrorBox error={error} />
         <div className="flex justify-end gap-2">

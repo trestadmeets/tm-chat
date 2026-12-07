@@ -8,7 +8,17 @@ import { ASSIGNABLE_ROLE_KEYS, PERMISSION_KEYS, VERIFICATION_ACTIONS, type Verif
 export const username = z.string().trim().toLowerCase()
   .regex(/^[a-z0-9_.-]{3,32}$/, 'Användarnamnet får bara innehålla a–z, 0–9, _ . - och vara 3–32 tecken');
 export const password = z.string().min(12, 'Lösenordet måste vara minst 12 tecken').max(256);
-export const displayName = z.string().trim().min(1, 'Ange ett namn').max(64);
+/**
+ * Alias: det enda namn som visas för andra i hela appen (chatt, tävlingar, leaderboards).
+ * Kolumnen heter display_name av historiska skäl. Unikt i plattformen (index i databasen).
+ */
+export const alias = z.string().transform((v) => v.trim().replace(/\s+/g, ' '))
+  .pipe(z.string().min(2, 'Aliaset måste ha minst 2 tecken').max(24, 'Aliaset får ha högst 24 tecken')
+    .regex(/^[\p{L}\p{N} _.\-]+$/u, 'Aliaset får bara innehålla bokstäver, siffror, mellanslag, punkt, bindestreck och understreck'));
+export const displayName = alias;
+/** Aliaset får inte vara samma som användarnamnet (som också syns för andra). */
+const flat = (v: string) => v.toLowerCase().replace(/[\s_.\-]/g, '');
+export const aliasDiffersFromUsername = (a: string, u: string) => flat(a) !== flat(u);
 export const totpCode = z.string().trim().regex(/^\d{6}$/, 'Ange den sexsiffriga koden');
 export const recoveryCode = z.string().trim().regex(/^[a-z0-9]{5}-[a-z0-9]{5}$/i);
 const note = z.string().trim().max(1000).optional();
@@ -25,7 +35,9 @@ export const registerBody = z.object({
   displayName,
   email: z.string().trim().toLowerCase().email().max(254).optional(),
   password,
-}).strict();
+}).strict().refine((b) => aliasDiffersFromUsername(b.displayName, b.username), {
+  path: ['displayName'], message: 'Aliaset får inte vara samma som användarnamnet',
+});
 
 export const updateOwnProfileBody = z.object({
   displayName: displayName.optional(),
@@ -39,7 +51,9 @@ export const mfaDisableBody = z.object({ password: z.string().min(1).max(256), c
 
 export const adminCreateUserBody = z.object({
   username, displayName, email: z.string().trim().toLowerCase().email().max(254).optional(),
-}).strict();
+}).strict().refine((b) => aliasDiffersFromUsername(b.displayName, b.username), {
+  path: ['displayName'], message: 'Aliaset får inte vara samma som användarnamnet',
+});
 export const adminUpdateUserBody = z.object({
   displayName: displayName.optional(),
   email: z.string().trim().toLowerCase().email().max(254).nullable().optional(),
@@ -150,17 +164,14 @@ export const updateCompetitionBody = z.object({
 
 /** Registreringsnummer: bokstäver och siffror, mellanslag och bindestreck tas bort. */
 export const normalizePlate = (v: string) => v.toUpperCase().replace(/[\s-]/g, '');
-/** Alias i tävlingen: visas för alla i stället för namnet. */
-export const competitionAlias = z.string().transform((v) => v.trim().replace(/\s+/g, ' '))
-  .pipe(z.string().min(2, 'Aliaset måste ha minst 2 tecken').max(24, 'Aliaset får ha högst 24 tecken')
-    .regex(/^[\p{L}\p{N} _.\-]+$/u, 'Aliaset får bara innehålla bokstäver, siffror, mellanslag, punkt, bindestreck och understreck'));
 export const joinCompetitionBody = z.object({
-  alias: competitionAlias,
   carMake: z.string().trim().min(1, 'Ange bilmärke').max(40),
   carModel: z.string().trim().min(1, 'Ange bilmodell').max(40),
   regPlate: z.string().transform(normalizePlate).pipe(z.string().regex(/^[A-ZÅÄÖ0-9]{2,10}$/, 'Ange registreringsnumret med bokstäver och siffror')),
 }).strict();
 
+/** Poäng per vunnet heat, i tävlingens och årets leaderboard. */
+export const POINTS_PER_WIN = 100;
 const score = z.number().finite().min(-1000000).max(1000000).nullable().optional();
 export const matchResultBody = z.object({
   /** null tar bort resultatet */

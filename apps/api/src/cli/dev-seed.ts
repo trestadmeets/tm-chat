@@ -22,7 +22,7 @@ try {
     await tx`INSERT INTO user_roles (user_id, role_id, granted_by) SELECT ${admin}, id, NULL FROM roles WHERE key = 'superadmin'`;
 
     const people = [
-      ['erik', 'Erik Johansson'], ['sara', 'Sara Lind'], ['ali', 'Ali Hassan'], ['maja', 'Maja Berg'], ['johan', 'Johan Ek'],
+      ['erik', 'Nattugglan'], ['sara', 'Gatlyktan'], ['ali', 'Bromsljuset'], ['maja', 'Kurvan'], ['johan', 'Avgasröret'],
     ] as const;
     const ids: Record<string, string> = {};
     for (const [u, n] of people) ids[u] = await createAccount(tx, { username: u, displayName: n, passwordHash: h });

@@ -68,7 +68,7 @@ export default function UsersPage() {
         <div className="overflow-x-auto rounded-lg border border-linje">
           <table className="w-full min-w-[44rem] text-left text-[0.95rem]">
             <thead className="border-b border-linje bg-panel text-sm text-dampad">
-              <tr><th className="px-4 py-2.5 font-medium">Namn</th><th className="px-4 py-2.5 font-medium">Roller</th><th className="px-4 py-2.5 font-medium">Verifiering</th><th className="px-4 py-2.5 font-medium">Senast aktiv</th></tr>
+              <tr><th className="px-4 py-2.5 font-medium">Alias</th><th className="px-4 py-2.5 font-medium">Roller</th><th className="px-4 py-2.5 font-medium">Verifiering</th><th className="px-4 py-2.5 font-medium">Senast aktiv</th></tr>
             </thead>
             <tbody className="divide-y divide-linje">
               {data.users.map((u) => (
@@ -137,7 +137,7 @@ function CreateUserDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
         </div>
       ) : (
         <form method="post" onSubmit={submit} className="grid gap-4">
-          <Field label="Namn">{(id) => <Input id={id} value={f.displayName} onChange={(e) => setF({ ...f, displayName: e.target.value })} required maxLength={64} />}</Field>
+          <Field label="Alias" hint="Det enda andra medlemmar ser. Inte personens riktiga namn.">{(id) => <Input id={id} value={f.displayName} onChange={(e) => setF({ ...f, displayName: e.target.value })} required minLength={2} maxLength={24} />}</Field>
           <Field label="Användarnamn" hint="a–z, 0–9, punkt, bindestreck och understreck.">{(id) => <Input id={id} value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} required minLength={3} maxLength={32} />}</Field>
           <Field label="E-post (valfritt)">{(id) => <Input id={id} type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />}</Field>
           <ErrorBox error={error} />

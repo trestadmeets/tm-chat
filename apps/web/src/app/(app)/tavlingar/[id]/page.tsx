@@ -6,7 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowLeft, CheckCircle2, XCircle } from 'lucide-react';
 import { normalizePlate } from '@tm/shared';
 import { api } from '@/lib/api';
-import { useCan } from '@/lib/session';
+import { useCan, useSession } from '@/lib/session';
 import { Button, Empty, ErrorBox, Field, Input } from '@/components/ui';
 import { CompetitionBoard } from '@/components/CompetitionBoard';
 import {
@@ -139,7 +139,7 @@ function useRefresh(id: string) {
 
 function JoinForm({ c }: { c: Competition }) {
   const refresh = useRefresh(c.id);
-  const [alias, setAlias] = useState('');
+  const s = useSession();
   const [carMake, setMake] = useState('');
   const [carModel, setModel] = useState('');
   const [regPlate, setPlate] = useState('');
@@ -149,7 +149,7 @@ function JoinForm({ c }: { c: Competition }) {
     e.preventDefault();
     setBusy(true); setError(null);
     try {
-      await api(`/competitions/${c.id}/entries`, { method: 'POST', body: { alias, carMake, carModel, regPlate } });
+      await api(`/competitions/${c.id}/entries`, { method: 'POST', body: { carMake, carModel, regPlate } });
       await refresh();
     } catch (err) { setError(err); } finally { setBusy(false); }
   }
@@ -157,9 +157,10 @@ function JoinForm({ c }: { c: Competition }) {
     <form onSubmit={submit} className="grid gap-4 rounded-lg border border-linje bg-panel p-5">
       <h2 className="rubrik text-lg">Gå med</h2>
       <ReservationNotice />
-      <Field label="Alias" hint="Visas för alla i tävlingen i stället för ditt namn. Använd inte ditt riktiga namn.">
-        {(fid) => <Input id={fid} value={alias} onChange={(e) => setAlias(e.target.value)} required minLength={2} maxLength={24} autoComplete="off" placeholder="Till exempel Nattugglan" />}
-      </Field>
+      <p className="text-[0.95rem]">
+        Du kör som <strong data-testid="mitt-alias">{s.user.displayName}</strong>. Det är det enda andra ser i tävlingen och på leaderboarden.{' '}
+        <Link href="/installningar" className="text-natrium underline underline-offset-2">Ändra alias</Link>
+      </p>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Bilmärke">{(fid) => <Input id={fid} value={carMake} onChange={(e) => setMake(e.target.value)} required maxLength={40} autoComplete="off" placeholder="Volvo" />}</Field>
         <Field label="Bilmodell">{(fid) => <Input id={fid} value={carModel} onChange={(e) => setModel(e.target.value)} required maxLength={40} autoComplete="off" placeholder="240" />}</Field>

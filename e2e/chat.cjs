@@ -69,7 +69,7 @@ async function openChannel(page, name) {
   await erik.page.waitForTimeout(4000);
   log('typing-rad hos Erik:', JSON.stringify(await erik.page.locator('p[aria-live]').allInnerTexts()));
   log('sara-composer:', await sara.page.locator('textarea#meddelande').inputValue());
-  await erik.page.waitForSelector('text=Sara Lind skriver …', { timeout: 15000 });
+  await erik.page.waitForSelector('text=Gatlyktan skriver …', { timeout: 15000 });
   log('"skriver …" visas: OK');
   await sara.page.keyboard.press('Enter');
   await erik.page.waitForSelector('text=Låter bra', { timeout: 30000 });

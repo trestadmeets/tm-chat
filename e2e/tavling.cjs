@@ -42,8 +42,7 @@ async function crewScan(admin, code) {
   await admin.getByTestId('betalning').waitFor();
 }
 
-async function join(page, alias, carMake, carModel, regPlate) {
-  await page.getByLabel('Alias').fill(alias);
+async function join(page, carMake, carModel, regPlate) {
   await page.getByLabel('Bilmärke').fill(carMake);
   await page.getByLabel('Bilmodell').fill(carModel);
   await page.getByLabel('Registreringsnummer').fill(regPlate);
@@ -93,15 +92,11 @@ async function join(page, alias, carMake, carModel, regPlate) {
   // OBS om reservationen syns innan man anmäler sig.
   await erik.getByText(/Din plats reserveras i\s*5 minuter/).waitFor();
   await erik.screenshot({ path: S + '02-ga-med.png', fullPage: true });
-  // Ett riktigt namn som alias stoppas.
-  await erik.getByLabel('Alias').fill('Erik');
-  await erik.getByLabel('Bilmärke').fill('Volvo');
-  await erik.getByLabel('Bilmodell').fill('240');
-  await erik.getByLabel('Registreringsnummer').fill('abc 123');
-  await erik.getByRole('button', { name: 'Reservera plats' }).click();
-  await erik.getByText('Välj ett alias som inte är ditt namn eller användarnamn').waitFor();
-  log('Alias som avslöjar namnet stoppas: OK');
-  const erikCode = await join(erik, 'Spökbilen', 'Volvo', '240', 'abc 123');
+  // Föraren anmäler sig under kontots alias – inget namn efterfrågas.
+  if ((await erik.getByTestId('mitt-alias').textContent()) !== 'Nattugglan') fail('Fel alias i anmälan');
+  if (await erik.getByLabel(/^Namn/).count()) fail('Anmälan frågar efter namn');
+  log('Anmälan visar kontots alias, inget namn: OK');
+  const erikCode = await join(erik, 'Volvo', '240', 'abc 123');
   await erik.getByText(/Din plats reserveras i\s*5 minuter/).waitFor();
   const t = await erik.getByTestId('nedrakning').textContent();
   if (!/^[45]:\d\d$/.test(t)) fail(`Nedräkningen visar ${t}`);
@@ -114,11 +109,11 @@ async function join(page, alias, carMake, carModel, regPlate) {
   await card.getByText('ABC123').waitFor();
   await card.getByText('300 kr').waitFor();
   await card.getByText('Volvo 240').waitFor();
-  await card.getByText('Spökbilen').waitFor();
+  await card.getByText('Nattugglan').waitFor();
   if (await card.getByText('Erik').count()) fail('Crew ser förarens namn i stället för alias');
   await admin.screenshot({ path: S + '04-skannad.png' });
   await admin.getByRole('button', { name: 'Godkänn' }).click();
-  await admin.getByText('Spökbilen är med. Betalningen är godkänd.').waitFor();
+  await admin.getByText('Nattugglan är med. Betalningen är godkänd.').waitFor();
   await admin.keyboard.press('Escape');
   await admin.getByTestId('statistik').getByText('270 kr').waitFor();
   log('Crew skannade och godkände, potten 270 kr (300 kr minus 10 %): OK');
@@ -133,10 +128,10 @@ async function join(page, alias, carMake, carModel, regPlate) {
   const sara = await login(browser, 'sara', mobile);
   await sara.goto(`${BASE}/tavlingar`);
   await sara.getByRole('link', { name: new RegExp(name) }).click();
-  const saraCode = await join(sara, 'Saabgänget', 'Saab', '900', 'XYZ-789');
+  const saraCode = await join(sara, 'Saab', '900', 'XYZ-789');
   await crewScan(admin, saraCode);
   await admin.getByRole('button', { name: 'Neka' }).click();
-  await admin.getByText('Betalningen för Saabgänget nekades.').waitFor();
+  await admin.getByText('Betalningen för Gatlyktan nekades.').waitFor();
   await admin.keyboard.press('Escape');
   await sara.getByText('Betalningen nekades').waitFor({ timeout: 15000 });
   log('Crew nekade, föraren ser det och har ingen plats: OK');
@@ -158,12 +153,12 @@ async function join(page, alias, carMake, carModel, regPlate) {
 
   // Sara anmäler sig igen och betalar.
   await sara.reload();
-  const saraCode2 = await join(sara, 'Saabgänget', 'Saab', '900', 'XYZ-789');
+  const saraCode2 = await join(sara, 'Saab', '900', 'XYZ-789');
   await crewScan(admin, saraCode2);
   await admin.getByRole('button', { name: 'Godkänn' }).click();
-  await admin.getByText('Saabgänget är med. Betalningen är godkänd.').waitFor();
+  await admin.getByText('Gatlyktan är med. Betalningen är godkänd.').waitFor();
   await admin.keyboard.press('Escape');
-  await erik.getByTestId('startlista').getByText('Saabgänget').waitFor({ timeout: 15000 });
+  await erik.getByTestId('startlista').getByText('Gatlyktan').waitFor({ timeout: 15000 });
   log('Startlistan visar alias live: OK');
 
   // ── Utslagsträd: stäng anmälan, lotta, för in resultat ──
@@ -174,9 +169,7 @@ async function join(page, alias, carMake, carModel, regPlate) {
   await erik.getByText('Utslagsträd').first().waitFor({ timeout: 15000 });
   await admin.screenshot({ path: S + '06-lottad.png', fullPage: true });
   await heat.click();
-  await admin.getByRole('radio', { name: /Spökbilen/ }).check();
-  await admin.getByLabel('Poäng för Spökbilen').fill('9,5');
-  await admin.getByLabel('Poäng för Saabgänget').fill('8');
+  await admin.getByRole('radio', { name: /Nattugglan/ }).check();
   await admin.getByRole('button', { name: 'Spara resultat' }).click();
   await admin.getByTestId('leaderboard').getByText('Vinnare').filter({ visible: true }).first().waitFor();
   log('Crew lottade utslagsträdet och förde in resultat: OK');
@@ -185,13 +178,22 @@ async function join(page, alias, carMake, carModel, regPlate) {
   const lb = erik.getByTestId('leaderboard');
   await lb.getByText('Vinnare').filter({ visible: true }).first().waitFor({ timeout: 15000 });
   const first = await lb.locator('tbody tr').first().textContent();
-  if (!/Spökbilen/.test(first) || !/9,5/.test(first)) fail(`Fel etta på leaderboarden: ${first}`);
+  if (!/Nattugglan/.test(first) || !/100/.test(first)) fail(`Fel etta på leaderboarden: ${first}`);
   const all = await lb.textContent();
   if (/Erik|Sara|Johansson|Lind|ABC123|XYZ789/.test(all)) fail(`Namn eller reg.nr på leaderboarden: ${all}`);
   await lb.scrollIntoViewIfNeeded();
   await erik.screenshot({ path: S + '07-leaderboard.png' });
   await admin.screenshot({ path: S + '08-admin.png', fullPage: true });
-  log('Leaderboarden uppdaterades live hos föraren, bara alias syns: OK');
+  log('Leaderboarden uppdaterades live hos föraren, 100 poäng för vinsten, bara alias syns: OK');
+
+  // Årets leaderboard samlar poängen per alias.
+  await erik.goto(`${BASE}/tavlingar/topplista`);
+  const year = erik.getByTestId('arets-leaderboard');
+  await year.waitFor();
+  const top = await year.locator('tbody tr').first().textContent();
+  if (!/Nattugglan/.test(top) || !/100/.test(top)) fail(`Fel etta på årets leaderboard: ${top}`);
+  await erik.screenshot({ path: S + '09-arets.png' });
+  log('Årets leaderboard visar Nattugglan med 100 poäng: OK');
 
   // ── Johan: verifierad men inte förare – ser inga tävlingar ──
   const johan = await login(browser, 'johan');

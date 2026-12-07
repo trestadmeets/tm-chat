@@ -18,7 +18,7 @@ interface CompetitionRow {
 }
 interface Stats { paid: number; reserved: number; denied: number; expired: number; grossOre: string; feeOre: string; potOre: string }
 interface EntryRow {
-  id: string; competitionId: string; userId: string; alias: string; carMake: string; carModel: string; regPlateEnc: Buffer;
+  id: string; competitionId: string; userId: string; alias: string; currentAlias?: string; carMake: string; carModel: string; regPlateEnc: Buffer;
   status: string; reservedUntil: Date; buyInOre: number; decidedAt: Date | null; createdAt: Date;
 }
 
@@ -57,7 +57,8 @@ export default async function competitionRoutes(app: FastifyInstance) {
   }
   const isCrew = (perms: string[]) => perms.includes('competition.manage') || perms.includes('competition.payments');
   const entryOut = (e: EntryRow) => ({
-    id: e.id, alias: e.alias, carMake: e.carMake, carModel: e.carModel, regPlate: cipher.decrypt(e.regPlateEnc),
+    // Kontots nuvarande alias visas; det som gällde vid anmälan sparas i raden.
+    id: e.id, alias: e.currentAlias ?? e.alias, carMake: e.carMake, carModel: e.carModel, regPlate: cipher.decrypt(e.regPlateEnc),
     // En reservation som gått ut visas som utgången även innan städjobbet hunnit markera den.
     status: e.status === 'reserverad' && e.reservedUntil.getTime() <= Date.now() ? 'utgangen' : e.status,
     reservedUntil: e.reservedUntil, buyInOre: e.buyInOre, decidedAt: e.decidedAt, createdAt: e.createdAt,
@@ -81,7 +82,7 @@ export default async function competitionRoutes(app: FastifyInstance) {
     const crew = isCrew(eff.permissions);
     const { c, s } = await load(id);
     const [mine] = await sql<EntryRow[]>`
-      SELECT * FROM competition_entries WHERE competition_id = ${id} AND user_id = ${session.userId}
+      SELECT e.*, (SELECT display_name FROM user_profiles WHERE user_id = e.user_id) AS current_alias FROM competition_entries e WHERE competition_id = ${id} AND user_id = ${session.userId}
       ORDER BY created_at DESC LIMIT 1`;
     const my = mine ? entryOut(mine) : null;
     return {
@@ -107,7 +108,7 @@ export default async function competitionRoutes(app: FastifyInstance) {
       // Status, reservationstid och belopp sätts av databasen, inte av anropet.
       return tx<EntryRow[]>`
         INSERT INTO competition_entries (competition_id, user_id, alias, car_make, car_model, reg_plate_enc, buy_in_ore)
-        VALUES (${id}, ${session.userId}, ${b.alias}, ${b.carMake}, ${b.carModel}, ${cipher.encrypt(b.regPlate)}, 0)
+        VALUES (${id}, ${session.userId}, '', ${b.carMake}, ${b.carModel}, ${cipher.encrypt(b.regPlate)}, 0)
         RETURNING *`;
     });
     await audit(sql, { actorId: session.userId, action: 'tavling.anmalan', targetType: 'competition', targetId: id, after: { entryId: e!.id }, ip: req.ipPrefix });
@@ -172,7 +173,7 @@ export default async function competitionRoutes(app: FastifyInstance) {
     const id = uuidParam(req.params.id);
     // Förarna visas med alias, även för crew. Namn och konto syns bara i revisionsloggen.
     const rows = await sql<(EntryRow & { decidedByName: string | null })[]>`
-      SELECT e.*, dp.display_name AS decided_by_name
+      SELECT e.*, dp.display_name AS decided_by_name, (SELECT display_name FROM user_profiles WHERE user_id = e.user_id) AS current_alias
       FROM competition_entries e LEFT JOIN user_profiles dp ON dp.user_id = e.decided_by
       WHERE e.competition_id = ${id} ORDER BY e.created_at DESC LIMIT 1000`;
     return {
@@ -186,7 +187,7 @@ export default async function competitionRoutes(app: FastifyInstance) {
     const entryId = readPaymentCode(config.APP_ENCRYPTION_KEY, code);
     if (!entryId) throw new HttpError(400, 'ogiltig_kod', 'Det här är ingen giltig betalningskod.');
     const [e] = await sql<(EntryRow & { competitionName: string })[]>`
-      SELECT e.*, c.name AS competition_name
+      SELECT e.*, c.name AS competition_name, (SELECT display_name FROM user_profiles WHERE user_id = e.user_id) AS current_alias
       FROM competition_entries e JOIN competitions c ON c.id = e.competition_id WHERE e.id = ${entryId}`;
     if (!e) throw notFound();
     await audit(sql, { actorId: session.userId, action: 'tavling.betalning_skannad', targetUserId: e.userId, targetType: 'competition_entry', targetId: e.id, ip: req.ipPrefix });
@@ -224,13 +225,56 @@ export default async function competitionRoutes(app: FastifyInstance) {
     const [c] = await sql<CompetitionRow[]>`SELECT * FROM competitions WHERE id = ${id}`;
     if (!c) throw notFound('Tävlingen finns inte.');
     const entries = await sql<{ id: string; userId: string; alias: string; carMake: string; carModel: string }[]>`
-      SELECT id, user_id, alias, car_make, car_model FROM competition_entries
-      WHERE competition_id = ${id} AND status = 'betald' ORDER BY decided_at`;
+      SELECT e.id, e.user_id, coalesce(p.display_name, e.alias) AS alias, e.car_make, e.car_model
+      FROM competition_entries e LEFT JOIN user_profiles p ON p.user_id = e.user_id
+      WHERE e.competition_id = ${id} AND e.status = 'betald' ORDER BY e.decided_at`;
     const matches = await sql<MatchRow[]>`
       SELECT id, round, position, entry_a, entry_b, is_bye, winner, score_a, score_b
       FROM competition_matches WHERE competition_id = ${id} ORDER BY round, position`;
     return buildBoard(c.format, entries, matches, viewer);
   }
+
+  // Årets leaderboard: poängen från alla tävlingar som lottats under året, per alias.
+  app.get<{ Querystring: { year?: string } }>('/season', { config: { access: { permission: 'competition.view' } } }, async (req) => {
+    const { session } = requireAuth(req);
+    const now = Number(new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', year: 'numeric' }).format(new Date()));
+    const year = req.query.year === undefined ? now : Number(req.query.year);
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new HttpError(400, 'ogiltigt_ar', 'Ogiltigt år.');
+    const yearOf = sql`extract(year FROM created_at AT TIME ZONE 'Europe/Stockholm')::int`;
+    const years = (await sql<{ y: number }[]>`SELECT DISTINCT ${yearOf} AS y FROM competitions ORDER BY 1 DESC`).map((r) => r.y);
+    const comps = await sql<CompetitionRow[]>`
+      SELECT * FROM competitions c WHERE ${yearOf} = ${year}
+        AND EXISTS (SELECT 1 FROM competition_matches m WHERE m.competition_id = c.id)`;
+    const ids = comps.map((c) => c.id);
+    const entries = ids.length ? await sql<{ id: string; competitionId: string; userId: string; alias: string; carMake: string; carModel: string }[]>`
+      SELECT e.id, e.competition_id, e.user_id, coalesce(p.display_name, e.alias) AS alias, e.car_make, e.car_model
+      FROM competition_entries e LEFT JOIN user_profiles p ON p.user_id = e.user_id
+      WHERE e.competition_id = ANY(${ids}::uuid[]) AND e.status = 'betald'` : [];
+    const matches = ids.length ? await sql<(MatchRow & { competitionId: string })[]>`
+      SELECT id, competition_id, round, position, entry_a, entry_b, is_bye, winner, score_a, score_b
+      FROM competition_matches WHERE competition_id = ANY(${ids}::uuid[])` : [];
+
+    const total = new Map<string, { alias: string; points: number; wins: number; competitions: number; titles: number }>();
+    for (const c of comps) {
+      const es = entries.filter((e) => e.competitionId === c.id);
+      const b = buildBoard(c.format, es, matches.filter((m) => m.competitionId === c.id), session.userId);
+      // En seger: vinnaren av ett färdigt utslagsträd, eller ettan i en avslutad tävling med lottade par.
+      const decided = c.format === 'utslag' ? b.finished : c.status === 'avslutad';
+      for (const row of b.leaderboard) {
+        const userId = es.find((e) => e.id === row.entryId)!.userId;
+        const t = total.get(userId) ?? { alias: row.alias, points: 0, wins: 0, competitions: 0, titles: 0 };
+        t.points += row.points; t.wins += row.wins; t.competitions += 1;
+        if (decided && row.place === 1) t.titles += 1;
+        total.set(userId, t);
+      }
+    }
+    const rows = [...total.entries()].map(([userId, t]) => ({ ...t, mine: userId === session.userId }))
+      .sort((a, b) => b.points - a.points || b.titles - a.titles || a.alias.localeCompare(b.alias, 'sv'));
+    const leaderboard = rows.map((r) => ({
+      place: 1 + rows.findIndex((o) => o.points === r.points && o.titles === r.titles), ...r,
+    }));
+    return { year, years: years.includes(year) ? years : [year, ...years], competitions: comps.length, leaderboard };
+  });
 
   app.get<{ Params: { id: string } }>('/:id/board', { config: { access: { permission: 'competition.view' } } }, async (req) => {
     const { session } = requireAuth(req);

@@ -9,7 +9,8 @@
 5. **Roller kombineras additivt.** Effektiva behörigheter är unionen av alla aktiva roller plus individuella `allow`, minus individuella `deny`. Deny vinner.
 6. **Villkorade roller:** FÖRARE, KVÄLLSLISTA och SÄSONGSLISTA ger bara behörigheter när verifieringsstatusen är `verifierad`. Om verifieringen återkallas slutar rollerna verka direkt, även innan de formellt tas bort.
 7. **Ingenting syns före fysisk verifiering.** En person som inte är verifierad ser bara en väntevy med texten "Kontakta en administratör för verifiering på plats" och en personlig QR-kod. Servern lämnar inte ut kanaler, samtal, chatt eller några behörigheter till personen, inte ens via individuella undantag. Efter verifieringen får personen de allmänna kanalerna, direktmeddelanden och grupper (BAS), och administratören ger därefter de roller personen ska ha.
-8. **Utbyggbart:** Nya roller och nya behörighetsnycklar läggs till som data i databasen, inte som kod med `if role === ...`.
+8. **Alias i stället för namn.** Varje medlem väljer ett alias när kontot skapas, och det är det enda andra ser: i chatten, i tävlingar och på leaderboards. Registreringen säger tydligt att man inte ska använda sitt riktiga namn. Aliaset är unikt i plattformen, 2–24 tecken (bokstäver, siffror, mellanslag, punkt, bindestreck, understreck) och får inte vara samma som användarnamnet. Användarnamnet syns också (som @användarnamn) och har samma uppmaning. Tekniskt lagras aliaset i `user_profiles.display_name`.
+9. **Utbyggbart:** Nya roller och nya behörighetsnycklar läggs till som data i databasen, inte som kod med `if role === ...`.
 
 ## 2. Roller
 
@@ -125,14 +126,18 @@ Admin:  Stäng anmälan → Lotta (utslagsträd eller lottade par) → crew för
         → leaderboarden uppdateras live hos alla
 ```
 
-**Alias i stället för namn.** Föraren anmäler sig med ett alias (2–24 tecken). Aliaset är det enda som visas om föraren: på startlistan, i heaten och på leaderboarden, och även för crew vid betalningen och i förarlistan. Databasen stoppar ett alias som är personens användarnamn, visningsnamn eller en del av det (till exempel förnamnet), och två förare kan inte ha samma alias i samma tävling. Kopplingen mellan alias och konto finns bara i databasen och i revisionsloggen, som bara de med `audit.view` kan läsa.
+**Alias.** Föraren anmäler sig bara med bil och registreringsnummer; namnet i tävlingen är kontots alias (se princip 8). Aliaset visas på startlistan, i heaten och på leaderboarden, och även för crew vid betalningen och i förarlistan. Byter man alias syns det nya överallt; det som gällde vid anmälan sparas i anmälan. Kopplingen mellan alias och konto finns bara i databasen och i revisionsloggen, som bara de med `audit.view` kan läsa.
+
+**Poäng.** Varje vunnet heat ger **100 poäng**. I lottade par räknas friplatsen som en vinst; i utslagsträdet ger en frirond inga poäng.
+
+**Årets leaderboard** (`/tavlingar/topplista`) summerar poängen från alla tävlingar som har lottats under kalenderåret (svensk tid), per alias. Vid lika poäng går fler segrar före; en seger är att vinna ett utslagsträd eller att vara etta när en tävling med lottade par avslutas. Den uppdateras live och tidigare år kan väljas.
 
 **Format.** Admin väljer format när eventet skapas (kan ändras fram till lottningen):
 
-- *Utslagsträd* – hela trädet lottas på en gång med kryptografisk slump. Antalet platser rundas upp till närmaste tvåpotens och de som blir över får frirond (en frirond möter aldrig en annan frirond). Vinnaren flyttas automatiskt till nästa heat. Leaderboarden sorterar efter hur långt man kommit (vinnare, final, semifinal …), sedan vinster och poäng; de som åkt ut i samma omgång delar placering.
-- *Lottade par* – en omgång lottas i taget när alla resultat i förra omgången är inne. Vid udda antal får den som haft färst frironder friplatsen (räknas som vinst), och par som redan mötts undviks när det går. Leaderboarden sorterar på vinster, förluster och poäng.
+- *Utslagsträd* – hela trädet lottas på en gång med kryptografisk slump. Antalet platser rundas upp till närmaste tvåpotens och de som blir över får frirond (en frirond möter aldrig en annan frirond). Vinnaren flyttas automatiskt till nästa heat. Leaderboarden sorterar efter hur långt man kommit (vinnare, final, semifinal …) och sedan antal vinster.
+- *Lottade par* – en omgång lottas i taget när alla resultat i förra omgången är inne. Vid udda antal får den som haft färst frironder friplatsen (räknas som vinst), och par som redan mötts undviks när det går. Leaderboarden sorterar på vinster och sedan förluster.
 
-Resultat är vinnare plus valfri poäng per förare. Lottningen kan göras om (utslagsträd) eller senaste omgången tas bort (lottade par) så länge inga resultat finns.
+Crew för in vinnaren i varje heat. Lottningen kan göras om (utslagsträd) eller senaste omgången tas bort (lottade par) så länge inga resultat finns.
 
 Reglerna ligger i databasen (triggern `competition_entry_rules`), inte bara i API:t:
 

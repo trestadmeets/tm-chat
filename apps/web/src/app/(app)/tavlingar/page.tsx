@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { Trophy } from 'lucide-react';
 import { Empty, cx } from '@/components/ui';
 import { STATUS_LABEL, kr, useCompetitions } from '@/lib/competitions';
 
@@ -9,8 +10,15 @@ export default function CompetitionsPage() {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
     <div className="mx-auto w-full max-w-[52rem] p-5 sm:p-8">
-      <h1 className="rubrik text-[1.6rem] leading-tight">Tävlingar</h1>
-      <p className="mt-1 text-dampad">Anmäl dig, betala till crew på plats, och följ prispotten live.</p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="rubrik text-[1.6rem] leading-tight">Tävlingar</h1>
+          <p className="mt-1 text-dampad">Anmäl dig, betala till crew på plats, och följ prispotten live.</p>
+        </div>
+        <Link href="/tavlingar/topplista" className="inline-flex h-9 items-center gap-2 rounded-md border border-linje bg-upphojd px-3.5 text-[0.93rem] hover:bg-linje">
+          <Trophy size={16} className="text-natrium" />Årets leaderboard
+        </Link>
+      </div>
       {isLoading ? <p className="mt-6 text-dampad">Laddar …</p> : null}
       {!isLoading && list.length === 0 ? <div className="mt-6"><Empty>Det finns inga tävlingar just nu.</Empty></div> : null}
       <ul className="mt-6 grid gap-3">

@@ -72,3 +72,13 @@ export function useSecondsLeft(until: string | null | undefined) {
   return left;
 }
 export const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+export interface SeasonRow { place: number; alias: string; points: number; wins: number; competitions: number; titles: number; mine: boolean }
+export interface Season { year: number; years: number[]; competitions: number; leaderboard: SeasonRow[] }
+export function useSeason(year: number | null) {
+  return useQuery({
+    queryKey: ['tavling-ar', year ?? 'nu'],
+    queryFn: () => api<Season>(`/competitions/season${year ? `?year=${year}` : ''}`),
+    refetchInterval: 30_000,
+  });
+}

@@ -13,7 +13,7 @@ kvällslista, säsongslista, förarregister och adminpanel.
 | 4 | Kvällslista, säsongslista, förarregister | Planerad |
 | 5 | Kanalhantering, moderering, notifikationer, sök, GDPR-export | Planerad |
 | 6 | Sluttest, säkerhetsgranskning, backup | Planerad |
-| Extra | Tävlingar: event med buy-in, serviceavgift, live-prispott, alias i stället för namn, 5 minuters reservation, betalning via QR, utslagsträd eller lottade par, resultat och live-leaderboard | **Klar** |
+| Extra | Tävlingar: event med buy-in, serviceavgift, live-prispott, alias i stället för namn, 5 minuters reservation, betalning via QR, utslagsträd eller lottade par, resultat, 100 poäng per vinst, live-leaderboard och årets leaderboard | **Klar** |
 
 ## Kom igång
 

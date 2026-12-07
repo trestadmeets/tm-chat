@@ -102,6 +102,9 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Pro
     // Postgres-fel från säkerhetstriggers och constraints
     if (e.code === '42501') return reply.status(403).send({ error: 'atkomst_nekad', message: e.message });
     if (e.code === '23514') return reply.status(409).send({ error: 'regel_bruten', message: e.message });
+    if (e.code === '23505' && (e as { constraint_name?: string }).constraint_name === 'user_profiles_alias_unique') {
+      return reply.status(409).send({ error: 'alias_upptaget', message: 'Aliaset är redan taget. Välj ett annat.' });
+    }
     if (e.code === '23505') return reply.status(409).send({ error: 'finns_redan', message: 'Det finns redan en post med dessa uppgifter.' });
     if (e.statusCode && e.statusCode >= 400 && e.statusCode < 500) {
       return reply.status(e.statusCode).send({ error: 'ogiltig_begaran', message: 'Ogiltig begäran' });

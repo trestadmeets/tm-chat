@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto';
+import { POINTS_PER_WIN } from '@tm/shared';
 
 export interface MatchRow {
   id: string; round: number; position: number; entryA: string | null; entryB: string | null;
@@ -126,16 +127,15 @@ export function buildBoard(format: 'utslag' | 'lottning', entries: EntryLite[], 
   }
 
   // Statistik per förare.
-  const stat = new Map(entries.map((e) => [e.id, { wins: 0, losses: 0, points: 0, byes: 0, lostIn: 0, reached: 0 }]));
+  const stat = new Map(entries.map((e) => [e.id, { wins: 0, losses: 0, byes: 0, lostIn: 0, reached: 0 }]));
   for (const m of matches) {
     for (const id of [m.entryA, m.entryB]) { const s = id && stat.get(id); if (s) s.reached = Math.max(s.reached, m.round); }
-    if (m.scoreA !== null && m.entryA) stat.get(m.entryA)!.points += Number(m.scoreA);
-    if (m.scoreB !== null && m.entryB) stat.get(m.entryB)!.points += Number(m.scoreB);
     if (!m.winner) continue;
     const w = m.winner === 'a' ? m.entryA : m.entryB;
     const l = m.winner === 'a' ? m.entryB : m.entryA;
     if (m.isBye) {
       const s = w && stat.get(w);
+      // I lottade par räknas friplatsen som vinst (och ger poäng); i utslagsträdet inte.
       if (s) { s.byes++; if (format === 'lottning') s.wins++; }
       continue;
     }
@@ -150,9 +150,9 @@ export function buildBoard(format: 'utslag' | 'lottning', entries: EntryLite[], 
     const s = stat.get(id)!;
     if (format === 'utslag') {
       const level = id === champion ? total + 1 : s.lostIn ? s.lostIn : s.reached + 0.5;
-      return [level, s.wins, s.points];
+      return [level, s.wins];
     }
-    return [s.wins, -s.losses, s.points];
+    return [s.wins, -s.losses];
   };
   const cmp = (a: number[], b: number[]) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return b[i]! - a[i]!; return 0; };
   const sorted = [...entries].sort((x, y) => cmp(key(x.id), key(y.id)) || x.alias.localeCompare(y.alias, 'sv'));
@@ -163,7 +163,7 @@ export function buildBoard(format: 'utslag' | 'lottning', entries: EntryLite[], 
     if (format === 'utslag' && total > 0) {
       status = e.id === champion ? 'Vinnare' : s.lostIn ? `Ute i ${roundName(format, s.lostIn, total).toLowerCase()}` : 'Kvar';
     }
-    return { place, ...driver(e.id)!, wins: s.wins, losses: s.losses, points: Math.round(s.points * 1000) / 1000, status };
+    return { place, ...driver(e.id)!, wins: s.wins, losses: s.losses, points: s.wins * POINTS_PER_WIN, status };
   });
   return { format, drawn: matches.length > 0, finished: Boolean(champion), rounds, leaderboard };
 }

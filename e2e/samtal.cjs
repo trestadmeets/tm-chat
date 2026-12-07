@@ -49,11 +49,11 @@ async function send(page, text) {
   // ── DM: Johan (BAS) skriver till Sara ──
   await johan.page.getByRole('button', { name: 'Nytt meddelande' }).click();
   await johan.page.getByPlaceholder('Sök på namn eller användarnamn').fill('Sara');
-  await johan.page.getByRole('button', { name: /Sara Lind/ }).click();
+  await johan.page.getByRole('button', { name: /Gatlyktan/ }).click();
   await johan.page.waitForURL(/\/samtal\//);
-  await johan.page.waitForSelector('h1:has-text("Sara Lind")');
+  await johan.page.waitForSelector('h1:has-text("Gatlyktan")');
   await send(johan.page, `Hej Sara ${t}`);
-  await sara.page.getByRole('link', { name: /Johan Ek/ }).click({ timeout: 30000 });
+  await sara.page.getByRole('link', { name: /Avgasröret/ }).click({ timeout: 30000 });
   await sara.page.waitForSelector(`text=Hej Sara ${t}`, { timeout: 30000 });
   log('DM: Sara läser Johans meddelande: OK');
   await sara.page.screenshot({ path: S + '01-dm.png' });
@@ -63,8 +63,8 @@ async function send(page, text) {
   await erik.page.getByRole('tab', { name: 'Ny grupp' }).click();
   await erik.page.getByLabel('Gruppens namn').fill('Bilresa');
   await erik.page.getByPlaceholder('Sök på namn eller användarnamn').fill('a');
-  await erik.page.getByRole('button', { name: /Sara Lind/ }).click();
-  await erik.page.getByRole('button', { name: /Johan Ek/ }).click();
+  await erik.page.getByRole('button', { name: /Gatlyktan/ }).click();
+  await erik.page.getByRole('button', { name: /Avgasröret/ }).click();
   await erik.page.getByRole('button', { name: 'Skapa grupp' }).click();
   await erik.page.waitForSelector('h1:has-text("Bilresa")');
   await send(erik.page, `Avfärd klockan 8 ${t}`);
@@ -81,8 +81,8 @@ async function send(page, text) {
   // Erik tar bort Johan → Johan kan inte läsa nya meddelanden
   await erik.page.getByRole('button', { name: 'Gruppen' }).click();
   await erik.page.screenshot({ path: S + '02-grupp-installningar.png' });
-  await erik.page.getByRole('button', { name: 'Ta bort Johan Ek' }).click();
-  await erik.page.waitForSelector('button[aria-label="Ta bort Johan Ek"]', { state: 'detached', timeout: 30000 });
+  await erik.page.getByRole('button', { name: 'Ta bort Avgasröret' }).click();
+  await erik.page.waitForSelector('button[aria-label="Ta bort Avgasröret"]', { state: 'detached', timeout: 30000 });
   await erik.page.keyboard.press('Escape');
   await johan.page.waitForSelector('text=Samtalet finns inte, eller så är du inte med i det längre.', { timeout: 30000 });
   log('Borttagen medlem: gruppen försvinner för Johan direkt: OK');
@@ -136,14 +136,14 @@ async function send(page, text) {
   await johan2.page.getByRole('button', { name: 'Fortsätt till chatten' }).click();
   await johan2.page.waitForSelector('textarea#meddelande', { timeout: 60000 });
   await sara.page.getByRole('button', { name: 'Stäng' }).first().click();
-  await sara.page.getByRole('link', { name: /Johan Ek/ }).click();
+  await sara.page.getByRole('link', { name: /Avgasröret/ }).click();
   await sara.page.waitForSelector('text=har en ny krypteringsidentitet', { timeout: 60000 });
   if (await sara.page.locator('textarea#meddelande').count()) throw new Error('Skrivfältet visas trots ny identitet');
   await sara.page.screenshot({ path: S + '07-ny-identitet.png' });
   await sara.page.getByRole('button', { name: 'Jag förstår' }).click();
   await sara.page.waitForSelector('textarea#meddelande', { timeout: 30000 });
   await send(sara.page, `Efter bytet ${t}`);
-  await johan2.page.getByRole('link', { name: /Sara Lind/ }).click();
+  await johan2.page.getByRole('link', { name: /Gatlyktan/ }).click();
   await johan2.page.waitForSelector(`text=Efter bytet ${t}`, { timeout: 30000 });
   log('Ny identitet: varning, inget skrivfält förrän man bekräftat, sedan fungerar det: OK');
 

@@ -328,7 +328,7 @@ describe('11. Inbjudningar ger endast BAS', () => {
     const code = await createInvite(ctx);
     const bad = await call(ctx, null, 'POST', '/auth/register', { invite: code, username: 'smart', displayName: 'S', password: 'ett-langt-losenord', role: 'forare' });
     expect(bad.statusCode).toBe(400);
-    const ok = await call(ctx, null, 'POST', '/auth/register', { invite: code, username: 'smart', displayName: 'S', password: 'ett-langt-losenord' });
+    const ok = await call(ctx, null, 'POST', '/auth/register', { invite: code, username: 'smart', displayName: 'Smartingen', password: 'ett-langt-losenord' });
     expect(ok.statusCode).toBe(201);
     const [u] = await ctx.sql`SELECT id FROM users WHERE username = 'smart'`;
     expect(await activeRoles(ctx, u!.id)).toEqual(['bas']);

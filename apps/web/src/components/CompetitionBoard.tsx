@@ -1,5 +1,7 @@
 'use client';
+import Link from 'next/link';
 import { Check } from 'lucide-react';
+import { POINTS_PER_WIN } from '@tm/shared';
 import { cx } from '@/components/ui';
 import type { Board, Match, Side } from '@/lib/competitions';
 
@@ -41,7 +43,10 @@ function Leaderboard({ board }: { board: Board }) {
   }
   return (
     <section aria-labelledby="leaderboard">
-      <h2 id="leaderboard" className="rubrik mb-3 text-lg">Leaderboard</h2>
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="leaderboard" className="rubrik text-lg">Leaderboard</h2>
+        <p className="text-sm text-dampad">{POINTS_PER_WIN} poäng per vinst. <Link href="/tavlingar/topplista" className="text-natrium underline underline-offset-2">Årets leaderboard</Link></p>
+      </div>
       {rows.length === 0 ? (
         <p className="text-dampad">Inga betalda förare än.</p>
       ) : (

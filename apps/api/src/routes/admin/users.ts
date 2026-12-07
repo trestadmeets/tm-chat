@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import {
   adminCreateUserBody, adminUpdateUserBody, assignRoleBody, overrideBody, reasonBody, userListQuery, verificationBody,
   ROLES, VERIFICATION_ACTIONS, type Permission, type RoleKey, type VerificationAction,
+  aliasDiffersFromUsername,
 } from '@tm/shared';
 import { parse } from '../../validate';
 import { withTx } from '../../db';
@@ -120,7 +121,13 @@ export default async function usersRoutes(app: FastifyInstance) {
     await withTx(sql, req.ipPrefix, async (tx) => {
       await lockTarget(tx, session.userId, id);
       const [before] = await tx`SELECT u.email, p.display_name FROM users u JOIN user_profiles p ON p.user_id = u.id WHERE u.id = ${id}`;
-      if (b.displayName !== undefined) await tx`UPDATE user_profiles SET display_name = ${b.displayName} WHERE user_id = ${id}`;
+      if (b.displayName !== undefined) {
+        const [u] = await tx<{ username: string }[]>`SELECT username FROM users WHERE id = ${id}`;
+        if (u && !aliasDiffersFromUsername(b.displayName, u.username)) {
+          throw new HttpError(400, 'ogiltigt_alias', 'Aliaset får inte vara samma som användarnamnet.');
+        }
+        await tx`UPDATE user_profiles SET display_name = ${b.displayName} WHERE user_id = ${id}`;
+      }
       if (b.email !== undefined) await tx`UPDATE users SET email = ${b.email} WHERE id = ${id}`;
       await audit(tx, { actorId: session.userId, action: 'konto.uppgifter_andrade', targetUserId: id, before, after: b, ip: req.ipPrefix });
     });
