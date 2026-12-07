@@ -1,11 +1,13 @@
 'use client';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { CornerUpLeft, Pencil, SmilePlus, Trash2, X, Lock, ShieldAlert, SendHorizontal, AlertCircle } from 'lucide-react';
+import { CornerUpLeft, Pencil, SmilePlus, Trash2, X, Lock, ShieldAlert, SendHorizontal, AlertCircle, Paperclip, FileText } from 'lucide-react';
 import { Direction, type MatrixClient, type Room } from 'matrix-js-sdk';
 import { EventShieldColour, EventShieldReason } from 'matrix-js-sdk/lib/crypto-api';
 import { useChatClient, useIdentityChanges, useMembers, useRoomVersion } from '@/lib/chat/context';
-import { buildTimeline, myReactionEventId, type Item, type Message } from '@/lib/chat/timeline';
-import { Avatar, Button, Dialog, cx } from '@/components/ui';
+import { buildTimeline, myReactionEventId, summary, type Item, type Message } from '@/lib/chat/timeline';
+import { MAX_UPLOAD_BYTES, formatSize, sendAttachment } from '@/lib/chat/attachments';
+import { Avatar, Button, Dialog, ErrorBox, cx } from '@/components/ui';
+import { AttachmentView } from './AttachmentView';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '🎉', '👀'];
 const GROUP_MS = 5 * 60_000;
@@ -174,10 +176,10 @@ function MessageRow({ m, grouped, me, name, replied, canWrite, canRemove, client
         {replied || m.replyTo ? (
           <p className="mb-0.5 flex items-center gap-1.5 truncate border-l-2 border-linje pl-2 text-sm text-dampad">
             <CornerUpLeft size={13} className="shrink-0" aria-hidden />
-            {replied ? <><span className="font-medium">{name(replied.sender)}</span><span className="truncate">{replied.state === 'ok' ? replied.body : 'Meddelandet kan inte visas'}</span></> : 'Svar på ett äldre meddelande'}
+            {replied ? <><span className="font-medium">{name(replied.sender)}</span><span className="truncate">{replied.state === 'ok' ? summary(replied) : 'Meddelandet kan inte visas'}</span></> : 'Svar på ett äldre meddelande'}
           </p>
         ) : null}
-        <Body m={m} />
+        <Body m={m} client={client} />
         {unverified ? (
           <p className={cx('mt-0.5 flex items-center gap-1 text-xs', unverified.red ? 'text-brom' : unverified.grey ? 'text-svag' : 'text-varning')}>
             <ShieldAlert size={13} />{unverified.text}
@@ -212,7 +214,7 @@ function MessageRow({ m, grouped, me, name, replied, canWrite, canRemove, client
         <div className="absolute -top-3 right-2 hidden items-center gap-0.5 rounded-md border border-linje bg-upphojd p-0.5 shadow-lg group-hover:flex group-focus-within:flex">
           {canWrite ? <IconButton label="Reagera" onClick={() => setPicker((v) => !v)}><SmilePlus size={16} /></IconButton> : null}
           {canWrite ? <IconButton label="Svara" onClick={onReply}><CornerUpLeft size={16} /></IconButton> : null}
-          {mine && canWrite ? <IconButton label="Redigera" onClick={onEdit}><Pencil size={15} /></IconButton> : null}
+          {mine && canWrite && !m.attachment ? <IconButton label="Redigera" onClick={onEdit}><Pencil size={15} /></IconButton> : null}
           {canRemove ? <IconButton label="Ta bort" onClick={onRemove}><Trash2 size={15} /></IconButton> : null}
           {picker ? (
             <div className="absolute right-0 top-8 z-10 flex gap-0.5 rounded-md border border-linje bg-upphojd p-1 shadow-xl">
@@ -225,11 +227,18 @@ function MessageRow({ m, grouped, me, name, replied, canWrite, canRemove, client
   );
 }
 
-function Body({ m }: { m: Message }) {
+function Body({ m, client }: { m: Message; client: MatrixClient }) {
   if (m.state === 'borttaget') return <p className="italic text-svag">Meddelandet togs bort</p>;
   if (m.state === 'dekrypterar') return <p className="italic text-svag">Dekrypterar …</p>;
   if (m.state === 'kan_inte_lasas') {
     return <p className="italic text-svag" title="Nyckeln till meddelandet finns inte på den här enheten. Det kan bero på att meddelandet skickades innan du gick med eller innan enheten verifierades.">Kan inte läsa meddelandet på den här enheten</p>;
+  }
+  if (m.attachment) {
+    return (
+      <div className={cx(m.sending && 'opacity-60')}>
+        <AttachmentView client={client} a={m.attachment} />
+      </div>
+    );
   }
   return (
     <p className={cx('whitespace-pre-wrap break-words', m.sending && 'text-dampad')}>
@@ -281,6 +290,38 @@ function Composer({ client, room, name, replyTo, editing, onDone, onCancel }: {
 }) {
   const [text, setText] = useState(editing?.body ?? '');
   const ref = useRef<HTMLTextAreaElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [pending, setPending] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [fileError, setFileError] = useState<unknown>(null);
+
+  function pick(f: File | null | undefined) {
+    if (!f || editing) return;
+    setFileError(null);
+    if (f.size > MAX_UPLOAD_BYTES) { setFileError(new Error('Filen är större än 50 MB.')); return; }
+    setPending(f);
+  }
+  useEffect(() => {
+    if (!pending || !pending.type.startsWith('image/') || pending.type === 'image/svg+xml') { setPreview(null); return; }
+    const u = URL.createObjectURL(pending);
+    setPreview(u);
+    return () => URL.revokeObjectURL(u);
+  }, [pending]);
+  // Bilder kan klistras in direkt i meddelandefältet.
+  function onPaste(e: React.ClipboardEvent) {
+    const f = [...e.clipboardData.files][0];
+    if (f) { e.preventDefault(); pick(f); }
+  }
+  async function sendFile() {
+    if (!pending) return;
+    setFileError(null); setProgress(0);
+    try {
+      await sendAttachment(client, room.roomId, pending, setProgress, replyTo?.id ?? null);
+      setPending(null);
+      onDone();
+    } catch (e) { setFileError(e); } finally { setProgress(null); }
+  }
   const typingSent = useRef(0);
 
   useEffect(() => { if (replyTo || editing) ref.current?.focus(); }, [replyTo, editing]);
@@ -330,19 +371,46 @@ function Composer({ client, room, name, replyTo, editing, onDone, onCancel }: {
     <div className="px-3 pb-3 sm:px-5">
       {replyTo || editing ? (
         <div className="flex items-center gap-2 rounded-t-md border border-b-0 border-linje bg-panel px-3 py-1.5 text-sm text-dampad">
-          {editing ? <><Pencil size={14} />Redigerar meddelande</> : <><CornerUpLeft size={14} />Svarar <span className="font-medium text-text">{name(replyTo!.sender)}</span><span className="truncate">{replyTo!.body}</span></>}
+          {editing ? <><Pencil size={14} />Redigerar meddelande</> : <><CornerUpLeft size={14} />Svarar <span className="font-medium text-text">{name(replyTo!.sender)}</span><span className="truncate">{summary(replyTo!)}</span></>}
           <button className="ml-auto rounded p-0.5 hover:bg-upphojd" aria-label="Avbryt" onClick={() => { setText(''); onCancel(); }}><X size={15} /></button>
         </div>
       ) : null}
+      {pending ? (
+        <div className="mb-2 flex items-center gap-3 rounded-md border border-linje bg-panel p-2" data-testid="vald-fil">
+          {preview ? <img src={preview} alt="" className="size-14 rounded object-cover" /> : <FileText size={28} className="m-2 text-dampad" aria-hidden />}
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-medium">{pending.name}</p>
+            <p className="text-xs text-svag">
+              {progress !== null ? `Krypterar och skickar … ${Math.round(progress * 100)} %` : `${formatSize(pending.size)}. ${preview ? 'Platsdata och annan metadata tas bort innan bilden krypteras.' : 'Krypteras innan den skickas.'}`}
+            </p>
+          </div>
+          <Button variant="primar" size="sm" onClick={() => void sendFile()} busy={progress !== null}>Skicka fil</Button>
+          <button type="button" className="rounded p-1 text-dampad hover:bg-upphojd" aria-label="Ta bort filen" disabled={progress !== null} onClick={() => setPending(null)}><X size={16} /></button>
+        </div>
+      ) : null}
+      {fileError ? <div className="mb-2"><ErrorBox error={fileError} /></div> : null}
       <form
         method="post"
         onSubmit={(e) => { e.preventDefault(); void send(); }}
+        onDragOver={(e) => { if (!editing && e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
+        onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); pick(e.dataTransfer.files[0]); } }}
         className={cx('flex items-end gap-2 border border-linje bg-panel p-1.5 focus-within:border-natrium', replyTo || editing ? 'rounded-b-md' : 'rounded-md')}
       >
+        {!editing ? (
+          <>
+            <input ref={fileInput} type="file" className="sr-only" tabIndex={-1} aria-hidden data-testid="filval"
+              onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
+            <button type="button" onClick={() => fileInput.current?.click()} aria-label="Bifoga fil" title="Bifoga fil (krypteras)"
+              className="grid size-9 shrink-0 place-items-center rounded-md text-dampad hover:bg-upphojd hover:text-text">
+              <Paperclip size={18} />
+            </button>
+          </>
+        ) : null}
         <label htmlFor="meddelande" className="sr-only">Meddelande</label>
         <textarea
           id="meddelande" ref={ref} rows={1} value={text} maxLength={8000}
           onChange={(e) => onChange(e.target.value)}
+          onPaste={onPaste}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); }
             if (e.key === 'Escape' && (replyTo || editing)) { setText(''); onCancel(); }

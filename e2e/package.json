@@ -6,7 +6,8 @@
     "chatt": "node chat.cjs",
     "samtal": "node samtal.cjs",
     "verifiering": "node verifiering.cjs",
-    "tavling": "node tavling.cjs"
+    "tavling": "node tavling.cjs",
+    "bilagor": "node bilagor.cjs"
   },
   "dependencies": {
     "playwright": "1.63.0",

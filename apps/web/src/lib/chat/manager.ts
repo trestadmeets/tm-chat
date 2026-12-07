@@ -10,6 +10,7 @@
  * Matrix-inloggning för just den här enheten.
  */
 import type { MatrixClient } from 'matrix-js-sdk';
+import { clearAttachmentCache } from './attachments';
 import type { GeneratedSecretStorageKey } from 'matrix-js-sdk/lib/crypto-api';
 import { api, ApiError } from '@/lib/api';
 
@@ -327,6 +328,8 @@ export class ChatManager {
   }
 
   stop() {
+    // Dekrypterade bilagor ligger bara i minnet och släpps när chatten stängs.
+    clearAttachmentCache();
     this.stopped = true;
     this.client?.stopClient();
   }

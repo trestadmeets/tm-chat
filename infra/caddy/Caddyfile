@@ -1,4 +1,4 @@
-# Automatisk HTTPS via Let's Encrypt. /api/* går till Fastify, /_matrix/client/* till Synapse,
+# Automatisk HTTPS via Let's Encrypt. /api/* går till Fastify, /_matrix/client/* och uppladdning till Synapse,
 # allt annat till Next.js. Synapses adminvägar och federation nås aldrig utifrån.
 {$DOMAIN} {
 	encode zstd gzip
@@ -15,6 +15,14 @@
 	}
 
 	handle /_matrix/client/* {
+		request_body {
+			max_size 52MB
+		}
+		reverse_proxy synapse:8008
+	}
+
+	# Uppladdning av bilagor. Filerna är krypterade i webbläsaren innan de skickas.
+	handle /_matrix/media/v3/upload {
 		request_body {
 			max_size 52MB
 		}

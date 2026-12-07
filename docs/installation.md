@@ -76,6 +76,10 @@ pnpm --filter @tm/e2e verifiering
 pnpm --filter @tm/e2e tavling
 ```
 
+```bash
+pnpm --filter @tm/e2e bilagor
+```
+
 Skärmbilder hamnar i `e2e/skarmbilder/`.
 
 ### Ändra behörigheter eller roller

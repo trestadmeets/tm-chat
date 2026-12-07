@@ -136,5 +136,13 @@ Inget av detta kan göras i det tysta, och inget av det ger tillgång till medde
 - `apps/api/test/matrix.test.ts` kör mot en riktig Synapse: rum och behörigheter, att den som inte är verifierad inte får någon chatt alls och att verifierade utan roller bara når allmänna kanaler, att rollbyten och inaktivering slår igenom direkt, att förfalskade JWT och försök att gå runt API:t stoppas, DM och grupper.
 - `e2e/` innehåller webbläsartester med flera samtidiga användare och enheter. De kontrollerar bland annat direkt i Synapses databas att ingen klartext finns där.
 
-**Inte klart än:** krypterade bilagor, fästa meddelanden, förslag vid @omnämnanden, lokal sökning i meddelanden, gruppbild, verifiering av andra användare (bara egna enheter verifieras i dag) och QR-verifiering.
+**Bilagor**
+- Filen krypteras i webbläsaren med en ny AES-256-CTR-nyckel per fil (Matrix-standarden v2). Nyckel, IV och SHA-256 skickas i det krypterade meddelandet; mottagaren kontrollerar hashen innan filen visas.
+- Servern får bara chiffertext: varken filnamn eller filtyp skickas vid uppladdningen (lagras som `application/octet-stream` utan namn).
+- Bilder (JPEG, PNG, WebP) ritas om i webbläsaren innan de krypteras. Då försvinner EXIF, GPS-position, kameramodell och datum – annars kan en bild avslöja var någon är trots alias. Stora bilder skalas ner till högst 2560 px. GIF skickas som de är.
+- Bara JPEG, PNG, WebP och GIF visas direkt i chatten. Allt annat (t.ex. SVG eller HTML) kan bara laddas ner och får ingen filtyp i webbläsaren. Okrypterade bilagor visas inte alls.
+- Dekrypterade filer finns bara i minnet medan chatten är öppen och rensas vid utloggning. Högst 50 MB per fil.
+- Tas ett meddelande med bilaga bort ligger chiffertexten kvar på servern tills media rensas, men utan nyckeln går den inte att läsa.
+
+**Inte klart än:** fästa meddelanden, förslag vid @omnämnanden, lokal sökning i meddelanden, gruppbild, verifiering av andra användare (bara egna enheter verifieras i dag) och QR-verifiering.
 
