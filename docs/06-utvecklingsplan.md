@@ -35,9 +35,10 @@ Varje fas avslutas med fungerande, testad kod. Inga attrappknappar eller låtsas
 3. Förarregister: profiler, fältnivåkryptering av känsliga fält, åtkomst per behörighet, sök och filter.
 4. Realtidsuppdatering via WebSocket.
 5. Tester: varje roll × varje listoperation, inklusive att ingen kan lägga till sig själv.
-6. Platsinfo: ett utskick som når förarna först och publiken efter vald fördröjning. Publik per kväll, som rensas 24 timmar efter kvällens start.
+6. Race hub: förvalda platser som släpps till förarna direkt och till publiken direkt, efter 5 eller 10 minuter eller egna minuter. KVÄLLSLISTA går ut efter 24 timmar.
+7. Wipe av kanaler i tre steg med MFA, för intrång.
 
-**Status:** Klar. Alla sex punkter är byggda och testade (`apps/api/test/lists.test.ts` och `e2e/listor.cjs`).
+**Status:** Klar. Alla sju punkter är byggda och testade (`apps/api/test/lists.test.ts`, `apps/api/test/race.test.ts`, `e2e/listor.cjs` och `e2e/racehub.cjs`).
 
 ## Fas 5 – Adminpanel komplett
 1. Kanalhantering: skapa, redigera, radera, dölja, arkivera, låsa, matris för roll- och användaråtkomst.

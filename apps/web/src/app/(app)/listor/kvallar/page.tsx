@@ -35,7 +35,7 @@ export default function EveningsPage() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="rubrik text-[1.6rem] leading-tight">Kvällslistan</h1>
-          <p className="mt-1 text-dampad">Planerade kvällar, och vilka förare och vilken publik som är med.</p>
+          <p className="mt-1 text-dampad">Planerade kvällar, och vilka förare och deltagare som är med.</p>
         </div>
         {can('evening.manage') ? <Button variant="primar" onClick={() => setCreating(true)}><Plus size={16} />Ny kväll</Button> : null}
       </header>
@@ -78,7 +78,7 @@ export default function EveningsPage() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className={cx('truncate font-medium', e.status === 'installd' && 'line-through')}>{e.title}</p>
-                      <p className="text-sm text-dampad"><Count n={e.drivers} one="förare" many="förare" />, <Count n={e.participants - e.drivers} one="i publiken" many="i publiken" /></p>
+                      <p className="text-sm text-dampad"><Count n={e.drivers} one="förare" many="förare" />, <Count n={e.participants - e.drivers} one="deltagare" many="deltagare" /></p>
                     </div>
                     <Status value={e.status} label={EVENING_STATUS[e.status]} />
                   </Link>

@@ -88,7 +88,7 @@ export default async function usersRoutes(app: FastifyInstance) {
       FROM verification_events e LEFT JOIN user_profiles p ON p.user_id = e.performed_by
       WHERE e.user_id = ${id} ORDER BY e.id DESC LIMIT 50`;
     const roleHistory = await sql`
-      SELECT ur.id, r.key, r.name, ur.granted_at, ur.note, ur.revoked_at, ur.revoke_reason,
+      SELECT ur.id, r.key, r.name, ur.granted_at, ur.expires_at, ur.note, ur.revoked_at, ur.revoke_reason,
              gb.display_name AS granted_by_name, rb.display_name AS revoked_by_name
       FROM user_roles ur JOIN roles r ON r.id = ur.role_id
       LEFT JOIN user_profiles gb ON gb.user_id = ur.granted_by
@@ -103,7 +103,7 @@ export default async function usersRoutes(app: FastifyInstance) {
     const { canManage } = (await sql<{ canManage: boolean }[]>`SELECT can_manage(${session.userId}, ${id}) AS can_manage`)[0]!;
     return {
       user, verification, verificationEvents,
-      activeRoles: roleHistory.filter((r) => !r.revokedAt),
+      activeRoles: roleHistory.filter((r) => !r.revokedAt && !(r.expiresAt && new Date(r.expiresAt as string) <= new Date())),
       roleHistory,
       overrides,
       effectivePermissions: eff.permissions,
@@ -227,6 +227,7 @@ export default async function usersRoutes(app: FastifyInstance) {
       if (role.requiresVerification && t.verification !== 'verifierad') {
         throw new HttpError(409, 'ej_verifierad', `${role.name} kan bara tilldelas en person som har verifierats fysiskt.`);
       }
+      await tx`SELECT * FROM expire_roles()`; // en utgången kvällsbiljett ska inte stå i vägen för en ny
       const existing = await tx`SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
                                 WHERE ur.user_id = ${id} AND r.key = ${b.role} AND ur.revoked_at IS NULL`;
       if (existing.length) throw conflict(`Personen har redan ${role.name}.`);

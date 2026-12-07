@@ -18,8 +18,8 @@
 |---|---|---|---|---|
 | BAS | 0 | Nej | Systemet vid registrering | **Ja, endast denna** |
 | FÖRARE | 10 | Ja | Administratör, Superadmin | Nej |
-| KVÄLLSLISTA | 10 | Ja | Administratör, Superadmin | Nej |
-| SÄSONGSLISTA | 10 | Ja | Administratör, Superadmin | Nej |
+| KVÄLLSLISTA | 10 | Ja | Administratör, Superadmin | Nej. Går ut automatiskt 24 timmar efter tilldelning. |
+| SÄSONGSLISTA | 10 | Ja | Administratör, Superadmin | Nej. Gäller tills en administratör tar bort den. |
 | MODERATOR | 50 | Ja | Administratör, Superadmin | Nej |
 | ADMINISTRATÖR | 80 | Ja | **Endast Superadmin** | Nej |
 | SUPERADMIN | 100 | Ja | **Endast Superadmin** (den första skapas via CLI vid installation) | Nej |
@@ -44,10 +44,13 @@
 | `driver.self.view` (egen förarprofil) | | ✓ | | | | | |
 | `competition.view` / `competition.join` (se tävlingar, anmäla sig) | | ✓ | | | | ✓ (view) | ✓ (view) |
 | `driver.registry.view` (lista förare, utan reg.nr och kontaktuppgifter) | | ✓ | | | | ✓ | ✓ |
-| `evening.view` + läsa kanalen Kvällslista (bara administratörer skriver) | | | ✓ | | | ✓ | ✓ |
-| `season.view` + läsa kanalen Säsongslista (bara administratörer skriver) | | | | ✓ | | ✓ | ✓ |
+| Läsa infokanalen Kvällslista (bara administratörer skriver) | | | ✓ | | | ✓ | ✓ |
+| Läsa infokanalen Säsongslista (bara administratörer skriver) | | | | ✓ | | ✓ | ✓ |
+| `evening.view` / `season.view` (sidorna för kvällar och säsonger) | | | | | | ✓ | ✓ |
 | `mention.everyone` (pinga @alla och roller, t.ex. @Förare) | | | | | | ✓ | ✓ |
 | `poll.create` (skapa anonyma omröstningar) | | | | | | ✓ | ✓ |
+| `race.manage` (race hubben: lägga in och släppa platser) | | | | | | ✓ | ✓ |
+| `channel.wipe` (wipea en kanal, kräver ny MFA-kod) | | | | | | ✓ | ✓ |
 | `moderation.reports.handle` | | | | | ✓ | ✓ | ✓ |
 | `moderation.messages.redact` (i tilldelade kanaler) | | | | | ✓ | ✓ | ✓ |
 | `moderation.warnings.manage` | | | | | ✓ | ✓ | ✓ |
@@ -70,7 +73,7 @@
 
 Exakt vem som ser vad i varje kanal styrs av `channel_role_access` och kan ändras per kanal i adminpanelen. Tabellen ovan visar standardstrukturen.
 
-**Obs:** KVÄLLSLISTA och SÄSONGSLISTA ger **läsåtkomst**. Bara de med `evening.manage` och `season.manage` kan lägga till personer eller ändra status. Ingen kan lägga till sig själv, inte heller administratörer (CHECK-constraint).
+**Obs:** KVÄLLSLISTA och SÄSONGSLISTA ger bara läsåtkomst till sin infokanal, där race hubben visar var racet är. Publiken köper in sig, och en administratör ger rollen efter betalning. Ingen kan lägga till sig själv, inte heller administratörer (CHECK-constraint).
 
 ## 4. Så beräknas åtkomst vid varje anrop
 
@@ -184,13 +187,13 @@ Det finns ingen ansökan om förarrollen här: den som inte är förare ser inga
 
 | Vad | BAS | FÖRARE | KVÄLLSLISTA | SÄSONGSLISTA | MODERATOR | ADMIN | SUPERADMIN |
 |---|---|---|---|---|---|---|---|
-| Se kvällslistan (`evening.view`) | | | ✓ | | | ✓ | ✓ |
-| Se säsongslistan (`season.view`) | | | | ✓ | | ✓ | ✓ |
+| Se kvällslistan (`evening.view`) | | | | | | ✓ | ✓ |
+| Se säsongslistan (`season.view`) | | | | | | ✓ | ✓ |
 | Se förarregistret (`driver.registry.view`): alias, bil, status | | ✓ | | | | ✓ | ✓ |
 | Se sin egen förarprofil, med eget reg.nr och kontakt (`driver.self.view`) | | ✓ | | | | | |
 | Se andras reg.nr och kontaktuppgifter (`driver.sensitive.read`) | | | | | | ✓ | ✓ |
 | Se interna anteckningar (`driver.notes.read`, interna kvällsanteckningar med `evening.manage`) | | | | | | ✓ | ✓ |
-| Skapa och ändra kvällar, säsonger, förare, publik och deltagare, skicka platsinfo (`*.manage`) | | | | | | ✓ | ✓ |
+| Skapa och ändra kvällar, säsonger, förare och deltagare (`*.manage`) | | | | | | ✓ | ✓ |
 
 - **Ingen kan lägga till, ändra eller ta bort sig själv** på en lista eller i förarregistret. Det gäller även administratörer: en annan administratör måste göra det. Databasen stoppar det (CHECK `added_by <> user_id` och triggers), inte bara API:t.
 - **Databasen vet vem som gör ändringen.** API:t sätter `tm.actor` i transaktionen. Saknas den, eller stämmer den inte med `added_by`/`updated_by`, stoppas ändringen. Avsändaren måste ha hanteringsbehörigheten.
@@ -199,17 +202,33 @@ Det finns ingen ansökan om förarrollen här: den som inte är förare ser inga
 - **Fältkryptering:** registreringsnummer, kontaktuppgifter, föraranteckningar och kvällarnas interna anteckningar krypteras med AES-256-GCM innan de sparas. Nyckeln finns utanför databasen. Revisionsloggen sparar bara *vilka* fält som ändrades, aldrig värdena.
 - Föraranteckningar och listor kan inte raderas (trigger och saknad DELETE-rätt). Deltagare kan tas bort; det loggas.
 - Säsongens historik visas ur revisionsloggen, som inte kan ändras.
-
-### Platsinfo och publik
-
-Listorna finns för att tala om **var racet är**. Förarna får beskedet först, publiken som köpt kvällen eller säsongen strax efter.
-
-- **Ett utskick, fördröjt.** En administratör (`evening.manage`) skriver platsinfon en gång på kvällen och väljer en fördröjning (0–4 timmar). Förarlista visar den direkt. Kvällslista och Säsongslista visar den när fördröjningen har gått, eller tidigare om administratören trycker på *Släpp till publiken nu*. Tiden kan bara flyttas närmare, aldrig skjutas upp, och texten kan inte ändras i efterhand (trigger).
-- **Servern avgör vem som ser vad.** `GET /lists/announcements?list=` kräver läsrätt till kanalen. Förarlista: alla utskick. Kvällslista: släppta utskick för de kvällar personen är publik på (eller alla med rollen KVÄLLSLISTA). Säsongslista: släppta utskick för kvällar inom en aktiv säsong personen är med i (eller alla med rollen SÄSONGSLISTA). Publiken får aldrig veta när ett outsläppt utskick kommer.
-- **Publik köper in sig, administratören lägger till.** Efter betalning lägger en administratör till personen som *publik* på kvällen eller som deltagare på säsongen. Ingen kan lägga till sig själv. Den som står som publik får läsrätt till Kvällslista, säsongsdeltagare till Säsongslista, och åtkomsten till chattrummet synkas direkt.
-- **Kvällspubliken rensas efter 24 timmar.** 24 timmar efter kvällens starttid (svensk tid) tar ett bakgrundsjobb bort all publik från kvällen. Åtkomsten till Kvällslista försvinner direkt och rensningen loggas (`kvall.publik_rensad`). Databasen tillåter rensningen bara för publik och bara efter tidpunkten, och publik kan inte läggas till på en kväll som rensats. Förare påverkas inte.
-- Platsinfon krypteras på fältnivå i databasen. Revisionsloggen sparar bara att ett utskick gjordes och vilken fördröjning som valdes, aldrig texten.
 - Sökning på registreringsnummer görs efter dekryptering i API:t och bara för den som får se numren.
+
+### Race hub
+
+Förarlista, Kvällslista och Säsongslista finns för att tala om **var racet är**. Förarna får beskedet först, publiken strax efter.
+
+- **Förvalda platser.** Administratörer (`race.manage`) lägger in platser med namn (t.ex. GKN), en Google Maps-länk och adressen, ifall länken inte fungerar. Bara `https`-länkar till Google Maps godtas, både i webben och i API:t. Namn, länk och adress krypteras i databasen.
+- **Släpp med ett klick.** En plats släpps *för förare och publik direkt*, *förare först och publiken om 5 eller 10 minuter*, eller *förare först och publiken om egna minuter* (1–240). Förarlista visar platsen direkt. Kvällslista och Säsongslista visar den när tiden har gått, eller tidigare med *Släpp till publiken nu*.
+- **Servern avgör vem som ser vad.** `GET /race/releases?list=` kräver läsrätt till kanalen. Publiken får aldrig se en plats innan den är släppt till dem, och får inte veta när den kommer. Ett utskick är en kopia av platsen, så en senare ändring av platsen ändrar inte det som redan gått ut. Utskick kan inte ändras, skjutas upp eller raderas (trigger). Utskick visas i 24 timmar.
+- Revisionsloggen sparar vem som släppte vilken plats och med vilken fördröjning, aldrig adressen eller länken.
+
+### KVÄLLSLISTA går ut efter 24 timmar
+
+- Databasen sätter slutet själv när rollen ges: exakt 24 timmar efter tilldelningen. Ingen kan ge en längre kvällsbiljett eller ändra tiden i efterhand.
+- En utgången roll slutar gälla direkt (`effective_roles` filtrerar bort den), även om jobbet som tar bort den inte har hunnit köra. Jobbet körs var 20:e sekund, tar bort rollen med orsaken `utgangen` och synkar chattrummen. Varje borttagning loggas.
+- Databasen tillåter bara att systemet tar bort en roll utan administratör om rollens tid faktiskt har gått ut.
+- SÄSONGSLISTA har inget slutdatum och tas bort av en administratör.
+
+### Wipe
+
+Om någon obehörig har tagit sig in i en kanal kan en administratör (`channel.wipe`) wipea den under *Kanaler och wipe* i adminpanelen, eller med den röda knappen i kanalen.
+
+- **Tre steg:** 1) bekräfta att man förstår vad som händer, 2) skriv kanalens namn exakt, 3) ange en ny kod från tvåstegsappen (eller en återställningskod). API:t kontrollerar namnet och koden igen. Administratören måste ha tvåstegsverifiering påslagen. Högst fem försök per minut.
+- **En kanal som styrs av roller** (t.ex. Förarlista, Kvällslista, Moderatorchatt): rollerna som ger läsrätt tas bort från alla utom administratörer. Personerna förlorar rollen helt, även andra kanaler som rollen ger, och tas bort ur chattrummet direkt. Varje borttagning loggas för sig.
+- **En kanal som alla verifierade kan läsa:** BAS kan inte tas bort, så kanalen stängs i stället för alla utom administratörer tills en administratör öppnar den igen.
+- Individuella undantag till kanalen tas också bort. Administratörers roller rörs aldrig, och den som wipear kan inte påverka sig själv.
+- Wipen loggas (`kanal.wipe`) med kanal, roller, antal borttagna roller och antal personer som påverkades.
 
 ## 8. Säkerhetstester som skrivs (krav för godkänd fas)
 

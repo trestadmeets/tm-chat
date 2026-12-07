@@ -13,7 +13,7 @@ interface Detail {
   user: { id: string; username: string; email: string | null; status: string; createdAt: string; lastSeenAt: string | null; mustChangePassword: boolean; displayName: string; statusText: string | null; mfaEnabled: boolean | null; activeSessions: number };
   verification: { status: string; changedAt: string; verifiedAt: string | null; note: string | null; changedByName: string | null; verifiedByName: string | null };
   verificationEvents: { id: number; action: string; oldStatus: string; newStatus: string; note: string | null; createdAt: string; performedByName: string | null }[];
-  activeRoles: { id: number; key: string; grantedAt: string; note: string | null; grantedByName: string | null }[];
+  activeRoles: { id: number; key: string; grantedAt: string; expiresAt: string | null; note: string | null; grantedByName: string | null }[];
   roleHistory: { id: number; key: string; grantedAt: string; note: string | null; revokedAt: string | null; revokeReason: string | null; grantedByName: string | null; revokedByName: string | null }[];
   overrides: { permission: string; label: string; effect: 'allow' | 'deny'; grantedAt: string; grantedByName: string | null }[];
   effectivePermissions: string[];
@@ -28,8 +28,8 @@ interface Meta {
 
 const ROLE_INFO: Record<string, string> = {
   forare: 'Förarkanaler och förarregistret.',
-  kvallslista: 'Kvällslistan och kanalen Kvällslista.',
-  sasongslista: 'Säsongslistan och kanalen Säsongslista.',
+  kvallslista: 'Infokanalen Kvällslista. Tas bort automatiskt efter 24 timmar.',
+  sasongslista: 'Infokanalen Säsongslista, hela säsongen. Tas bort för hand.',
   moderator: 'Rapporter, varningar och moderering. Kräver tvåstegsverifiering.',
   administrator: 'Användare, verifiering, kanaler och listor. Utses bara av superadmin.',
   superadmin: 'Hela plattformen, inklusive administratörer och säkerhet.',
@@ -138,6 +138,7 @@ export default function UserDetail({ params }: { params: Promise<{ id: string }>
                       <p className="font-semibold">{r.name}</p>
                       <p className="text-sm text-dampad">{ROLE_INFO[r.key]}</p>
                       {grant ? <p className="mt-0.5 text-sm text-svag">Tilldelad {dateTime(grant.grantedAt)} av {grant.grantedByName ?? 'systemet'}{grant.note ? `: ”${grant.note}”` : ''}</p> : null}
+                      {grant?.expiresAt ? <p className="mt-0.5 text-sm font-medium text-natrium">Tas bort automatiskt {dateTime(grant.expiresAt)}</p> : null}
                     </div>
                     {reason && editable ? <span className="hidden text-sm text-svag sm:block">{reason}</span> : null}
                     <Switch checked={on} disabled={disabled} label={`${r.name} ${on ? 'på' : 'av'}`}
@@ -211,7 +212,7 @@ function History({ data }: { data: Detail }) {
     })),
     ...data.roleHistory.filter((r) => r.key !== 'bas').flatMap((r) => [
       { at: r.grantedAt, text: `${roleName(r.key)} tilldelad`, by: r.grantedByName, note: r.note },
-      ...(r.revokedAt ? [{ at: r.revokedAt, text: `${roleName(r.key)} borttagen`, by: r.revokedByName, note: r.revokeReason }] : []),
+      ...(r.revokedAt ? [{ at: r.revokedAt, text: r.revokeReason === 'utgangen' ? `${roleName(r.key)} gick ut` : `${roleName(r.key)} borttagen`, by: r.revokedByName, note: r.revokeReason === 'utgangen' ? null : r.revokeReason }] : []),
     ]),
   ].sort((a, b) => +new Date(b.at) - +new Date(a.at));
   if (!items.length) return <p className="text-dampad">Inga ändringar ännu.</p>;

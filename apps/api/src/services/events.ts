@@ -35,9 +35,9 @@ export class EventBus {
     await this.pub.publish('broadcast', JSON.stringify({ type: 'list.changed', list }));
   }
 
-  /** Till alla inloggade: platsinfo har kommit eller släppts. Bara vilken lista – innehållet hämtas med egna behörigheter. */
-  async announcementChanged(list: 'forare' | 'kvall' | 'sasong') {
-    await this.pub.publish('broadcast', JSON.stringify({ type: 'announcement.changed', list }));
+  /** Till alla inloggade: en plats har släppts i race hubben. Bara vilken lista – innehållet hämtas med egna behörigheter. */
+  async raceChanged(list: 'forare' | 'kvall' | 'sasong') {
+    await this.pub.publish('broadcast', JSON.stringify({ type: 'race.changed', list }));
   }
 
   async toUser(userId: string, event: UserEvent) {

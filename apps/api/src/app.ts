@@ -22,6 +22,7 @@ import conversationRoutes from './routes/conversations';
 import competitionRoutes from './routes/competitions';
 import pollRoutes from './routes/polls';
 import listRoutes from './routes/lists';
+import raceRoutes from './routes/race';
 
 export interface Deps {
   config: Config;
@@ -77,7 +78,8 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Pro
   });
   app.decorate('deps', deps);
   app.decorate('sql', deps.sql);
-  app.decorate('listJobs', { notifyDue: async () => {}, clearAudiences: async () => {} });
+  // Fylls i av race-routes; finns här så att testerna kan köra jobben direkt.
+  app.decorate('jobs', { notifyDue: async () => {}, expireRoles: async () => {} });
 
   await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } } });
   await app.register(cookie);
@@ -127,6 +129,7 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Pro
   await app.register(competitionRoutes, { prefix: '/competitions' });
   await app.register(pollRoutes, { prefix: '/polls' });
   await app.register(listRoutes, { prefix: '/lists' });
+  await app.register(raceRoutes, { prefix: '/race' });
   await app.register(wsRoutes);
   return app;
 }

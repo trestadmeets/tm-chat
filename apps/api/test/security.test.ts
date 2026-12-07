@@ -224,7 +224,7 @@ describe('7. Återkallad verifiering slutar gälla omedelbart', () => {
     const driver = await sessionFor(ctx, id);
     const names = async () => (await call(ctx, driver, 'GET', '/channels')).json().categories.flatMap((c: { channels: { name: string }[] }) => c.channels.map((x) => x.name));
     expect(await names()).toEqual(expect.arrayContaining(['Förarlista', 'Kvällslista', 'Säsongslista', 'Fordonsfrågor']));
-    expect((await call(ctx, driver, 'GET', '/auth/session')).json().permissions).toContain('evening.view');
+    expect((await call(ctx, driver, 'GET', '/auth/session')).json().permissions).toContain('driver.registry.view');
 
     const s = await sessionFor(ctx, ctx.superadminId);
     expect((await call(ctx, s, 'POST', `/admin/users/${id}/verification`, { action: 'aterkalla', note: 'Test' })).statusCode).toBe(200);

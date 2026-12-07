@@ -78,7 +78,7 @@ DM-rum registreras bara med metadata (deltagare och Matrix-rums-id) för att kun
 | `seasons` | Namn, start, slut, status (`kommande`, `aktiv`, `avslutad`) |
 | `season_participants` | season_id, user_id, status (`aktiv`, `inaktiv`), added_by, added_at, note, kopplad förarprofil |
 
-**Skillnad mellan behörighet och listpost:** Rollen `KVÄLLSLISTA` eller `SÄSONGSLISTA` i `user_roles` är själva listposten för behörigheten. Den innehåller användare, tilldelande administratör, datum, status och anteckning, precis som kravet anger. `evening_participants` och `season_participants` anger vem som deltar i en specifik kväll eller säsong. Båda hanteras bara av administratörer.
+**Skillnad mellan behörighet och listpost:** Rollen `KVÄLLSLISTA` eller `SÄSONGSLISTA` i `user_roles` är själva listposten för behörigheten. `KVÄLLSLISTA` har `expires_at` 24 timmar efter tilldelningen och tas sedan bort automatiskt. Den innehåller användare, tilldelande administratör, datum, status och anteckning, precis som kravet anger. `evening_participants` och `season_participants` anger vem som deltar i en specifik kväll eller säsong. Båda hanteras bara av administratörer.
 
 ### Moderering, notifikationer, loggar
 | Tabell | Innehåll |

@@ -13,7 +13,8 @@
     "qr": "node qr-verifiering.cjs",
     "pingar": "node pingar.cjs",
     "omrostning": "node omrostning.cjs",
-    "listor": "node listor.cjs"
+    "listor": "node listor.cjs",
+    "racehub": "node racehub.cjs"
   },
   "dependencies": {
     "playwright": "1.63.0",

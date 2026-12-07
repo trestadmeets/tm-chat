@@ -5,13 +5,13 @@ import { api } from '@/lib/api';
 /** Kvällslistan, säsongslistan och förarregistret. Allt visas med alias. */
 
 export type EveningStatus = 'planerad' | 'bekraftad' | 'genomford' | 'installd';
-export type EveningPart = 'forare' | 'publik';
+export type EveningPart = 'forare' | 'deltagare';
 export type EveningParticipantStatus = 'anmald_av_admin' | 'bekraftad' | 'reserv' | 'franvarande';
 export type SeasonStatus = 'kommande' | 'aktiv' | 'avslutad';
 export type DriverStatus = 'aktiv' | 'vilande' | 'avstangd';
 
 export interface Evening {
-  id: string; date: string; startsAt: string; clearsAt: string; audienceCleared: boolean; title: string; description: string | null; status: EveningStatus;
+  id: string; date: string; title: string; description: string | null; status: EveningStatus;
   drivers: number; participants: number; updatedAt: string; internalNote?: string | null;
 }
 export interface EveningParticipant {
@@ -85,18 +85,3 @@ export const longDate = (d: string) => dayFmt.format(new Date(`${d}T00:00:00Z`))
 export const shortDate = (d: string) => shortFmt.format(new Date(`${d}T00:00:00Z`));
 /** Dagens datum i användarens tidszon, ÅÅÅÅ-MM-DD. */
 export const today = () => new Date().toLocaleDateString('sv-SE');
-
-// ─────────── Platsinfo ───────────
-export type InfoList = 'forare' | 'kvall' | 'sasong';
-export interface Announcement {
-  id: string; eveningId: string; evening: { title: string; date: string; startsAt: string }; body: string; createdAt: string;
-  /** Bara för förare och administratörer. */
-  publicAt?: string; isPublic?: boolean; author?: string;
-}
-export const useAnnouncements = (list: InfoList) =>
-  useQuery({ queryKey: ['platsinfo', list], queryFn: () => api<{ announcements: Announcement[] }>(`/lists/announcements?list=${list}`).then((r) => r.announcements), refetchInterval: 60_000 });
-export const useEveningAnnouncements = (id: string, enabled: boolean) =>
-  useQuery({ queryKey: ['platsinfo', 'kvallar', id], queryFn: () => api<{ announcements: Announcement[] }>(`/lists/evenings/${id}/announcements`).then((r) => r.announcements), enabled, refetchInterval: 30_000 });
-
-const clockFmt = new Intl.DateTimeFormat('sv-SE', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-export const whenLabel = (iso: string) => clockFmt.format(new Date(iso));

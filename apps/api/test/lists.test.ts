@@ -3,9 +3,7 @@
  * Varje roll × varje listoperation, att ingen kan lägga till, ändra eller ta bort sig själv,
  * och att känsliga fält är krypterade i databasen och bara visas för den som har behörighet.
  */
-import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { TEST_ENV } from './env';
 import type { RoleKey } from '@tm/shared';
 import { call, createCtx, makeUser, sessionFor, type Auth, type Ctx } from './helpers';
 
@@ -38,8 +36,8 @@ const CASES: { label: string; roles: RoleKey[]; verified?: boolean; evening: boo
   { label: 'overifierad', roles: [], verified: false, evening: false, season: false, drivers: false, manage: false, sensitive: false },
   { label: 'BAS', roles: [], evening: false, season: false, drivers: false, manage: false, sensitive: false },
   { label: 'FÖRARE', roles: ['forare'], evening: false, season: false, drivers: true, manage: false, sensitive: false },
-  { label: 'KVÄLLSLISTA', roles: ['kvallslista'], evening: true, season: false, drivers: false, manage: false, sensitive: false },
-  { label: 'SÄSONGSLISTA', roles: ['sasongslista'], evening: false, season: true, drivers: false, manage: false, sensitive: false },
+  { label: 'KVÄLLSLISTA', roles: ['kvallslista'], evening: false, season: false, drivers: false, manage: false, sensitive: false },
+  { label: 'SÄSONGSLISTA', roles: ['sasongslista'], evening: false, season: false, drivers: false, manage: false, sensitive: false },
   { label: 'MODERATOR', roles: ['moderator'], evening: false, season: false, drivers: false, manage: false, sensitive: false },
   { label: 'ADMINISTRATÖR', roles: ['administrator'], evening: true, season: true, drivers: true, manage: true, sensitive: true },
   { label: 'SUPERADMIN', roles: ['superadmin'], evening: true, season: true, drivers: true, manage: true, sensitive: true },
@@ -74,7 +72,7 @@ describe('Listor: roll × operation', () => {
 
       // Ingen kan lägga till sig själv: utan behörighet 403, med behörighet stoppar databasen (409).
       const self = c.manage ? 409 : 403;
-      const e = await call(ctx, a, 'POST', `/lists/evenings/${eveningId}/participants`, { userId: p.id, part: 'publik' });
+      const e = await call(ctx, a, 'POST', `/lists/evenings/${eveningId}/participants`, { userId: p.id, part: 'deltagare' });
       expect(e.statusCode).toBe(self);
       const s = await call(ctx, a, 'POST', `/lists/seasons/${seasonId}/participants`, { userId: p.id });
       expect(s.statusCode).toBe(self);
@@ -109,7 +107,7 @@ describe('Ingen kan lägga till, ändra eller ta bort sig själv', () => {
   it('en administratör kan inte ändra eller ta bort sin egen plats på en lista', async () => {
     const a = await person(['administrator']);
     expect((await call(ctx, admin, 'POST', `/lists/seasons/${seasonId}/participants`, { userId: a.id })).statusCode).toBe(201);
-    expect((await call(ctx, admin, 'POST', `/lists/evenings/${eveningId}/participants`, { userId: a.id, part: 'publik' })).statusCode).toBe(201);
+    expect((await call(ctx, admin, 'POST', `/lists/evenings/${eveningId}/participants`, { userId: a.id, part: 'deltagare' })).statusCode).toBe(201);
     expect((await call(ctx, a.auth, 'PATCH', `/lists/seasons/${seasonId}/participants/${a.id}`, { status: 'inaktiv' })).statusCode).toBe(409);
     expect((await call(ctx, a.auth, 'DELETE', `/lists/seasons/${seasonId}/participants/${a.id}`)).statusCode).toBe(409);
     expect((await call(ctx, a.auth, 'PATCH', `/lists/evenings/${eveningId}/participants/${a.id}`, { part: 'forare' })).statusCode).toBe(409);
@@ -148,7 +146,7 @@ describe('Databasens regler', () => {
     expect((await call(ctx, admin, 'POST', `/lists/seasons/${seasonId}/participants`, { userId: unverified })).statusCode).toBe(409);
     const bas = await makeUser(ctx, `bas${++n}`, { verified: true });
     expect((await call(ctx, admin, 'POST', `/lists/evenings/${eveningId}/participants`, { userId: bas, part: 'forare' })).statusCode).toBe(409);
-    expect((await call(ctx, admin, 'POST', `/lists/evenings/${eveningId}/participants`, { userId: bas, part: 'publik' })).statusCode).toBe(201);
+    expect((await call(ctx, admin, 'POST', `/lists/evenings/${eveningId}/participants`, { userId: bas, part: 'deltagare' })).statusCode).toBe(201);
     expect((await call(ctx, admin, 'POST', '/lists/drivers', { userId: bas, vehicle: 'Saab', vehicleModel: '96' })).statusCode).toBe(409);
   });
 
@@ -204,103 +202,5 @@ describe('Sök och filter', () => {
     const h = (await call(ctx, admin, 'GET', `/lists/seasons/${seasonId}/history`)).json().history as { action: string; actor: string }[];
     expect(h.some((x) => x.action === 'sasong.deltagare_tillagd')).toBe(true);
     expect(h.some((x) => x.action === 'sasong.skapad' && x.actor === 'LISTADMIN')).toBe(true);
-  });
-});
-
-describe('Platsinfo och publik', () => {
-  /** Flyttar en kväll bakåt i tiden utan att gå via reglerna (bara i test, som superanvändare). */
-  async function moveEvening(id: string, date: string) {
-    const url = new URL(TEST_ENV.adminUrl);
-    url.pathname = new URL(ctx.deps.config.DATABASE_URL).pathname;
-    const su = postgres(url.toString(), { max: 1, onnotice: () => {} });
-    await su.begin(async (tx) => {
-      await tx`SET LOCAL session_replication_role = replica`;
-      await tx`UPDATE evenings SET date = ${date} WHERE id = ${id}`;
-    });
-    await su.end();
-  }
-  const readable = async (a: Auth) => {
-    const cats = (await call(ctx, a, 'GET', '/channels')).json().categories as { channels: { infoList: string | null; canRead: boolean }[] }[];
-    return cats.flatMap((c) => c.channels).filter((c) => c.infoList && c.canRead).map((c) => c.infoList).sort();
-  };
-  const announcements = async (a: Auth, list: string) => {
-    const r = await call(ctx, a, 'GET', `/lists/announcements?list=${list}`);
-    return r.statusCode === 200 ? (r.json().announcements as { body: string; publicAt?: string; isPublic?: boolean }[]) : r.statusCode;
-  };
-
-  it('förarna får platsinfon direkt, publiken efter fördröjningen, och bara för sin kväll eller säsong', async () => {
-    const date = new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10);
-    const ev = (await call(ctx, admin, 'POST', '/lists/evenings', { date, startsAt: '21:00', title: 'Racekväll' })).json().id;
-    const other = (await call(ctx, admin, 'POST', '/lists/evenings', { date, title: 'Annan kväll' })).json().id;
-    const year = date.slice(0, 4);
-    const season = (await call(ctx, admin, 'POST', '/lists/seasons', { name: `Publiksäsong ${n}`, startsOn: `${year}-01-01`, endsOn: `${year}-12-31` })).json().id;
-    await call(ctx, admin, 'PATCH', `/lists/seasons/${season}`, { status: 'aktiv' });
-
-    const driver = await sessionFor(ctx, driverId);
-    const buyer = await person([]);
-    const otherBuyer = await person([]);
-    const seasonBuyer = await person([]);
-    const outsider = await person([]);
-    expect((await call(ctx, admin, 'POST', `/lists/evenings/${ev}/participants`, { userId: buyer.id, part: 'publik' })).statusCode).toBe(201);
-    expect((await call(ctx, admin, 'POST', `/lists/evenings/${other}/participants`, { userId: otherBuyer.id, part: 'publik' })).statusCode).toBe(201);
-    expect((await call(ctx, admin, 'POST', `/lists/seasons/${season}/participants`, { userId: seasonBuyer.id })).statusCode).toBe(201);
-
-    // Kanalerna: publiken läser sin lista, ingen annan.
-    expect(await readable(buyer.auth)).toEqual(['kvall']);
-    expect(await readable(seasonBuyer.auth)).toEqual(['sasong']);
-    expect(await readable(outsider.auth)).toEqual([]);
-    expect(await readable(driver)).toContain('forare');
-
-    const secret = `Hamnplan 3, grind B ${n}`;
-    expect((await call(ctx, admin, 'POST', `/lists/evenings/${ev}/announcements`, { body: secret, delayMinutes: 60 })).statusCode).toBe(201);
-    // Bara administratörer skickar platsinfo.
-    expect((await call(ctx, driver, 'POST', `/lists/evenings/${ev}/announcements`, { body: 'x', delayMinutes: 0 })).statusCode).toBe(403);
-
-    const forDriver = await announcements(driver, 'forare');
-    expect(Array.isArray(forDriver) && forDriver.find((a) => a.body === secret)).toMatchObject({ isPublic: false });
-    expect(await announcements(buyer.auth, 'kvall')).toEqual([]);
-    expect(await announcements(seasonBuyer.auth, 'sasong')).toEqual([]);
-    expect(await announcements(outsider.auth, 'kvall')).toBe(403);
-    expect(await announcements(buyer.auth, 'forare')).toBe(403);
-
-    // Admin släpper till publiken tidigare.
-    const annId = (await call(ctx, admin, 'GET', `/lists/evenings/${ev}/announcements`)).json().announcements[0].id;
-    expect((await call(ctx, driver, 'POST', `/lists/announcements/${annId}/release`)).statusCode).toBe(403);
-    expect((await call(ctx, admin, 'POST', `/lists/announcements/${annId}/release`)).statusCode).toBe(200);
-    const forBuyer = await announcements(buyer.auth, 'kvall');
-    expect(forBuyer).toEqual([expect.objectContaining({ body: secret })]);
-    // Publiken ser inte när förarna fick den eller vem som skrev.
-    expect(Array.isArray(forBuyer) && 'publicAt' in forBuyer[0]!).toBe(false);
-    expect(await announcements(otherBuyer.auth, 'kvall')).toEqual([]);
-    expect(await announcements(seasonBuyer.auth, 'sasong')).toEqual([expect.objectContaining({ body: secret })]);
-
-    // Platsinfon kan inte ändras eller skjutas upp, och finns inte i klartext.
-    await expect(ctx.sql.begin(async (tx) => {
-      await tx`SELECT set_config('tm.actor', ${admin.userId}, true)`;
-      await tx`UPDATE evening_announcements SET public_at = now() + interval '1 day' WHERE id = ${annId}`;
-    })).rejects.toThrow(/skjutas upp/);
-    const dump = JSON.stringify(await ctx.sql`SELECT body_enc::text FROM evening_announcements`) + JSON.stringify(await ctx.sql`SELECT after FROM audit_log WHERE action LIKE 'kvall.%'`);
-    expect(dump).not.toContain('Hamnplan');
-    expect(dump).not.toContain(Buffer.from('Hamnplan').toString('hex'));
-
-    // ── 24 timmar efter kvällen rensas publiken ──
-    await moveEvening(ev, new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10));
-    await call(ctx, admin, 'POST', `/lists/evenings/${ev}/participants`, { userId: (await target()), part: 'forare' });
-    await ctx.app.listJobs.clearAudiences();
-    const left = await ctx.sql<{ part: string }[]>`SELECT part FROM evening_participants WHERE evening_id = ${ev}`;
-    expect(left.map((l) => l.part)).toEqual(['forare']);
-    expect(await readable(buyer.auth)).toEqual([]);
-    expect(await announcements(buyer.auth, 'kvall')).toBe(403);
-    // Den andra kvällens publik är kvar.
-    expect(await readable(otherBuyer.auth)).toEqual(['kvall']);
-    const [logged] = await ctx.sql<{ n: number }[]>`SELECT count(*)::int AS n FROM audit_log WHERE action = 'kvall.publik_rensad' AND target_id = ${ev}`;
-    expect(logged!.n).toBe(1);
-    // Efter kvällen går det inte att lägga till publik igen.
-    expect((await call(ctx, admin, 'POST', `/lists/evenings/${ev}/participants`, { userId: buyer.id, part: 'publik' })).statusCode).toBe(409);
-    // Rensningen tar bara bort publik efter kvällen, inget annat.
-    await expect(ctx.sql.begin(async (tx) => {
-      await tx`SELECT set_config('tm.system', 'rensning', true)`;
-      await tx`DELETE FROM evening_participants WHERE evening_id = ${other}`;
-    })).rejects.toThrow(/bara publik efter kvällen/);
   });
 });

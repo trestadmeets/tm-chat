@@ -11,7 +11,7 @@ import { Avatar, cx } from './ui';
 import { useChatManager, useUnread } from '@/lib/chat/context';
 import { ConversationList } from './chat/Conversations';
 
-export interface Channel { id: string; name: string; description: string | null; canRead: boolean; canWrite: boolean; canModerate: boolean; isLocked: boolean; matrixRoomId: string | null; infoList: 'forare' | 'kvall' | 'sasong' | null }
+export interface Channel { id: string; name: string; description: string | null; canRead: boolean; canWrite: boolean; canModerate: boolean; isLocked: boolean; matrixRoomId: string | null; infoList: 'forare' | 'kvall' | 'sasong' | null; closed: boolean }
 export interface Category { id: number; name: string; channels: Channel[] }
 
 export function useChannels(enabled = true) {

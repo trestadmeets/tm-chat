@@ -239,7 +239,7 @@ export const pollBallotBody = z.object({
 
 // ─────────── Listor (Fas 4) ───────────
 export const EVENING_STATUS = { planerad: 'Planerad', bekraftad: 'Bekräftad', genomford: 'Genomförd', installd: 'Inställd' } as const;
-export const EVENING_PART = { forare: 'Förare', publik: 'Publik' } as const;
+export const EVENING_PART = { forare: 'Förare', deltagare: 'Deltagare' } as const;
 export const EVENING_PARTICIPANT_STATUS = { anmald_av_admin: 'Anmäld', bekraftad: 'Bekräftad', reserv: 'Reserv', franvarande: 'Frånvarande' } as const;
 export const SEASON_STATUS = { kommande: 'Kommande', aktiv: 'Aktiv', avslutad: 'Avslutad' } as const;
 export const SEASON_PARTICIPANT_STATUS = { aktiv: 'Aktiv', inaktiv: 'Inaktiv' } as const;
@@ -256,17 +256,14 @@ export const listPeopleQuery = z.object({ q: z.string().trim().max(64).optional(
 export const eveningQuery = z.object({
   from: isoDate.optional(), to: isoDate.optional(), status: z.enum(keys(EVENING_STATUS)).optional(),
 }).strict();
-const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Ange tid som TT:MM');
 export const createEveningBody = z.object({
   date: isoDate,
-  startsAt: clock.default('20:00'),
   title: z.string().trim().min(1, 'Ange en titel').max(100),
   description: optText(2000),
   internalNote: optText(2000),
 }).strict();
 export const updateEveningBody = z.object({
   date: isoDate.optional(),
-  startsAt: clock.optional(),
   title: z.string().trim().min(1, 'Ange en titel').max(100).optional(),
   description: optText(2000),
   internalNote: optText(2000),
@@ -324,17 +321,38 @@ export const updateDriverBody = z.object({
 }).strict();
 export const driverNoteBody = z.object({ body: z.string().trim().min(1, 'Skriv något').max(2000) }).strict();
 
-/** Platsinfo: förarna får den direkt, publiken efter fördröjningen. */
-export const ANNOUNCEMENT_DELAYS = [
-  { minutes: 0, label: 'Samtidigt som förarna' },
-  { minutes: 15, label: '15 minuter efter förarna' },
-  { minutes: 30, label: '30 minuter efter förarna' },
-  { minutes: 60, label: '1 timme efter förarna' },
-  { minutes: 120, label: '2 timmar efter förarna' },
-  { minutes: 240, label: '4 timmar efter förarna' },
-] as const;
-export const announcementBody = z.object({
-  body: z.string().trim().min(1, 'Skriv var racet är').max(2000),
-  delayMinutes: z.number().int().refine((m) => ANNOUNCEMENT_DELAYS.some((d) => d.minutes === m), 'Ogiltig fördröjning'),
+// ─────────── Race hub ───────────
+/** Bara riktiga Google Maps-länkar, över https. Inga andra adresser kan smygas in som "karta". */
+const MAPS_HOSTS = ['www.google.com', 'google.com', 'maps.google.com', 'www.google.se', 'google.se', 'maps.google.se', 'maps.app.goo.gl', 'goo.gl'];
+export function isGoogleMapsUrl(v: string): boolean {
+  let u: URL;
+  try { u = new URL(v); } catch { return false; }
+  if (u.protocol !== 'https:' || u.username || u.password || u.port) return false;
+  const host = u.hostname.toLowerCase();
+  if (!MAPS_HOSTS.includes(host)) return false;
+  if (host === 'maps.app.goo.gl' || host.startsWith('maps.google.')) return true;
+  return u.pathname === '/maps' || u.pathname.startsWith('/maps/');
+}
+const mapsUrl = z.string().trim().max(2000).refine(isGoogleMapsUrl, 'Klistra in en Google Maps-länk (https://maps.app.goo.gl/… eller https://www.google.com/maps/…)');
+
+export const raceLocationBody = z.object({
+  name: z.string().trim().min(1, 'Skriv ett namn').max(60),
+  mapsUrl,
+  address: z.string().trim().min(1, 'Skriv adressen').max(300),
 }).strict();
-export const announcementQuery = z.object({ list: z.enum(['forare', 'kvall', 'sasong']) }).strict();
+
+/** Fördröjningar för publiken i minuter. 0 = samtidigt som förarna. */
+export const RACE_DELAY_MAX = 240;
+export const raceReleaseBody = z.object({
+  locationId: z.string().uuid(),
+  delayMinutes: z.number().int().min(0).max(RACE_DELAY_MAX, `Högst ${RACE_DELAY_MAX} minuter`),
+}).strict();
+export const raceListQuery = z.object({ list: z.enum(['forare', 'kvall', 'sasong']) }).strict();
+
+// ─────────── Wipe ───────────
+export const wipeBody = z.object({
+  /** Kanalens namn, inskrivet för hand som bekräftelse. */
+  confirm: z.string().max(80),
+  /** Ny MFA-kod från administratörens app. */
+  code: z.string().trim().min(6).max(32),
+}).strict();

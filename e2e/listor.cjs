@@ -1,6 +1,6 @@
 // Fas 4: Kvällslistan, säsongslistan och förarregistret.
 // Admin skapar en kväll och en säsong, lägger till Erik och Sara, och lägger in Erik i förarregistret.
-// Erik ser listorna och sin egen förarprofil men kan inte ändra något. Johan (bara BAS) ser inga listor.
+// Erik ser förarregistret och sin egen förarprofil men kan inte ändra något, och inte kvällssidorna. Johan (bara BAS) ser inga listor.
 // Ändringar syns direkt hos andra. Registreringsnumret finns inte i klartext i databasen.
 const crypto = require('node:crypto');
 const { chromium } = require('playwright');
@@ -80,62 +80,27 @@ let pages = {};
   const dialog = admin.getByRole('dialog');
   await dialog.getByPlaceholder('Sök på alias').fill('utveckl');
   await dialog.getByText('Ingen träff.').waitFor();
-  await dialog.getByRole('combobox', { name: 'Roll på kvällen' }).selectOption('forare');
   await dialog.getByPlaceholder('Sök på alias').fill('natt');
   await dialog.getByRole('button', { name: /Nattugglan/ }).click();
   await admin.getByRole('region', { name: 'Förare' }).getByText('Nattugglan').waitFor();
-  // Johan har ingen förarroll: kan bara bli publik (har köpt kvällen).
+  // Johan har ingen förarroll: kan bara bli deltagare.
   await admin.getByRole('button', { name: 'Lägg till' }).click();
   await dialog.getByPlaceholder('Sök på alias').fill('avgas');
-  if ((await dialog.getByRole('combobox', { name: 'Roll på kvällen' }).inputValue()) !== 'publik') fail('Publik är inte förvalt');
-  await dialog.getByRole('combobox', { name: 'Roll på kvällen' }).selectOption('forare');
   if (await dialog.getByRole('button', { name: /Avgasröret/ }).isEnabled()) fail('BAS kan läggas till som förare');
-  await dialog.getByRole('combobox', { name: 'Roll på kvällen' }).selectOption('publik');
+  await dialog.getByRole('combobox', { name: 'Roll på kvällen' }).selectOption('deltagare');
   await dialog.getByRole('button', { name: /Avgasröret/ }).click();
-  await admin.getByRole('region', { name: 'Publik' }).getByText('Avgasröret').waitFor();
+  await admin.getByRole('region', { name: 'Deltagare' }).getByText('Avgasröret').waitFor();
   await admin.screenshot({ path: S + '01-kvall-admin.png' });
-  log('Admin skapar kväll, lägger till förare och publik, kan inte välja sig själv: OK');
+  log('Admin skapar kväll, lägger till förare och deltagare, kan inte välja sig själv: OK');
 
-  // ── Erik ser kvällen men inga administratörsverktyg och ingen intern anteckning ──
+  // ── Kvällssidorna är för administratörer. KVÄLLSLISTA ger bara infokanalen (race hubben). ──
   await erik.goto(`${BASE}/listor`);
-  await erik.waitForURL(/\/listor\/kvallar/);
-  await erik.getByRole('link', { name: new RegExp(title) }).click();
-  await erik.waitForSelector(`h1:has-text("${title}")`);
-  await erik.getByRole('region', { name: 'Förare' }).getByText('Nattugglan').waitFor();
-  if (await erik.getByRole('button', { name: 'Lägg till' }).count()) fail('Erik kan lägga till');
+  await erik.waitForURL(/\/listor\/forare/);
+  if (await erik.getByRole('link', { name: 'Kvällar' }).count()) fail('Erik ser fliken Kvällar');
+  await erik.goto(eveningUrl);
+  await erik.getByText('Kvällen finns inte, eller så har du inte tillgång till kvällslistan.').waitFor();
   if (await erik.getByText(`Hemlig nyckelkod ${t}`).count()) fail('Erik ser den interna anteckningen');
-  // Live: admin bekräftar kvällen, Erik ser det utan att ladda om.
-  await admin.getByRole('combobox', { name: 'Kvällens status' }).selectOption('bekraftad');
-  await erik.locator('header').getByText('Bekräftad').waitFor({ timeout: 15000 });
-  await erik.screenshot({ path: S + '02-kvall-forare.png' });
-  log('Erik ser kvällen, inga verktyg, ingen intern anteckning, ändringar syns live: OK');
-
-  // ── Platsinfo: förarna först, publiken efter fördröjningen ──
-  const place = `Industrigatan ${t % 1000}, infart från baksidan`;
-  await admin.goto(eveningUrl);
-  await admin.locator('#ny-platsinfo').fill(place);
-  await admin.getByRole('combobox', { name: /Publiken får den/ }).selectOption('60');
-  await admin.getByRole('button', { name: 'Skicka till förarna' }).click();
-  await admin.getByRole('button', { name: 'Släpp till publiken nu' }).waitFor();
-
-  await erik.goto(`${BASE}/`);
-  await erik.getByRole('link', { name: /Förarlista/ }).first().click();
-  await erik.getByRole('region', { name: 'Platsinfo' }).getByText(place).waitFor({ timeout: 15000 });
-  await erik.screenshot({ path: S + '02b-platsinfo-forare.png' });
-
-  await johan.goto(`${BASE}/`);
-  await johan.getByRole('link', { name: /Kvällslista/ }).first().click();
-  const johanInfo = johan.getByRole('region', { name: 'Platsinfo' });
-  await johanInfo.getByText(/Ingen platsinfo just nu/).waitFor({ timeout: 15000 });
-  if (await johanInfo.getByText(place).count()) fail('Publiken ser platsinfon före förarna');
-  if (await johan.getByRole('link', { name: /Förarlista/ }).count()) fail('Publiken ser Förarlista');
-  log('Platsinfo går direkt till förarna, publiken ser den inte än: OK');
-
-  await admin.getByRole('button', { name: 'Släpp till publiken nu' }).click();
-  await admin.getByText('Publiken ser den.').waitFor();
-  await johanInfo.getByText(place).waitFor({ timeout: 20000 });
-  await johan.screenshot({ path: S + '02c-platsinfo-publik.png' });
-  log('Admin släpper platsinfon tidigare, publiken ser den live: OK');
+  log('Erik (förare med KVÄLLSLISTA) ser inte kvällssidorna: OK');
 
   // ── Säsong ──
   await admin.goto(`${BASE}/listor/sasonger`);
@@ -190,9 +155,6 @@ let pages = {};
   const dump = JSON.stringify(await db`SELECT reg_number_enc::text, contact_enc::text FROM driver_profiles`)
     + JSON.stringify(await db`SELECT body_enc::text FROM driver_notes`) + JSON.stringify(await db`SELECT internal_note_enc::text FROM evenings`)
     + JSON.stringify(await db`SELECT after::text FROM audit_log WHERE action LIKE 'forare.%' OR action LIKE 'kvall.%'`);
-  const ann = JSON.stringify(await db`SELECT body_enc::text FROM evening_announcements`)
-    + JSON.stringify(await db`SELECT after::text FROM audit_log WHERE action LIKE 'kvall.platsinfo%'`);
-  if (ann.includes(place) || ann.includes(Buffer.from(place).toString('hex'))) fail('Platsinfo i klartext i databasen');
   for (const s of [plate, '070-000', `Bra förare ${t}`, `Hemlig nyckelkod ${t}`]) {
     if (dump.includes(s) || dump.includes(Buffer.from(s).toString('hex'))) fail(`Klartext i databasen: ${s}`);
   }

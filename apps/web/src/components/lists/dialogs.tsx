@@ -10,7 +10,6 @@ export function EveningDialog({ open, onOpenChange, evening }: { open: boolean; 
   const router = useRouter();
   const mutate = useListMutation(KEYS.evenings);
   const [date, setDate] = useState(evening?.date ?? today());
-  const [startsAt, setStartsAt] = useState(evening?.startsAt ?? '20:00');
   const [title, setTitle] = useState(evening?.title ?? '');
   const [description, setDescription] = useState(evening?.description ?? '');
   const [internalNote, setInternalNote] = useState(evening?.internalNote ?? '');
@@ -21,7 +20,7 @@ export function EveningDialog({ open, onOpenChange, evening }: { open: boolean; 
     e.preventDefault();
     setBusy(true); setError(null);
     try {
-      const body = { date, startsAt, title, description, internalNote };
+      const body = { date, title, description, internalNote };
       if (evening) {
         await mutate(`/lists/evenings/${evening.id}`, 'PATCH', body);
         onOpenChange(false);
@@ -35,11 +34,7 @@ export function EveningDialog({ open, onOpenChange, evening }: { open: boolean; 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={evening ? 'Ändra kvällen' : 'Ny kväll'}>
       <form onSubmit={(e) => void submit(e)} className="grid gap-4">
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Datum">{(id) => <Input id={id} type="date" required value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
-          <Field label="Starttid">{(id) => <Input id={id} type="time" required value={startsAt} onChange={(e) => setStartsAt(e.target.value)} />}</Field>
-        </div>
-        <p className="-mt-2 text-sm text-dampad">Publiken som köpt kvällen tas bort från listan 24 timmar efter starttiden.</p>
+        <Field label="Datum">{(id) => <Input id={id} type="date" required value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
         <Field label="Titel">{(id) => <Input id={id} required maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Torsdagskväll" />}</Field>
         <Field label="Beskrivning (valfritt)" hint="Syns för alla på kvällslistan.">{(id) => <Textarea id={id} rows={3} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} />}</Field>
         <Field label="Intern anteckning (valfritt)" hint="Syns bara för administratörer. Krypteras innan den sparas.">

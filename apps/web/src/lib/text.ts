@@ -26,5 +26,13 @@ export const AUDIT_LABELS: Record<string, string> = {
   'inbjudan.skapad': 'Inbjudan skapad',
   'inbjudan.aterkallad': 'Inbjudan återkallad',
   'system.forsta_superadmin': 'Första superadmin skapad',
+  'race.plats_skapad': 'Race hub: plats tillagd',
+  'race.plats_andrad': 'Race hub: plats ändrad',
+  'race.plats_arkiverad': 'Race hub: plats arkiverad',
+  'race.plats_aterstalld': 'Race hub: plats återställd',
+  'race.slappt': 'Race hub: plats släppt',
+  'race.slappt_till_publik': 'Race hub: släppt till publiken i förtid',
+  'kanal.wipe': 'Kanal wipead',
+  'kanal.oppnad': 'Kanal öppnad igen',
 };
 export const auditLabel = (a: string) => AUDIT_LABELS[a] ?? a;
