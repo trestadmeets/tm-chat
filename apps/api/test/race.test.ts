@@ -10,16 +10,18 @@ import { TEST_ENV } from './env';
 
 let ctx: Ctx;
 let admin: Auth;
+let superadmin: Auth;
 let recovery: string[] = [];
 let n = 0;
 
 beforeAll(async () => {
   ctx = await createCtx();
   admin = await sessionFor(ctx, await makeUser(ctx, 'raceadmin', { roles: ['administrator'] }));
-  // Administratören har tvåstegsverifiering, som wipe kräver.
-  const setup = await call(ctx, admin, 'POST', '/me/mfa/setup', {});
+  superadmin = await sessionFor(ctx, ctx.superadminId);
+  // Superadmin har tvåstegsverifiering, som wipe kräver.
+  const setup = await call(ctx, superadmin, 'POST', '/me/mfa/setup', {});
   const totp = new TOTP({ secret: Secret.fromBase32(setup.json().secret), digits: 6, period: 30 });
-  recovery = (await call(ctx, admin, 'POST', '/me/mfa/enable', { code: totp.generate() })).json().recoveryCodes;
+  recovery = (await call(ctx, superadmin, 'POST', '/me/mfa/enable', { code: totp.generate() })).json().recoveryCodes;
 });
 afterAll(async () => { await ctx?.close(); });
 
@@ -44,9 +46,10 @@ const readable = async (a: Auth) => {
 };
 const infoLists = async (a: Auth) => (await readable(a)).filter((c) => c.infoList).map((c) => c.infoList).sort();
 type Release = { name: string; mapsUrl: string; address: string; publicAt?: string; isPublic?: boolean; author?: string };
-const releases = async (a: Auth, list: string) => {
+type View = { current: Release | null; upcoming: { publicAt: string } | null };
+const view = async (a: Auth, list: string) => {
   const r = await call(ctx, a, 'GET', `/race/releases?list=${list}`);
-  return r.statusCode === 200 ? (r.json().releases as Release[]) : r.statusCode;
+  return r.statusCode === 200 ? (r.json() as View) : r.statusCode;
 };
 const channelId = async (name: string) => (await ctx.sql<{ id: string }[]>`SELECT id FROM channels WHERE kind = 'kanal' AND name = ${name}`)[0]!.id;
 
@@ -86,30 +89,43 @@ describe('Race hub', () => {
     const rel = await call(ctx, admin, 'POST', '/race/releases', { locationId: loc, delayMinutes: 10 });
     expect(rel.statusCode).toBe(201);
 
-    const forDriver = await releases(driver.auth, 'forare');
-    expect(Array.isArray(forDriver) && forDriver[0]).toMatchObject({ ...GKN, isPublic: false });
-    expect(await releases(evening.auth, 'kvall')).toEqual([]);
-    expect(await releases(season.auth, 'sasong')).toEqual([]);
+    const forDriver = await view(driver.auth, 'forare') as View;
+    expect(forDriver.current).toMatchObject({ ...GKN, isPublic: false });
+    // Publiken ser bara att en plats är på väg och när – inte var.
+    const pending = await view(evening.auth, 'kvall') as View;
+    expect(pending.current).toBeNull();
+    expect(Object.keys(pending.upcoming!)).toEqual(['publicAt']);
+    expect(Math.round((new Date(pending.upcoming!.publicAt).getTime() - Date.now()) / 60000)).toBe(10);
+    expect(JSON.stringify(pending)).not.toContain(GKN.address);
+    expect((await view(season.auth, 'sasong') as View).upcoming).not.toBeNull();
     // Ingen läser en lista hen inte har tillgång till.
-    expect(await releases(evening.auth, 'forare')).toBe(403);
-    expect(await releases(evening.auth, 'sasong')).toBe(403);
-    expect(await releases(outsider.auth, 'kvall')).toBe(403);
+    expect(await view(evening.auth, 'forare')).toBe(403);
+    expect(await view(evening.auth, 'sasong')).toBe(403);
+    expect(await view(outsider.auth, 'kvall')).toBe(403);
 
     // Släpp till publiken nu.
     expect((await call(ctx, driver.auth, 'POST', `/race/releases/${rel.json().id}/release-now`, {})).statusCode).toBe(403);
     expect((await call(ctx, admin, 'POST', `/race/releases/${rel.json().id}/release-now`, {})).statusCode).toBe(200);
-    const forEvening = await releases(evening.auth, 'kvall');
-    expect(forEvening).toEqual([{ id: expect.any(String), ...GKN, releasedAt: expect.any(String) }]);
-    expect(await releases(season.auth, 'sasong')).toHaveLength(1);
+    expect(await view(evening.auth, 'kvall')).toEqual({ current: { id: expect.any(String), ...GKN, releasedAt: expect.any(String) }, upcoming: null });
+    expect((await view(season.auth, 'sasong') as View).current).toMatchObject(GKN);
 
+    // En ny plats ersätter den förra. Medan publiken väntar ser de inte den gamla platsen, som inte gäller längre.
+    const loc2 = (await call(ctx, admin, 'POST', '/race/locations', { ...GKN, name: 'Hamnen', address: 'Hamngatan 4' })).json().id as string;
+    await call(ctx, admin, 'POST', '/race/releases', { locationId: loc2, delayMinutes: 5 });
+    expect((await view(driver.auth, 'forare') as View).current).toMatchObject({ name: 'Hamnen' });
+    const waiting = await view(evening.auth, 'kvall') as View;
+    expect(waiting.current).toBeNull();
+    expect(waiting.upcoming).not.toBeNull();
     // Samtidigt som förarna.
-    const loc2 = (await call(ctx, admin, 'POST', '/race/locations', { ...GKN, name: 'Hamnen' })).json().id as string;
-    await call(ctx, admin, 'POST', '/race/releases', { locationId: loc2, delayMinutes: 0 });
-    expect((await releases(evening.auth, 'kvall') as Release[]).map((r) => r.name)).toEqual(['Hamnen', 'GKN']);
+    const loc3 = (await call(ctx, admin, 'POST', '/race/locations', { ...GKN, name: 'Industriområdet', address: 'Verkstadsgatan 9' })).json().id as string;
+    await call(ctx, admin, 'POST', '/race/releases', { locationId: loc3, delayMinutes: 0 });
+    expect(await view(evening.auth, 'kvall')).toMatchObject({ current: { name: 'Industriområdet' }, upcoming: null });
+    const hist = (await call(ctx, admin, 'GET', '/race/history')).json().releases as { name: string; superseded: boolean }[];
+    expect(hist.slice(0, 3).map((h) => [h.name, h.superseded])).toEqual([['Industriområdet', false], ['Hamnen', true], ['GKN', true]]);
 
     // Ändras platsen efteråt påverkas inte det som redan gått ut.
-    expect((await call(ctx, admin, 'PATCH', `/race/locations/${loc2}`, { ...GKN, name: 'Hamnen ny', address: 'Ny adress 2' })).statusCode).toBe(200);
-    expect((await releases(evening.auth, 'kvall') as Release[])[0]).toMatchObject({ name: 'Hamnen', address: GKN.address });
+    expect((await call(ctx, admin, 'PATCH', `/race/locations/${loc3}`, { ...GKN, name: 'Ändrad', address: 'Ny adress 2' })).statusCode).toBe(200);
+    expect((await view(evening.auth, 'kvall') as View).current).toMatchObject({ name: 'Industriområdet', address: 'Verkstadsgatan 9' });
 
     // En arkiverad plats kan inte släppas.
     await call(ctx, admin, 'POST', `/race/locations/${loc2}/archive`, {});
@@ -140,6 +156,23 @@ describe('Race hub', () => {
     await expect(attempt((tx) => tx`DELETE FROM race_releases WHERE id = ${id}`)).rejects.toThrow();
     // Utan avsändare går ingenting.
     await expect(ctx.sql`UPDATE race_releases SET public_at = now() WHERE id = ${id}`).rejects.toThrow(/avsändare/);
+  });
+});
+
+describe('Infokanalerna', () => {
+  it('administratörer kan skriva i alla tre, moderatorer ser dem inte men modererar de allmänna kanalerna', async () => {
+    const info = async (a: Auth) => (await readable(a)).filter((c) => c.infoList);
+    const cats = async (a: Auth) => ((await call(ctx, a, 'GET', '/channels')).json().categories as { channels: { name: string; infoList: string | null; canWrite: boolean; canModerate: boolean }[] }[]).flatMap((c) => c.channels);
+    expect((await cats(admin)).filter((c) => c.infoList).map((c) => [c.infoList, c.canWrite])).toEqual(
+      expect.arrayContaining([['forare', true], ['kvall', true], ['sasong', true]]));
+    const mod = await person(['moderator']);
+    expect(await info(mod.auth)).toEqual([]);
+    const modChannels = await cats(mod.auth);
+    expect(modChannels.map((c) => c.name)).not.toEqual(expect.arrayContaining(['Intern information']));
+    expect(modChannels.find((c) => c.name === 'Bilbyggen')).toMatchObject({ canModerate: true });
+    // Publiken och förarna läser men skriver inte.
+    const driver = await person(['forare', 'kvallslista', 'sasongslista']);
+    expect((await cats(driver.auth)).filter((c) => c.infoList).every((c) => !c.canWrite)).toBe(true);
   });
 });
 
@@ -186,11 +219,23 @@ describe('KVÄLLSLISTA går ut efter 24 timmar', () => {
 describe('Wipe', () => {
   const code = () => recovery.shift()!;
 
-  it('visar vad en wipe gör, och bara administratörer kommer åt den', async () => {
+  it('bara superadmin kan wipea – inte administratörer eller moderatorer', async () => {
     const mod = await person(['moderator']);
-    expect((await call(ctx, mod.auth, 'GET', '/admin/channels')).statusCode).toBe(403);
-    expect((await call(ctx, mod.auth, 'POST', `/admin/channels/${await channelId('Kvällslista')}/wipe`, { confirm: 'Kvällslista', code: '123456' })).statusCode).toBe(403);
-    const list = (await call(ctx, admin, 'GET', '/admin/channels')).json().channels as { name: string; wipe: { kind: string; roles: { key: string }[] } }[];
+    const id = await channelId('Kvällslista');
+    for (const a of [mod.auth, admin]) {
+      expect((await call(ctx, a, 'GET', '/admin/channels')).statusCode).toBe(403);
+      expect((await call(ctx, a, 'POST', `/admin/channels/${id}/wipe`, { confirm: 'Kvällslista', code: '123456' })).statusCode).toBe(403);
+      expect((await call(ctx, a, 'POST', `/admin/channels/${id}/reopen`, {})).statusCode).toBe(403);
+    }
+    // Inte heller som individuellt undantag.
+    const other = await person(['administrator']);
+    expect((await call(ctx, superadmin, 'POST', `/admin/users/${other.id}/overrides`, { permission: 'channel.wipe', effect: 'allow' })).statusCode).toBe(201);
+    expect((await call(ctx, other.auth, 'GET', '/admin/channels')).statusCode).toBe(403);
+    expect((await call(ctx, admin, 'POST', `/admin/users/${mod.id}/overrides`, { permission: 'channel.wipe', effect: 'allow' })).statusCode).toBe(403);
+  });
+
+  it('visar vad en wipe gör', async () => {
+    const list = (await call(ctx, superadmin, 'GET', '/admin/channels')).json().channels as { name: string; wipe: { kind: string; roles: { key: string }[] } }[];
     expect(list.find((c) => c.name === 'Förarlista')!.wipe).toMatchObject({ kind: 'roller', roles: [{ key: 'forare' }] });
     expect(list.find((c) => c.name === 'Moderatorchatt')!.wipe.roles.map((r) => r.key)).toEqual(['moderator']);
     expect(list.find((c) => c.name === 'Bilbyggen')!.wipe).toEqual({ kind: 'stang', roles: [] });
@@ -198,24 +243,24 @@ describe('Wipe', () => {
 
   it('kräver kanalens namn, en giltig kod och att administratören har tvåstegsverifiering', async () => {
     const id = await channelId('Kvällslista');
-    expect((await call(ctx, admin, 'POST', `/admin/channels/${id}/wipe`, { confirm: 'kvällslista', code: code() })).json().error).toBe('fel_bekraftelse');
-    expect((await call(ctx, admin, 'POST', `/admin/channels/${id}/wipe`, { confirm: 'Kvällslista', code: '000000' })).json().error).toBe('fel_kod');
-    const noMfa = await sessionFor(ctx, await makeUser(ctx, 'utanmfa', { roles: ['administrator'] }));
+    expect((await call(ctx, superadmin, 'POST', `/admin/channels/${id}/wipe`, { confirm: 'kvällslista', code: code() })).json().error).toBe('fel_bekraftelse');
+    expect((await call(ctx, superadmin, 'POST', `/admin/channels/${id}/wipe`, { confirm: 'Kvällslista', code: '000000' })).json().error).toBe('fel_kod');
+    const noMfa = await sessionFor(ctx, await makeUser(ctx, 'utanmfa', { roles: ['superadmin'] }));
     expect((await call(ctx, noMfa, 'POST', `/admin/channels/${id}/wipe`, { confirm: 'Kvällslista', code: '123456' })).json().error).toBe('mfa_kravs');
   });
 
-  it('tar bort rollen från alla utom administratörer, och loggar varje borttagning', async () => {
+  it('tar bort rollen från alla utom administratörer (även vanliga administratörer behåller sina roller), och loggar varje borttagning', async () => {
     const buyers = [await person(['kvallslista']), await person(['kvallslista', 'forare'])];
     const otherAdmin = await person(['administrator', 'kvallslista']);
     const id = await channelId('Kvällslista');
-    const r = await call(ctx, admin, 'POST', `/admin/channels/${id}/wipe`, { confirm: 'Kvällslista', code: code() });
+    const r = await call(ctx, superadmin, 'POST', `/admin/channels/${id}/wipe`, { confirm: 'Kvällslista', code: code() });
     expect(r.statusCode).toBe(200);
     expect(r.json()).toMatchObject({ closed: false, roles: ['kvallslista'] });
     expect(await activeRoles(ctx, buyers[0]!.id)).toEqual(['bas']);
     expect(await activeRoles(ctx, buyers[1]!.id)).toEqual(['bas', 'forare']); // andra roller rörs inte
     expect(await activeRoles(ctx, otherAdmin.id)).toEqual(['administrator', 'bas', 'kvallslista']);
     expect(await infoLists(buyers[0]!.auth)).toEqual([]);
-    const logs = await ctx.sql`SELECT 1 FROM audit_log WHERE action = 'roll.aterkallad' AND actor_id = ${admin.userId} AND target_user_id IN ${ctx.sql(buyers.map((b) => b.id))}`;
+    const logs = await ctx.sql`SELECT 1 FROM audit_log WHERE action = 'roll.aterkallad' AND actor_id = ${superadmin.userId} AND target_user_id IN ${ctx.sql(buyers.map((b) => b.id))}`;
     expect(logs.length).toBe(2);
     const [wipe] = await ctx.sql<{ after: Record<string, unknown> }[]>`SELECT after FROM audit_log WHERE action = 'kanal.wipe' ORDER BY id DESC LIMIT 1`;
     expect(wipe!.after).toMatchObject({ kanal: 'Kvällslista', stangd: false });
@@ -225,14 +270,14 @@ describe('Wipe', () => {
     const member = await person([]);
     const id = await channelId('Bilbyggen');
     expect((await readable(member.auth)).map((c) => c.name)).toContain('Bilbyggen');
-    const r = await call(ctx, admin, 'POST', `/admin/channels/${id}/wipe`, { confirm: 'Bilbyggen', code: code() });
+    const r = await call(ctx, superadmin, 'POST', `/admin/channels/${id}/wipe`, { confirm: 'Bilbyggen', code: code() });
     expect(r.json()).toMatchObject({ closed: true, roles: [] });
     expect(await activeRoles(ctx, member.id)).toEqual(['bas']);
     expect((await readable(member.auth)).map((c) => c.name)).not.toContain('Bilbyggen');
-    expect((await readable(admin)).map((c) => c.name)).toContain('Bilbyggen');
+    expect((await readable(superadmin)).map((c) => c.name)).toContain('Bilbyggen');
     expect((await readable(member.auth)).map((c) => c.name)).toContain('Fordonsfrågor'); // bara den kanalen stängs
 
-    expect((await call(ctx, admin, 'POST', `/admin/channels/${id}/reopen`, {})).statusCode).toBe(200);
+    expect((await call(ctx, superadmin, 'POST', `/admin/channels/${id}/reopen`, {})).statusCode).toBe(200);
     expect((await readable(member.auth)).map((c) => c.name)).toContain('Bilbyggen');
   });
 });

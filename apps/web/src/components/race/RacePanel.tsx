@@ -1,6 +1,8 @@
 'use client';
-import { ExternalLink, MapPin } from 'lucide-react';
-import { useRaceReleases, when, type InfoList, type RaceRelease } from '@/lib/race';
+import { useEffect, useState } from 'react';
+import { ExternalLink, Hourglass, MapPin } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { RACE_KEYS, useRaceReleases, when, type InfoList, type RaceRelease } from '@/lib/race';
 
 const EMPTY: Record<InfoList, string> = {
   forare: 'Ingen plats släppt just nu. Den hamnar här så fort en administratör släpper den.',
@@ -8,27 +10,50 @@ const EMPTY: Record<InfoList, string> = {
   sasong: 'Ingen plats släppt just nu. Den hamnar här när den släpps till publiken.',
 };
 
-/** Var racet är, överst i Förarlista, Kvällslista och Säsongslista. Servern avgör vem som ser vad och när. */
+/** Var racet är, överst i Förarlista, Kvällslista och Säsongslista. Bara den senaste platsen gäller. */
 export function RacePanel({ list }: { list: InfoList }) {
   const { data, isLoading } = useRaceReleases(list);
-  if (isLoading) return null;
-  const rows = data ?? [];
+  if (isLoading || !data) return null;
   return (
     <section aria-label="Var racet är" className="shrink-0 border-b border-linje bg-panel px-5 py-3">
-      {rows.length === 0 ? (
-        <p className="flex items-center gap-2 text-sm text-dampad"><MapPin size={15} aria-hidden />{EMPTY[list]}</p>
-      ) : (
-        <ul className="grid max-h-[40vh] gap-2.5 overflow-y-auto">
-          {rows.map((r, i) => <li key={r.id}><ReleaseCard r={r} latest={i === 0} /></li>)}
-        </ul>
-      )}
+      {data.upcoming ? <Upcoming list={list} publicAt={data.upcoming.publicAt} />
+        : data.current ? <ReleaseCard r={data.current} />
+        : <p className="flex items-center gap-2 text-sm text-dampad"><MapPin size={15} aria-hidden />{EMPTY[list]}</p>}
     </section>
   );
 }
 
-export function ReleaseCard({ r, latest }: { r: RaceRelease; latest: boolean }) {
+/** Publiken: förarna har fått platsen, publiken får den strax. Räknar ner och hämtar platsen när tiden är ute. */
+function Upcoming({ list, publicAt }: { list: InfoList; publicAt: string }) {
+  const qc = useQueryClient();
+  const [now, setNow] = useState(() => Date.now());
+  const at = new Date(publicAt).getTime();
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const left = Math.max(0, at - now);
+  useEffect(() => {
+    // Liveuppdateringen kommer från servern; det här är en reserv om den skulle missas.
+    if (left === 0) { const t = setTimeout(() => void qc.invalidateQueries({ queryKey: RACE_KEYS.list(list) }), 3000); return () => clearTimeout(t); }
+  }, [left === 0, list, qc]); // eslint-disable-line react-hooks/exhaustive-deps
+  const min = Math.floor(left / 60000);
+  const sec = Math.floor((left % 60000) / 1000);
   return (
-    <article className={latest ? 'rounded-md border border-natrium/50 bg-asfalt px-3.5 py-3' : 'rounded-md border border-linje px-3.5 py-2 opacity-70'}>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-natrium/50 bg-asfalt px-3.5 py-3">
+      <Hourglass size={20} className="shrink-0 text-natrium" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">Platsutskick kommer {left > 0 ? `om ${left > 60000 ? `${Math.ceil(left / 60000)} min` : `${sec || 60} s`}` : 'nu'}</p>
+        <p className="text-sm text-dampad">Förarna har fått platsen. Du får den här {when(publicAt)}.</p>
+      </div>
+      {left > 0 ? <span className="rubrik text-[1.6rem] tabular-nums text-natrium" aria-hidden>{min}:{String(sec).padStart(2, '0')}</span> : null}
+    </div>
+  );
+}
+
+export function ReleaseCard({ r }: { r: RaceRelease }) {
+  return (
+    <article className="rounded-md border border-natrium/50 bg-asfalt px-3.5 py-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h2 className="flex items-center gap-1.5 font-semibold"><MapPin size={16} className="text-natrium" aria-hidden />{r.name}</h2>
         <p className="text-xs text-svag">Släppt {when(r.releasedAt)}{r.author ? ` av ${r.author}` : ''}</p>

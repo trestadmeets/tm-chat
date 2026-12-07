@@ -44,7 +44,7 @@ export const PERMISSIONS = {
   'channel.manage': { label: 'Hantera kanaler', category: 'admin', grantRank: 100, requiresVerification: true },
   'poll.create': { label: 'Skapa omröstningar', category: 'admin', grantRank: 100, requiresVerification: true },
   'race.manage': { label: 'Släppa platser i race hubben', category: 'admin', grantRank: 100, requiresVerification: true },
-  'channel.wipe': { label: 'Wipea en kanal', category: 'admin', grantRank: 100, requiresVerification: true },
+  'channel.wipe': { label: 'Wipea en kanal (bara superadmin)', category: 'admin', grantRank: 100, requiresVerification: true },
   'mention.everyone': { label: 'Pinga roller och @alla', category: 'admin', grantRank: 100, requiresVerification: true },
   'group.manage': { label: 'Hantera gruppchattar', category: 'admin', grantRank: 100, requiresVerification: true },
   'evening.manage': { label: 'Hantera kvällslistan', category: 'admin', grantRank: 100, requiresVerification: true },
@@ -79,7 +79,7 @@ const ADMIN_CORE: Permission[] = [
   'driver.registry.view', 'evening.view', 'season.view',
   'moderation.reports.handle', 'moderation.messages.redact', 'moderation.warnings.manage', 'admin.panel.access', 'group.create_public',
   'user.view', 'user.manage', 'verification.manage', 'permission.override.manage',
-  'channel.manage', 'group.manage', 'mention.everyone', 'poll.create', 'race.manage', 'channel.wipe', 'evening.manage', 'season.manage',
+  'channel.manage', 'group.manage', 'mention.everyone', 'poll.create', 'race.manage', 'evening.manage', 'season.manage',
   'driver.registry.manage', 'driver.sensitive.read', 'driver.notes.read',
   'invitation.manage', 'audit.view', 'stats.view', 'settings.platform.manage',
   'competition.view', 'competition.manage', 'competition.payments', 'competition.results',
@@ -95,7 +95,7 @@ export const ROLES: Record<RoleKey, {
   sasongslista: { name: 'SÄSONGSLISTA', rank: 10, requiresVerification: true, assignPermission: 'role.assign.sasongslista', permissions: [] },
   moderator: { name: 'MODERATOR', rank: 50, requiresVerification: true, assignPermission: 'role.assign.moderator', permissions: ['moderation.reports.handle', 'moderation.messages.redact', 'moderation.warnings.manage', 'admin.panel.access', 'group.create_public'] },
   administrator: { name: 'ADMINISTRATÖR', rank: 80, requiresVerification: true, assignPermission: 'role.assign.administrator', permissions: ADMIN_CORE },
-  superadmin: { name: 'SUPERADMIN', rank: 100, requiresVerification: true, assignPermission: 'role.assign.superadmin', permissions: [...ADMIN_CORE, 'role.assign.administrator', 'role.assign.superadmin', 'settings.security.manage', 'settings.system.manage'] },
+  superadmin: { name: 'SUPERADMIN', rank: 100, requiresVerification: true, assignPermission: 'role.assign.superadmin', permissions: [...ADMIN_CORE, 'role.assign.administrator', 'role.assign.superadmin', 'settings.security.manage', 'settings.system.manage', 'channel.wipe'] },
 };
 
 export const ROLE_KEYS = Object.keys(ROLES) as RoleKey[];

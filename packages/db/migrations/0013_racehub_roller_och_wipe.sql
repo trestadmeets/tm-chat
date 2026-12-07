@@ -5,7 +5,7 @@
 --    Ett klick släpper platsen till förarna direkt och till publiken direkt eller efter en fördröjning.
 --  * KVÄLLSLISTA köps för en kväll. Rollen tas bort automatiskt 24 timmar efter att den gavs.
 --  * SÄSONGSLISTA gäller tills en administratör tar bort den.
---  * Wipe: om någon obehörig har tagit sig in i en kanal kan en administratör ta bort rollerna som
+--  * Wipe: om någon obehörig har tagit sig in i en kanal kan superadmin ta bort rollerna som
 --    ger åtkomst till kanalen från alla, eller stänga kanalen om den är öppen för alla verifierade.
 --
 -- Platserna lagras krypterade med fältnyckeln (i vila). Databasen ser bara chiffertext.
@@ -20,12 +20,15 @@ UPDATE channels SET info_list = 'sasong' WHERE kind = 'kanal' AND name = 'Säson
 -- ─────────── Behörigheter ───────────
 INSERT INTO permissions (key, label, category, grant_rank, requires_verification) VALUES
   ('race.manage', 'Släppa platser i race hubben', 'admin', 100, true),
-  ('channel.wipe', 'Wipea en kanal', 'admin', 100, true)
+  ('channel.wipe', 'Wipea en kanal (bara superadmin)', 'admin', 100, true)
 ON CONFLICT (key) DO NOTHING;
+-- Race hubben sköts av administratörer. Wipe kan bara superadmin göra.
 INSERT INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id FROM roles r, permissions p
-WHERE r.key IN ('administrator', 'superadmin') AND p.key IN ('race.manage', 'channel.wipe')
+WHERE (r.key IN ('administrator', 'superadmin') AND p.key = 'race.manage') OR (r.key = 'superadmin' AND p.key = 'channel.wipe')
 ON CONFLICT DO NOTHING;
+DELETE FROM role_permissions rp USING roles r, permissions p
+WHERE rp.role_id = r.id AND rp.permission_id = p.id AND p.key = 'channel.wipe' AND r.key <> 'superadmin';
 
 -- KVÄLLSLISTA och SÄSONGSLISTA ger bara sin infokanal, inte sidorna för kvällar och säsonger.
 DELETE FROM role_permissions rp USING roles r, permissions p

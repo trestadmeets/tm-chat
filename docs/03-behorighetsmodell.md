@@ -50,7 +50,7 @@
 | `mention.everyone` (pinga @alla och roller, t.ex. @Förare) | | | | | | ✓ | ✓ |
 | `poll.create` (skapa anonyma omröstningar) | | | | | | ✓ | ✓ |
 | `race.manage` (race hubben: lägga in och släppa platser) | | | | | | ✓ | ✓ |
-| `channel.wipe` (wipea en kanal, kräver ny MFA-kod) | | | | | | ✓ | ✓ |
+| `channel.wipe` (wipea en kanal, kräver ny MFA-kod) | | | | | | | ✓ |
 | `moderation.reports.handle` | | | | | ✓ | ✓ | ✓ |
 | `moderation.messages.redact` (i tilldelade kanaler) | | | | | ✓ | ✓ | ✓ |
 | `moderation.warnings.manage` | | | | | ✓ | ✓ | ✓ |
@@ -210,7 +210,10 @@ Förarlista, Kvällslista och Säsongslista finns för att tala om **var racet �
 
 - **Förvalda platser.** Administratörer (`race.manage`) lägger in platser med namn (t.ex. GKN), en Google Maps-länk och adressen, ifall länken inte fungerar. Bara `https`-länkar till Google Maps godtas, både i webben och i API:t. Namn, länk och adress krypteras i databasen.
 - **Släpp med ett klick.** En plats släpps *för förare och publik direkt*, *förare först och publiken om 5 eller 10 minuter*, eller *förare först och publiken om egna minuter* (1–240). Förarlista visar platsen direkt. Kvällslista och Säsongslista visar den när tiden har gått, eller tidigare med *Släpp till publiken nu*.
-- **Servern avgör vem som ser vad.** `GET /race/releases?list=` kräver läsrätt till kanalen. Publiken får aldrig se en plats innan den är släppt till dem, och får inte veta när den kommer. Ett utskick är en kopia av platsen, så en senare ändring av platsen ändrar inte det som redan gått ut. Utskick kan inte ändras, skjutas upp eller raderas (trigger). Utskick visas i 24 timmar.
+- **En ny plats ersätter den förra.** Ni kan släppa en ny plats när som helst under natten. Bara den senaste gäller och visas.
+- **Nedräkning för publiken.** Så fort förarna har fått platsen ser publiken *Platsutskick kommer om 5 min* med en nedräkning, men inte platsen. Medan de väntar visas inte heller den förra platsen, eftersom den inte längre gäller.
+- **Servern avgör vem som ser vad.** `GET /race/releases?list=` kräver läsrätt till kanalen. Publiken får aldrig se en plats innan den är släppt till dem, bara när den kommer. Ett utskick är en kopia av platsen, så en senare ändring av platsen ändrar inte det som redan gått ut. Utskick kan inte ändras, skjutas upp eller raderas (trigger). Utskick visas i 24 timmar.
+- Administratörer kan också skriva vanliga meddelanden i Förarlista, Kvällslista och Säsongslista. Förare och publik kan bara läsa där. Moderatorer har ingen åtkomst till de tre kanalerna eller till Intern information; de modererar de allmänna kanalerna.
 - Revisionsloggen sparar vem som släppte vilken plats och med vilken fördröjning, aldrig adressen eller länken.
 
 ### KVÄLLSLISTA går ut efter 24 timmar
@@ -222,12 +225,12 @@ Förarlista, Kvällslista och Säsongslista finns för att tala om **var racet �
 
 ### Wipe
 
-Om någon obehörig har tagit sig in i en kanal kan en administratör (`channel.wipe`) wipea den under *Kanaler och wipe* i adminpanelen, eller med den röda knappen i kanalen.
+Om någon obehörig har tagit sig in i en kanal kan **bara superadmin** wipea den, under *Kanaler och wipe* i adminpanelen eller med den röda knappen i kanalen. Administratörer och moderatorer kan inte. API:t kräver både behörigheten `channel.wipe` och rollen SUPERADMIN, så den kan inte heller ges som ett individuellt undantag.
 
-- **Tre steg:** 1) bekräfta att man förstår vad som händer, 2) skriv kanalens namn exakt, 3) ange en ny kod från tvåstegsappen (eller en återställningskod). API:t kontrollerar namnet och koden igen. Administratören måste ha tvåstegsverifiering påslagen. Högst fem försök per minut.
+- **Tre steg:** 1) bekräfta att man förstår vad som händer, 2) skriv kanalens namn exakt, 3) ange en ny kod från tvåstegsappen (eller en återställningskod). API:t kontrollerar namnet och koden igen. Tvåstegsverifiering måste vara påslagen. Högst fem försök per minut.
 - **En kanal som styrs av roller** (t.ex. Förarlista, Kvällslista, Moderatorchatt): rollerna som ger läsrätt tas bort från alla utom administratörer. Personerna förlorar rollen helt, även andra kanaler som rollen ger, och tas bort ur chattrummet direkt. Varje borttagning loggas för sig.
 - **En kanal som alla verifierade kan läsa:** BAS kan inte tas bort, så kanalen stängs i stället för alla utom administratörer tills en administratör öppnar den igen.
-- Individuella undantag till kanalen tas också bort. Administratörers roller rörs aldrig, och den som wipear kan inte påverka sig själv.
+- Individuella undantag till kanalen tas också bort. Administratörers och superadmins roller rörs aldrig, och den som wipear kan inte påverka sig själv.
 - Wipen loggas (`kanal.wipe`) med kanal, roller, antal borttagna roller och antal personer som påverkades.
 
 ## 8. Säkerhetstester som skrivs (krav för godkänd fas)

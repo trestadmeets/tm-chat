@@ -19,7 +19,7 @@ export default function RaceHubPage() {
     <>
       <PageHeader
         title="Race hub"
-        description="Välj en plats för att släppa den. Förarna får den alltid först, i Förarlista. Publiken får den i Kvällslista och Säsongslista, direkt eller efter några minuter."
+        description="Välj en plats för att släppa den. Förarna får den alltid först, i Förarlista. Publiken får den i Kvällslista och Säsongslista, direkt eller efter några minuter, och ser en nedräkning så länge. En ny plats ersätter den förra."
         actions={<Button variant="sekundar" onClick={() => setEditing('ny')}><Plus size={16} />Ny plats</Button>}
       />
 
@@ -196,7 +196,7 @@ function History() {
             <span className="font-semibold">{r.name}</span>
             <span className="text-sm text-svag">av {r.author}</span>
             <span className="ml-auto flex items-center gap-2 text-sm">
-              {r.isPublic ? <span className="text-dampad">Publiken ser den</span> : (
+              {r.superseded ? <span className="text-svag">Ersatt av en ny plats</span> : r.isPublic ? <span className="text-natrium">Gäller nu. Publiken ser den.</span> : (
                 <>
                   <span className="text-natrium">Publiken får den {when(r.publicAt!)}</span>
                   <Button size="sm" variant="sekundar" onClick={() => void now(r.id)}>Släpp till publiken nu</Button>

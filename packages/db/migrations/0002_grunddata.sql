@@ -26,7 +26,7 @@ INSERT INTO permissions (key, label, category, grant_rank, requires_verification
   ('channel.manage', 'Hantera kanaler', 'admin', 100, true),
   ('poll.create', 'Skapa omröstningar', 'admin', 100, true),
   ('race.manage', 'Släppa platser i race hubben', 'admin', 100, true),
-  ('channel.wipe', 'Wipea en kanal', 'admin', 100, true),
+  ('channel.wipe', 'Wipea en kanal (bara superadmin)', 'admin', 100, true),
   ('mention.everyone', 'Pinga roller och @alla', 'admin', 100, true),
   ('group.manage', 'Hantera gruppchattar', 'admin', 100, true),
   ('evening.manage', 'Hantera kvällslistan', 'admin', 100, true),
@@ -87,7 +87,6 @@ SELECT r.id, p.id FROM (VALUES
   ('administrator', 'mention.everyone'),
   ('administrator', 'poll.create'),
   ('administrator', 'race.manage'),
-  ('administrator', 'channel.wipe'),
   ('administrator', 'evening.manage'),
   ('administrator', 'season.manage'),
   ('administrator', 'driver.registry.manage'),
@@ -122,7 +121,6 @@ SELECT r.id, p.id FROM (VALUES
   ('superadmin', 'mention.everyone'),
   ('superadmin', 'poll.create'),
   ('superadmin', 'race.manage'),
-  ('superadmin', 'channel.wipe'),
   ('superadmin', 'evening.manage'),
   ('superadmin', 'season.manage'),
   ('superadmin', 'driver.registry.manage'),
@@ -143,7 +141,8 @@ SELECT r.id, p.id FROM (VALUES
   ('superadmin', 'role.assign.administrator'),
   ('superadmin', 'role.assign.superadmin'),
   ('superadmin', 'settings.security.manage'),
-  ('superadmin', 'settings.system.manage')
+  ('superadmin', 'settings.system.manage'),
+  ('superadmin', 'channel.wipe')
 ) AS v(role_key, perm_key) JOIN roles r ON r.key = v.role_key JOIN permissions p ON p.key = v.perm_key;
 
 INSERT INTO channel_categories (name, sort_order) VALUES

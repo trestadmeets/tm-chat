@@ -26,8 +26,9 @@ interface ReleaseRow { id: string; nameEnc: Buffer; mapsUrlEnc: Buffer; addressE
  * Race hub: förvalda platser som en administratör släpper med ett klick.
  *
  * Förarlista får platsen direkt. Kvällslista och Säsongslista får den direkt eller efter en
- * fördröjning. Servern avgör vem som får se vad och när – publiken får aldrig veta när en plats
- * som inte är släppt kommer. Platserna är krypterade i vila och hamnar aldrig i revisionsloggen.
+ * fördröjning. En ny plats ersätter den förra. Servern avgör vem som får se vad och när – publiken
+ * ser bara att en ny plats är på väg och när, aldrig platsen innan den är släppt till dem.
+ * Platserna är krypterade i vila och hamnar aldrig i revisionsloggen.
  *
  * Här finns också jobbet som tar bort roller vars tid har gått ut (KVÄLLSLISTA efter 24 timmar).
  */
@@ -115,7 +116,7 @@ export default async function raceRoutes(app: FastifyInstance) {
       await audit(tx, { actorId: actor, action: 'race.slappt', targetType: 'race_plats', targetId: loc.id, after: { utskick: r!.id, fordrojningMinuter: b.delayMinutes }, ip: req.ipPrefix });
       return r!.id;
     });
-    await events.raceChanged('forare').catch(() => {});
+    for (const l of LISTS) await events.raceChanged(l).catch(() => {});
     if (b.delayMinutes === 0) await notifyDue();
     return reply.status(201).send({ id });
   });
@@ -133,21 +134,26 @@ export default async function raceRoutes(app: FastifyInstance) {
   });
 
   // ─────────── Det som visas i Förarlista, Kvällslista och Säsongslista ───────────
+  // Bara den senaste platsen gäller: en ny plats ersätter den förra.
+  // Förarna (och administratörer) ser den senaste direkt. Publiken ser den när den släpps till dem;
+  // fram till dess ser de bara att en ny plats är på väg och när den kommer – inte den gamla platsen,
+  // som inte längre gäller.
   app.get('/releases', { config: { access: 'verified' } }, async (req) => {
     const { session } = requireAuth(req);
     const { list } = parse(raceListQuery, req.query);
     const [ch] = await sql<{ canRead: boolean }[]>`
       SELECT a.can_read FROM user_channel_access(${session.userId}) a JOIN channels c ON c.id = a.channel_id WHERE c.info_list = ${list}`;
     if (!ch?.canRead) throw forbidden('Du har inte tillgång till den här listan.');
-    const staff = isStaff(req);
-    const showPending = list === 'forare' || staff;
-    const rows = await sql<ReleaseRow[]>`
+    const insider = list === 'forare' || isStaff(req);
+    const [latest] = await sql<ReleaseRow[]>`
       SELECT r.id, r.name_enc, r.maps_url_enc, r.address_enc, r.created_at, r.public_at, p.display_name AS author
       FROM race_releases r JOIN user_profiles p ON p.user_id = r.created_by
       WHERE r.created_at > now() - make_interval(hours => ${VISIBLE_HOURS})
-        ${showPending ? sql`` : sql`AND r.public_at <= now()`}
-      ORDER BY r.created_at DESC LIMIT 20`;
-    return { releases: rows.map((r) => releaseView(r, list === 'forare' || staff)) };
+      ORDER BY r.created_at DESC LIMIT 1`;
+    if (!latest) return { current: null, upcoming: null };
+    if (insider) return { current: releaseView(latest, true), upcoming: null };
+    if (latest.publicAt.getTime() <= Date.now()) return { current: releaseView(latest, false), upcoming: null };
+    return { current: null, upcoming: { publicAt: latest.publicAt } };
   });
 
   // Administratörens historik i race hubben.
@@ -156,7 +162,7 @@ export default async function raceRoutes(app: FastifyInstance) {
       SELECT r.id, r.name_enc, r.maps_url_enc, r.address_enc, r.created_at, r.public_at, p.display_name AS author
       FROM race_releases r JOIN user_profiles p ON p.user_id = r.created_by
       ORDER BY r.created_at DESC LIMIT 30`;
-    return { releases: rows.map((r) => releaseView(r, true)) };
+    return { releases: rows.map((r, i) => ({ ...releaseView(r, true), superseded: i > 0 })) };
   });
 
   // ─────────── Bakgrundsjobb ───────────

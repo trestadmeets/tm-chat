@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { wipeBody } from '@tm/shared';
 import { parse } from '../../validate';
 import { withTx } from '../../db';
-import { HttpError, notFound } from '../../errors';
+import { forbidden, HttpError, notFound } from '../../errors';
 import { requireAuth } from '../../plugins/auth';
 import { uuidParam } from '../../services/admin';
 import { audit } from '../../services/audit';
@@ -21,12 +21,19 @@ interface ChannelRow { id: string; name: string; category: string | null; closed
  * - En kanal som alla verifierade (BAS) kan läsa: BAS kan inte tas bort, så kanalen stängs i stället
  *   för alla utom administratörer tills en administratör öppnar den igen.
  *
- * Kräver behörigheten channel.wipe, att kanalens namn skrivs in för hand och en ny MFA-kod.
+ * Bara superadmin. Kräver behörigheten channel.wipe, rollen SUPERADMIN, att kanalens namn skrivs in
+ * för hand och en ny MFA-kod.
  * Allt loggas i revisionsloggen, och varje borttagen roll loggas för sig.
  */
 export default async function channelAdminRoutes(app: FastifyInstance) {
   const sql = app.sql;
   const { cipher, events } = app.deps;
+
+  // Bara superadmin, även om någon skulle ha fått behörigheten som ett individuellt undantag.
+  app.addHook('preHandler', async (req) => {
+    if (!req.url.startsWith('/admin/channels')) return;
+    if (!requireAuth(req).eff.roles.includes('superadmin')) throw forbidden('Bara superadmin kan wipea kanaler.');
+  });
 
   async function channels(id?: string) {
     return sql<ChannelRow[]>`

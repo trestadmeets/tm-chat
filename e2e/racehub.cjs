@@ -114,9 +114,10 @@ async function freshCode(page, secret) {
   // ── Publiken får den inte än ──
   await channels(johan).getByRole('link', { name: /Kvällslista/ }).click();
   const publicPanel = johan.getByRole('region', { name: 'Var racet är' });
-  await publicPanel.getByText(/Ingen plats släppt just nu/).waitFor({ timeout: 15000 });
+  await publicPanel.getByText(/Platsutskick kommer om (9|10) min/).waitFor({ timeout: 15000 });
   if (await publicPanel.getByText(address).count()) fail('Publiken ser platsen före förarna');
-  log('Förarna ser platsen och kartlänken direkt, publiken ser den inte än: OK');
+  await johan.screenshot({ path: S + '03b-publik-vantar.png' });
+  log('Förarna ser platsen och kartlänken direkt, publiken ser bara att den kommer om 10 min: OK');
 
   // ── Admin släpper till publiken i förtid, Johan ser den utan att ladda om ──
   await admin.getByRole('button', { name: 'Släpp till publiken nu' }).first().click();
