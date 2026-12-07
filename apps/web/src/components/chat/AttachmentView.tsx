@@ -6,7 +6,7 @@ import { attachmentUrl, formatSize, INLINE_IMAGE_TYPES, loadAttachment } from '@
 import type { Attachment } from '@/lib/chat/timeline';
 import { Button, Dialog } from '@/components/ui';
 
-/** Visar en krypterad bilaga: bilder direkt, andra filer som ett kort med nedladdning. */
+/** Visar en krypterad bilaga: bilder direkt (kan inte laddas ner), andra filer som ett kort med nedladdning. */
 export function AttachmentView({ client, a }: { client: MatrixClient; a: Attachment }) {
   if (!a.file) {
     return (
@@ -60,13 +60,13 @@ function ImageAttachment({ client, a }: { client: MatrixClient; a: Attachment })
     <>
       <button type="button" onClick={() => url && setOpen(true)} className="mt-1 block max-w-full overflow-hidden rounded-md border border-linje bg-asfalt"
         style={{ width, aspectRatio: `${ratio}` }} aria-label={`Visa bilden ${a.name}`}>
-        {url ? <img src={url} alt={a.name} className="size-full object-cover" data-testid="bilaga-bild" /> : <span className="block size-full animate-pulse bg-upphojd" />}
+        {url ? <img src={url} alt={a.name} draggable={false} className="pointer-events-none size-full object-cover" data-testid="bilaga-bild" /> : <span className="block size-full animate-pulse bg-upphojd" />}
       </button>
       <Dialog open={open} onOpenChange={setOpen} title={a.name} description={formatSize(a.size)}>
         {url ? (
           <div className="grid gap-3">
-            <img src={url} alt={a.name} className="max-h-[65vh] w-full rounded-md object-contain" />
-            <div><Button onClick={() => download(url, a.name)}><Download size={16} />Ladda ner</Button></div>
+            {/* Bilder kan inte laddas ner eller sparas. De visas bara i appen. */}
+            <img src={url} alt={a.name} draggable={false} className="pointer-events-none max-h-[65vh] w-full rounded-md object-contain" />
           </div>
         ) : null}
       </Dialog>

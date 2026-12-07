@@ -84,6 +84,8 @@ services:
       # Snabbinloggningen kräver utvecklingsläge och en http-adress; API:t vägrar annars starta.
       NODE_ENV: development
       DEV_SNABBINLOGGNING: "på"
+      # Alla testkonton kommer från samma dator (samma IP-adress). Produktionen har 300.
+      ANROP_PER_MINUT: "3000"
       API_HOST: 0.0.0.0
       API_PORT: 4000
       TRUST_PROXY: "true"
