@@ -1,12 +1,12 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
-  addEveningParticipantBody, addSeasonParticipantBody, createDriverBody, createEveningBody, createSeasonBody, driverNoteBody,
+  announcementBody, announcementQuery, addEveningParticipantBody, addSeasonParticipantBody, createDriverBody, createEveningBody, createSeasonBody, driverNoteBody,
   driverQuery, eveningQuery, listPeopleQuery, seasonQuery, updateDriverBody, updateEveningBody, updateEveningParticipantBody,
   updateSeasonBody, updateSeasonParticipantBody, type Permission,
 } from '@tm/shared';
 import { parse } from '../validate';
 import { withTx, type Tx } from '../db';
-import { forbidden, notFound } from '../errors';
+import { forbidden, HttpError, notFound } from '../errors';
 import { requireAuth } from '../plugins/auth';
 import { likePattern, uuidParam } from '../services/admin';
 import { audit } from '../services/audit';
@@ -23,8 +23,15 @@ type List = 'kvallar' | 'sasonger' | 'forare';
  */
 export default async function listRoutes(app: FastifyInstance) {
   const sql = app.sql;
-  const { cipher, events } = app.deps;
+  const { cipher, events, matrix } = app.deps;
   const changed = (list: List) => events.listChanged(list).catch(() => {});
+  /** Publiken på en kväll eller säsong får tillgång till kanalen Kvällslista/Säsongslista – synka rummen direkt. */
+  async function resync(userIds: string[]) {
+    for (const id of new Set(userIds)) {
+      if (matrix) await matrix.reconcileUser(id).catch((err) => app.log.error({ err }, 'Synk av listkanal misslyckades'));
+      await events.toUser(id, { type: 'permissions.changed' }).catch(() => {});
+    }
+  }
   const has = (req: FastifyRequest, p: Permission) => requireAuth(req).eff.permissions.includes(p);
   const dec = (b: Buffer | null) => (b ? cipher.decrypt(b) : null);
   const enc = (v: string | null | undefined) => (v === undefined ? undefined : v === null ? null : cipher.encrypt(v));
@@ -60,17 +67,19 @@ export default async function listRoutes(app: FastifyInstance) {
 
   // ═══════════════════════ Kvällslistan ═══════════════════════
   interface EveningRow {
-    id: string; date: string; title: string; description: string | null; status: string; internalNoteEnc: Buffer | null;
+    id: string; date: string; startsAt: string; clearsAt: Date; audienceCleared: boolean; title: string; description: string | null; status: string; internalNoteEnc: Buffer | null;
     createdAt: Date; updatedAt: Date; drivers: number; participants: number;
   }
   const eveningView = (req: FastifyRequest, e: EveningRow) => ({
-    id: e.id, date: e.date, title: e.title, description: e.description, status: e.status,
+    id: e.id, date: e.date, startsAt: e.startsAt, clearsAt: e.clearsAt, audienceCleared: e.audienceCleared,
+    title: e.title, description: e.description, status: e.status,
     drivers: e.drivers, participants: e.participants, updatedAt: e.updatedAt,
     // Interna anteckningar bara för den som hanterar listan.
     ...(has(req, 'evening.manage') ? { internalNote: dec(e.internalNoteEnc) } : {}),
   });
   const eveningSelect = (where: ReturnType<typeof sql>) => sql<EveningRow[]>`
-    SELECT e.id, to_char(e.date, 'YYYY-MM-DD') AS date, e.title, e.description, e.status, e.internal_note_enc, e.created_at, e.updated_at,
+    SELECT e.id, to_char(e.date, 'YYYY-MM-DD') AS date, to_char(e.starts_at, 'HH24:MI') AS starts_at,
+           evening_clears_at(e.date, e.starts_at) AS clears_at, evening_clears_at(e.date, e.starts_at) <= now() AS audience_cleared, e.title, e.description, e.status, e.internal_note_enc, e.created_at, e.updated_at,
            (SELECT count(*)::int FROM evening_participants ep WHERE ep.evening_id = e.id AND ep.part = 'forare') AS drivers,
            (SELECT count(*)::int FROM evening_participants ep WHERE ep.evening_id = e.id) AS participants
     FROM evenings e WHERE ${where} ORDER BY e.date, e.created_at`;
@@ -109,8 +118,8 @@ export default async function listRoutes(app: FastifyInstance) {
     const b = parse(createEveningBody, req.body);
     const id = await asActor(req, async (tx, actor) => {
       const [e] = await tx<{ id: string }[]>`
-        INSERT INTO evenings (date, title, description, internal_note_enc, created_by, updated_by)
-        VALUES (${b.date}, ${b.title}, ${b.description ?? null}, ${enc(b.internalNote) ?? null}, ${actor}, ${actor}) RETURNING id`;
+        INSERT INTO evenings (date, starts_at, title, description, internal_note_enc, created_by, updated_by)
+        VALUES (${b.date}, ${b.startsAt}, ${b.title}, ${b.description ?? null}, ${enc(b.internalNote) ?? null}, ${actor}, ${actor}) RETURNING id`;
       await log(tx, req, 'kvall.skapad', 'evening', e!.id, { date: b.date, title: b.title });
       return e!.id;
     });
@@ -126,6 +135,7 @@ export default async function listRoutes(app: FastifyInstance) {
       const r = await tx`
         UPDATE evenings SET
           date = coalesce(${b.date ?? null}::date, date),
+          starts_at = coalesce(${b.startsAt ?? null}::time, starts_at),
           title = coalesce(${b.title ?? null}, title),
           description = CASE WHEN ${b.description !== undefined} THEN ${b.description ?? null} ELSE description END,
           internal_note_enc = CASE WHEN ${b.internalNote !== undefined} THEN ${enc(b.internalNote) ?? null}::bytea ELSE internal_note_enc END,
@@ -136,6 +146,11 @@ export default async function listRoutes(app: FastifyInstance) {
       await log(tx, req, 'kvall.andrad', 'evening', id, { fields: fields(b), ...(b.status ? { status: b.status } : {}) });
     });
     void changed('kvallar');
+    // Inställd kväll eller ny tid påverkar publikens tillgång till kanalen.
+    if (b.status || b.date || b.startsAt) {
+      const audience = await sql<{ userId: string }[]>`SELECT user_id FROM evening_participants WHERE evening_id = ${id} AND part = 'publik'`;
+      void resync(audience.map((a) => a.userId));
+    }
     return { ok: true };
   });
 
@@ -148,6 +163,7 @@ export default async function listRoutes(app: FastifyInstance) {
       await log(tx, req, 'kvall.deltagare_tillagd', 'evening', id, { part: b.part, status: b.status }, b.userId);
     });
     void changed('kvallar');
+    void resync([b.userId]);
     reply.code(201);
     return { ok: true };
   });
@@ -166,6 +182,7 @@ export default async function listRoutes(app: FastifyInstance) {
       await log(tx, req, 'kvall.deltagare_andrad', 'evening', id, { fields: fields(b), ...(b.status ? { status: b.status } : {}), ...(b.part ? { part: b.part } : {}) }, userId);
     });
     void changed('kvallar');
+    void resync([userId]);
     return { ok: true };
   });
 
@@ -179,6 +196,7 @@ export default async function listRoutes(app: FastifyInstance) {
       await log(tx, req, 'kvall.deltagare_borttagen', 'evening', id, {}, userId);
     });
     void changed('kvallar');
+    void resync([userId]);
     return { ok: true };
   });
 
@@ -267,6 +285,10 @@ export default async function listRoutes(app: FastifyInstance) {
       await log(tx, req, 'sasong.andrad', 'season', id, { fields: fields(b), ...(b.status ? { status: b.status } : {}) });
     });
     void changed('sasonger');
+    if (b.status) {
+      const members = await sql<{ userId: string }[]>`SELECT user_id FROM season_participants WHERE season_id = ${id}`;
+      void resync(members.map((m) => m.userId));
+    }
     return { ok: true };
   });
 
@@ -279,6 +301,7 @@ export default async function listRoutes(app: FastifyInstance) {
       await log(tx, req, 'sasong.deltagare_tillagd', 'season', id, { status: b.status }, b.userId);
     });
     void changed('sasonger');
+    void resync([b.userId]);
     reply.code(201);
     return { ok: true };
   });
@@ -296,6 +319,7 @@ export default async function listRoutes(app: FastifyInstance) {
       await log(tx, req, 'sasong.deltagare_andrad', 'season', id, { fields: fields(b), ...(b.status ? { status: b.status } : {}) }, userId);
     });
     void changed('sasonger');
+    void resync([userId]);
     return { ok: true };
   });
 
@@ -309,6 +333,7 @@ export default async function listRoutes(app: FastifyInstance) {
       await log(tx, req, 'sasong.deltagare_borttagen', 'season', id, {}, userId);
     });
     void changed('sasonger');
+    void resync([userId]);
     return { ok: true };
   });
 
@@ -408,4 +433,121 @@ export default async function listRoutes(app: FastifyInstance) {
     reply.code(201);
     return { ok: true };
   });
+
+  // ═══════════════════════ Platsinfo ═══════════════════════
+  // Förarna får platsinfon direkt. Publiken (kvällens och säsongens) får den när public_at har passerat.
+  interface AnnRow { id: string; eveningId: string; title: string; date: string; startsAt: string; bodyEnc: Buffer; createdAt: Date; publicAt: Date; author: string }
+  const annView = (a: AnnRow, staff: boolean) => ({
+    id: a.id, eveningId: a.eveningId, evening: { title: a.title, date: a.date, startsAt: a.startsAt },
+    body: cipher.decrypt(a.bodyEnc), createdAt: a.createdAt,
+    // Tidpunkten för publiken visas bara för förare och administratörer.
+    ...(staff ? { publicAt: a.publicAt, isPublic: a.publicAt.getTime() <= Date.now(), author: a.author } : {}),
+  });
+  const annSelect = (where: ReturnType<typeof sql>) => sql<AnnRow[]>`
+    SELECT a.id, a.evening_id, e.title, to_char(e.date, 'YYYY-MM-DD') AS date, to_char(e.starts_at, 'HH24:MI') AS starts_at,
+           a.body_enc, a.created_at, a.public_at, p.display_name AS author
+    FROM evening_announcements a JOIN evenings e ON e.id = a.evening_id JOIN user_profiles p ON p.user_id = a.created_by
+    WHERE e.status <> 'installd' AND evening_clears_at(e.date, e.starts_at) > now() AND ${where}
+    ORDER BY e.date, e.starts_at, a.created_at DESC`;
+
+  app.get('/announcements', { config: { access: 'verified' } }, async (req) => {
+    const { session } = requireAuth(req);
+    const { list } = parse(announcementQuery, req.query);
+    const [ch] = await sql<{ canRead: boolean }[]>`
+      SELECT a.can_read FROM user_channel_access(${session.userId}) a JOIN channels c ON c.id = a.channel_id WHERE c.info_list = ${list}`;
+    if (!ch?.canRead) throw forbidden('Du har inte tillgång till den här listan.');
+    const staff = has(req, 'evening.manage');
+    const me = session.userId;
+    if (list === 'forare') {
+      // Förarna får allt direkt.
+      return { announcements: (await annSelect(sql`true`)).map((a) => annView(a, true)) };
+    }
+    const released = sql`(a.public_at <= now() OR ${staff})`;
+    const rows = list === 'kvall'
+      ? await annSelect(sql`${released} AND (${staff} OR user_has_role(${me}, 'kvallslista')
+          OR EXISTS (SELECT 1 FROM evening_participants ep WHERE ep.evening_id = e.id AND ep.user_id = ${me} AND ep.part = 'publik'))`)
+      : await annSelect(sql`${released} AND (${staff} OR user_has_role(${me}, 'sasongslista')
+          OR EXISTS (SELECT 1 FROM season_participants sp JOIN seasons s ON s.id = sp.season_id
+                     WHERE sp.user_id = ${me} AND sp.status = 'aktiv' AND s.status <> 'avslutad' AND e.date BETWEEN s.starts_on AND s.ends_on))`);
+    return { announcements: rows.map((a) => annView(a, staff)) };
+  });
+
+  app.get('/evenings/:id/announcements', { config: { access: { permission: 'evening.manage' } } }, async (req) => {
+    const id = uuidParam((req.params as { id: string }).id);
+    const rows = await sql<AnnRow[]>`
+      SELECT a.id, a.evening_id, e.title, to_char(e.date, 'YYYY-MM-DD') AS date, to_char(e.starts_at, 'HH24:MI') AS starts_at,
+             a.body_enc, a.created_at, a.public_at, p.display_name AS author
+      FROM evening_announcements a JOIN evenings e ON e.id = a.evening_id JOIN user_profiles p ON p.user_id = a.created_by
+      WHERE a.evening_id = ${id} ORDER BY a.created_at DESC`;
+    return { announcements: rows.map((a) => annView(a, true)) };
+  });
+
+  app.post('/evenings/:id/announcements', { config: { access: { permission: 'evening.manage' } } }, async (req, reply) => {
+    const id = uuidParam((req.params as { id: string }).id);
+    const b = parse(announcementBody, req.body);
+    const annId = await asActor(req, async (tx, actor) => {
+      const [e] = await tx<{ over: boolean; status: string }[]>`SELECT evening_clears_at(date, starts_at) <= now() AS over, status FROM evenings WHERE id = ${id}`;
+      if (!e) throw notFound('Kvällen hittades inte');
+      if (e.over || e.status === 'installd') throw new HttpError(409, 'kvallen_over', 'Kvällen är över eller inställd.');
+      const [a] = await tx<{ id: string }[]>`
+        INSERT INTO evening_announcements (evening_id, body_enc, created_by, public_at)
+        VALUES (${id}, ${cipher.encrypt(b.body)}, ${actor}, now() + make_interval(mins => ${b.delayMinutes})) RETURNING id`;
+      // Själva platsen loggas aldrig, bara att den skickades och när publiken får den.
+      await log(tx, req, 'kvall.platsinfo', 'evening', id, { announcementId: a!.id, delayMinutes: b.delayMinutes });
+      return a!.id;
+    });
+    void events.announcementChanged('forare').catch(() => {});
+    if (b.delayMinutes === 0) await notifyDue();
+    reply.code(201);
+    return { id: annId };
+  });
+
+  /** Släpp till publiken nu, före den utlovade tiden. */
+  app.post('/announcements/:id/release', { config: { access: { permission: 'evening.manage' } } }, async (req) => {
+    const id = uuidParam((req.params as { id: string }).id);
+    await asActor(req, async (tx) => {
+      const r = await tx<{ eveningId: string }[]>`UPDATE evening_announcements SET public_at = least(public_at, now()) WHERE id = ${id} RETURNING evening_id`;
+      if (!r.length) throw notFound('Platsinfon hittades inte');
+      await log(tx, req, 'kvall.platsinfo_slappt', 'evening', r[0]!.eveningId, { announcementId: id });
+    });
+    await notifyDue();
+    return { ok: true };
+  });
+
+  // ─────────── Bakgrundsjobb: släpp platsinfo i tid, rensa publiken efter kvällen ───────────
+  async function notifyDue() {
+    const due = await sql`UPDATE evening_announcements SET notified_at = now() WHERE notified_at IS NULL AND public_at <= now() RETURNING id`;
+    if (due.length) {
+      await events.announcementChanged('kvall').catch(() => {});
+      await events.announcementChanged('sasong').catch(() => {});
+      await events.announcementChanged('forare').catch(() => {});
+    }
+  }
+  async function clearAudiences() {
+    const removed = await sql<{ eveningId: string; userId: string }[]>`SELECT * FROM clear_evening_audiences()`;
+    if (!removed.length) return;
+    await withTx(sql, null, async (tx) => {
+      for (const eveningId of new Set(removed.map((r) => r.eveningId))) {
+        const users = removed.filter((r) => r.eveningId === eveningId).map((r) => r.userId);
+        await audit(tx, { actorId: null, action: 'kvall.publik_rensad', targetType: 'evening', targetId: eveningId, after: { count: users.length } });
+      }
+    });
+    void changed('kvallar');
+    await resync(removed.map((r) => r.userId));
+  }
+  const tick = () => { void notifyDue().catch((err) => app.log.error({ err }, 'Platsinfo')); void clearAudiences().catch((err) => app.log.error({ err }, 'Rensning')); };
+  const timer = setInterval(tick, 20_000);
+  timer.unref();
+  app.addHook('onReady', async () => tick());
+  app.addHook('onClose', async () => clearInterval(timer));
+  // Objektet ägs av appen (se app.ts), så att jobben kan köras även utanför den här modulen, t.ex. i tester.
+  app.listJobs.notifyDue = notifyDue;
+  app.listJobs.clearAudiences = clearAudiences;
+}
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    /** Bakgrundsjobben för platsinfo och rensning av publik. */
+    listJobs: { notifyDue: () => Promise<void>; clearAudiences: () => Promise<void> };
+  }
 }

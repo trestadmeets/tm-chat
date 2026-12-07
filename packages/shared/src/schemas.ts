@@ -239,7 +239,7 @@ export const pollBallotBody = z.object({
 
 // ─────────── Listor (Fas 4) ───────────
 export const EVENING_STATUS = { planerad: 'Planerad', bekraftad: 'Bekräftad', genomford: 'Genomförd', installd: 'Inställd' } as const;
-export const EVENING_PART = { forare: 'Förare', deltagare: 'Deltagare' } as const;
+export const EVENING_PART = { forare: 'Förare', publik: 'Publik' } as const;
 export const EVENING_PARTICIPANT_STATUS = { anmald_av_admin: 'Anmäld', bekraftad: 'Bekräftad', reserv: 'Reserv', franvarande: 'Frånvarande' } as const;
 export const SEASON_STATUS = { kommande: 'Kommande', aktiv: 'Aktiv', avslutad: 'Avslutad' } as const;
 export const SEASON_PARTICIPANT_STATUS = { aktiv: 'Aktiv', inaktiv: 'Inaktiv' } as const;
@@ -256,14 +256,17 @@ export const listPeopleQuery = z.object({ q: z.string().trim().max(64).optional(
 export const eveningQuery = z.object({
   from: isoDate.optional(), to: isoDate.optional(), status: z.enum(keys(EVENING_STATUS)).optional(),
 }).strict();
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Ange tid som TT:MM');
 export const createEveningBody = z.object({
   date: isoDate,
+  startsAt: clock.default('20:00'),
   title: z.string().trim().min(1, 'Ange en titel').max(100),
   description: optText(2000),
   internalNote: optText(2000),
 }).strict();
 export const updateEveningBody = z.object({
   date: isoDate.optional(),
+  startsAt: clock.optional(),
   title: z.string().trim().min(1, 'Ange en titel').max(100).optional(),
   description: optText(2000),
   internalNote: optText(2000),
@@ -320,3 +323,18 @@ export const updateDriverBody = z.object({
   status: z.enum(keys(DRIVER_STATUS)).optional(),
 }).strict();
 export const driverNoteBody = z.object({ body: z.string().trim().min(1, 'Skriv något').max(2000) }).strict();
+
+/** Platsinfo: förarna får den direkt, publiken efter fördröjningen. */
+export const ANNOUNCEMENT_DELAYS = [
+  { minutes: 0, label: 'Samtidigt som förarna' },
+  { minutes: 15, label: '15 minuter efter förarna' },
+  { minutes: 30, label: '30 minuter efter förarna' },
+  { minutes: 60, label: '1 timme efter förarna' },
+  { minutes: 120, label: '2 timmar efter förarna' },
+  { minutes: 240, label: '4 timmar efter förarna' },
+] as const;
+export const announcementBody = z.object({
+  body: z.string().trim().min(1, 'Skriv var racet är').max(2000),
+  delayMinutes: z.number().int().refine((m) => ANNOUNCEMENT_DELAYS.some((d) => d.minutes === m), 'Ogiltig fördröjning'),
+}).strict();
+export const announcementQuery = z.object({ list: z.enum(['forare', 'kvall', 'sasong']) }).strict();

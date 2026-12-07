@@ -6,6 +6,7 @@ import { Button, Empty } from '@/components/ui';
 import { ChatState } from '@/components/chat/ChatState';
 import { RoomView } from '@/components/chat/RoomView';
 import { useRoom } from '@/lib/chat/context';
+import { AnnouncementPanel } from '@/components/lists/Announcements';
 
 export default function ChannelPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -26,6 +27,7 @@ export default function ChannelPage({ params }: { params: Promise<{ id: string }
         {!channel.canWrite ? <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-sm text-dampad"><Lock size={14} /> Endast läsning</span> : null}
         <Button size="sm" variant="spok" className={channel.canWrite ? 'ml-auto' : ''} onClick={() => setSearch((v) => !v)} aria-pressed={search}><Search size={15} />Sök</Button>
       </header>
+      {channel.infoList ? <AnnouncementPanel list={channel.infoList} /> : null}
       <ChatState waitingForRoom={!room} roomLabel="kanalen">
         {room ? (
           <RoomView

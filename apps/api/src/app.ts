@@ -77,6 +77,7 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Pro
   });
   app.decorate('deps', deps);
   app.decorate('sql', deps.sql);
+  app.decorate('listJobs', { notifyDue: async () => {}, clearAudiences: async () => {} });
 
   await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } } });
   await app.register(cookie);

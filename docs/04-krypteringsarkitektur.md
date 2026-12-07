@@ -16,6 +16,7 @@
 | Meddelandetext, svar, redigeringar, bilagor och bilder | **E2EE** (krypteras i avsändarens webbläsare) |
 | Bilagor | Krypteras med AES-256-CTR i klienten. Nyckeln ligger i det krypterade meddelandet. Servern lagrar bara chiffertext. |
 | Kvällslista, säsongslista, förarregister | **Inte E2EE.** Detta är administrativ data som servern måste kunna behörighetskontrollera, filtrera och söka i. Skyddas med TLS, behörighetskontroll och kryptering i vila. Känsliga fält (reg.nr, kontaktuppgifter, interna anteckningar) krypteras dessutom på fältnivå. |
+| Platsinfo (var racet är) | **Inte E2EE.** Servern måste kunna hålla inne texten för publiken tills fördröjningen gått, och visa den för publik som läggs till i efterhand. Med E2EE skulle varje mottagare få nyckeln direkt och fördröjningen bli en fråga om förtroende för klienten. Texten krypteras därför på fältnivå (AES-256-GCM) i databasen, lämnas bara ut efter behörighetskontroll och hamnar aldrig i revisionsloggen. En serveradministratör med tillgång till fältnyckeln kan läsa den. |
 | Metadata: vem som är med i vilket rum, tidpunkter, kanalnamn, beskrivning, avatar | Synligt för servern. Matrix krypterar inte rumstillstånd. |
 | Relationsdata: vilket meddelande ett svar eller en reaktion gäller, och själva reaktionsemojin | Synligt för servern (`m.relates_to` krypteras inte i Matrix). |
 | Lösenord | Argon2id-hash, lämnar aldrig klartext på servern |

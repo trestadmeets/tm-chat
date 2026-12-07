@@ -190,7 +190,7 @@ Det finns ingen ansökan om förarrollen här: den som inte är förare ser inga
 | Se sin egen förarprofil, med eget reg.nr och kontakt (`driver.self.view`) | | ✓ | | | | | |
 | Se andras reg.nr och kontaktuppgifter (`driver.sensitive.read`) | | | | | | ✓ | ✓ |
 | Se interna anteckningar (`driver.notes.read`, interna kvällsanteckningar med `evening.manage`) | | | | | | ✓ | ✓ |
-| Skapa och ändra kvällar, säsonger, förare och deltagare (`*.manage`) | | | | | | ✓ | ✓ |
+| Skapa och ändra kvällar, säsonger, förare, publik och deltagare, skicka platsinfo (`*.manage`) | | | | | | ✓ | ✓ |
 
 - **Ingen kan lägga till, ändra eller ta bort sig själv** på en lista eller i förarregistret. Det gäller även administratörer: en annan administratör måste göra det. Databasen stoppar det (CHECK `added_by <> user_id` och triggers), inte bara API:t.
 - **Databasen vet vem som gör ändringen.** API:t sätter `tm.actor` i transaktionen. Saknas den, eller stämmer den inte med `added_by`/`updated_by`, stoppas ändringen. Avsändaren måste ha hanteringsbehörigheten.
@@ -199,6 +199,16 @@ Det finns ingen ansökan om förarrollen här: den som inte är förare ser inga
 - **Fältkryptering:** registreringsnummer, kontaktuppgifter, föraranteckningar och kvällarnas interna anteckningar krypteras med AES-256-GCM innan de sparas. Nyckeln finns utanför databasen. Revisionsloggen sparar bara *vilka* fält som ändrades, aldrig värdena.
 - Föraranteckningar och listor kan inte raderas (trigger och saknad DELETE-rätt). Deltagare kan tas bort; det loggas.
 - Säsongens historik visas ur revisionsloggen, som inte kan ändras.
+
+### Platsinfo och publik
+
+Listorna finns för att tala om **var racet är**. Förarna får beskedet först, publiken som köpt kvällen eller säsongen strax efter.
+
+- **Ett utskick, fördröjt.** En administratör (`evening.manage`) skriver platsinfon en gång på kvällen och väljer en fördröjning (0–4 timmar). Förarlista visar den direkt. Kvällslista och Säsongslista visar den när fördröjningen har gått, eller tidigare om administratören trycker på *Släpp till publiken nu*. Tiden kan bara flyttas närmare, aldrig skjutas upp, och texten kan inte ändras i efterhand (trigger).
+- **Servern avgör vem som ser vad.** `GET /lists/announcements?list=` kräver läsrätt till kanalen. Förarlista: alla utskick. Kvällslista: släppta utskick för de kvällar personen är publik på (eller alla med rollen KVÄLLSLISTA). Säsongslista: släppta utskick för kvällar inom en aktiv säsong personen är med i (eller alla med rollen SÄSONGSLISTA). Publiken får aldrig veta när ett outsläppt utskick kommer.
+- **Publik köper in sig, administratören lägger till.** Efter betalning lägger en administratör till personen som *publik* på kvällen eller som deltagare på säsongen. Ingen kan lägga till sig själv. Den som står som publik får läsrätt till Kvällslista, säsongsdeltagare till Säsongslista, och åtkomsten till chattrummet synkas direkt.
+- **Kvällspubliken rensas efter 24 timmar.** 24 timmar efter kvällens starttid (svensk tid) tar ett bakgrundsjobb bort all publik från kvällen. Åtkomsten till Kvällslista försvinner direkt och rensningen loggas (`kvall.publik_rensad`). Databasen tillåter rensningen bara för publik och bara efter tidpunkten, och publik kan inte läggas till på en kväll som rensats. Förare påverkas inte.
+- Platsinfon krypteras på fältnivå i databasen. Revisionsloggen sparar bara att ett utskick gjordes och vilken fördröjning som valdes, aldrig texten.
 - Sökning på registreringsnummer görs efter dekryptering i API:t och bara för den som får se numren.
 
 ## 8. Säkerhetstester som skrivs (krav för godkänd fas)

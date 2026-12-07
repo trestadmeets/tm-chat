@@ -4,10 +4,11 @@ import Link from 'next/link';
 import { ArrowLeft, Lock, Pencil, UserPlus } from 'lucide-react';
 import { EVENING_PART, EVENING_PARTICIPANT_STATUS, EVENING_STATUS } from '@tm/shared';
 import { useCan } from '@/lib/session';
-import { KEYS, longDate, useEvening, useListMutation, type EveningParticipant, type EveningPart, type EveningParticipantStatus, type EveningStatus, type ListPerson } from '@/lib/lists';
+import { KEYS, longDate, whenLabel, useEvening, useListMutation, type EveningParticipant, type EveningPart, type EveningParticipantStatus, type EveningStatus, type ListPerson } from '@/lib/lists';
 import { Avatar, Button, Dialog, Empty, ErrorBox } from '@/components/ui';
 import { ListShell, PersonPicker, RemoveButton, Select, Status } from '@/components/lists/parts';
 import { EveningDialog } from '@/components/lists/dialogs';
+import { EveningAnnouncements } from '@/components/lists/Announcements';
 
 export default function EveningPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -24,15 +25,18 @@ export default function EveningPage({ params }: { params: Promise<{ id: string }
   if (error || !data) return <ListShell><Empty>Kvällen finns inte, eller så har du inte tillgång till kvällslistan.</Empty></ListShell>;
   const { evening: e, participants } = data;
   const drivers = participants.filter((p) => p.part === 'forare');
-  const others = participants.filter((p) => p.part === 'deltagare');
+  const others = participants.filter((p) => p.part === 'publik');
 
   return (
     <ListShell>
       <Link href="/listor/kvallar" className="mb-4 inline-flex items-center gap-1.5 text-sm text-dampad hover:text-text"><ArrowLeft size={16} />Kvällslistan</Link>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm text-dampad first-letter:uppercase">{longDate(e.date)}</p>
+          <p className="text-sm text-dampad first-letter:uppercase">{longDate(e.date)}, kl. {e.startsAt}</p>
           <h1 className="rubrik mt-0.5 text-[1.6rem] leading-tight">{e.title}</h1>
+          <p className="mt-1 text-sm text-svag">
+            {e.audienceCleared ? 'Publiken har rensats från listan.' : `Publiken tas bort från listan ${whenLabel(e.clearsAt)}.`}
+          </p>
           {e.description ? <p className="mt-2 max-w-[65ch] whitespace-pre-wrap text-dampad">{e.description}</p> : null}
         </div>
         <div className="flex items-center gap-2">
@@ -61,12 +65,14 @@ export default function EveningPage({ params }: { params: Promise<{ id: string }
       </div>
       {participants.length === 0 ? <div className="mt-3"><Empty>Ingen är tillagd än.{manage ? ' Bara administratörer lägger till personer.' : ''}</Empty></div> : null}
       {drivers.length ? <Group title="Förare" rows={drivers} manage={manage} eveningId={id} run={run} /> : null}
-      {others.length ? <Group title="Deltagare" rows={others} manage={manage} eveningId={id} run={run} /> : null}
+      {others.length ? <Group title="Publik" rows={others} manage={manage} eveningId={id} run={run} /> : null}
+
+      {manage ? <EveningAnnouncements eveningId={id} open={e.status !== 'installd' && !e.audienceCleared} /> : null}
 
       {manage ? (
         <>
           <EveningDialog key={e.updatedAt} open={editing} onOpenChange={setEditing} evening={e} />
-          <AddParticipant open={adding} onOpenChange={setAdding} eveningId={id} exclude={participants.map((p) => p.userId)} />
+          <AddParticipant key={adding ? 'oppen' : 'stangd'} open={adding} onOpenChange={setAdding} eveningId={id} exclude={participants.map((p) => p.userId)} />
         </>
       ) : null}
     </ListShell>
@@ -107,7 +113,7 @@ function Group({ title, rows, manage, eveningId, run }: {
 
 function AddParticipant({ open, onOpenChange, eveningId, exclude }: { open: boolean; onOpenChange: (v: boolean) => void; eveningId: string; exclude: string[] }) {
   const mutate = useListMutation(KEYS.evenings);
-  const [part, setPart] = useState<EveningPart>('forare');
+  const [part, setPart] = useState<EveningPart>('publik');
   const [status, setStatus] = useState<EveningParticipantStatus>('anmald_av_admin');
   const [error, setError] = useState<unknown>(null);
   async function pick(p: ListPerson) {

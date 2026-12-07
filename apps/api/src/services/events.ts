@@ -35,6 +35,11 @@ export class EventBus {
     await this.pub.publish('broadcast', JSON.stringify({ type: 'list.changed', list }));
   }
 
+  /** Till alla inloggade: platsinfo har kommit eller släppts. Bara vilken lista – innehållet hämtas med egna behörigheter. */
+  async announcementChanged(list: 'forare' | 'kvall' | 'sasong') {
+    await this.pub.publish('broadcast', JSON.stringify({ type: 'announcement.changed', list }));
+  }
+
   async toUser(userId: string, event: UserEvent) {
     for (const fn of this.listeners) fn(userId, event);
     await this.pub.publish(`user:${userId}`, JSON.stringify(event));
