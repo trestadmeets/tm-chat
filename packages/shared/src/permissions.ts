@@ -16,9 +16,7 @@ export const PERMISSIONS = {
   'dm.send': { label: 'Skicka direktmeddelanden', category: 'grund', grantRank: 80, requiresVerification: true },
   'group.create_private': { label: 'Skapa privata gruppchattar', category: 'grund', grantRank: 80, requiresVerification: true },
 
-  // Förare och listor
-  'driver.self.view': { label: 'Se egen förarinformation', category: 'forare', grantRank: 80, requiresVerification: true },
-  'driver.registry.view': { label: 'Se förarregistret', category: 'forare', grantRank: 80, requiresVerification: true },
+  // Listor
   'evening.view': { label: 'Se kvällslistan', category: 'listor', grantRank: 80, requiresVerification: true },
   'season.view': { label: 'Se säsongslistan', category: 'listor', grantRank: 80, requiresVerification: true },
 
@@ -49,9 +47,6 @@ export const PERMISSIONS = {
   'group.manage': { label: 'Hantera gruppchattar', category: 'admin', grantRank: 100, requiresVerification: true },
   'evening.manage': { label: 'Hantera kvällslistan', category: 'admin', grantRank: 100, requiresVerification: true },
   'season.manage': { label: 'Hantera säsongslistan', category: 'admin', grantRank: 100, requiresVerification: true },
-  'driver.registry.manage': { label: 'Hantera förarregistret', category: 'admin', grantRank: 100, requiresVerification: true },
-  'driver.sensitive.read': { label: 'Se registreringsnummer och kontaktuppgifter', category: 'admin', grantRank: 100, requiresVerification: true },
-  'driver.notes.read': { label: 'Se interna föraranteckningar', category: 'admin', grantRank: 100, requiresVerification: true },
   'invitation.manage': { label: 'Hantera inbjudningar', category: 'admin', grantRank: 100, requiresVerification: true },
   'audit.view': { label: 'Se revisionsloggen', category: 'admin', grantRank: 100, requiresVerification: true },
   'stats.view': { label: 'Se statistik', category: 'admin', grantRank: 100, requiresVerification: true },
@@ -76,11 +71,10 @@ export const PERMISSION_KEYS = Object.keys(PERMISSIONS) as Permission[];
 export type RoleKey = 'bas' | 'forare' | 'kvallslista' | 'sasongslista' | 'moderator' | 'administrator' | 'superadmin';
 
 const ADMIN_CORE: Permission[] = [
-  'driver.registry.view', 'evening.view', 'season.view',
+  'evening.view', 'season.view',
   'moderation.reports.handle', 'moderation.messages.redact', 'moderation.warnings.manage', 'admin.panel.access', 'group.create_private', 'group.create_public',
   'user.view', 'user.manage', 'verification.manage', 'permission.override.manage',
   'channel.manage', 'group.manage', 'mention.everyone', 'poll.create', 'race.manage', 'evening.manage', 'season.manage',
-  'driver.registry.manage', 'driver.sensitive.read', 'driver.notes.read',
   'invitation.manage', 'audit.view', 'stats.view', 'settings.platform.manage',
   'competition.view', 'competition.manage', 'competition.payments', 'competition.results',
   'role.assign.forare', 'role.assign.kvallslista', 'role.assign.sasongslista', 'role.assign.moderator',
@@ -90,7 +84,7 @@ export const ROLES: Record<RoleKey, {
   name: string; rank: number; requiresVerification: boolean; assignPermission: Permission | null; permissions: Permission[];
 }> = {
   bas: { name: 'BAS', rank: 0, requiresVerification: false, assignPermission: null, permissions: ['profile.edit_own', 'dm.send'] },
-  forare: { name: 'FÖRARE', rank: 10, requiresVerification: true, assignPermission: 'role.assign.forare', permissions: ['driver.self.view', 'driver.registry.view', 'competition.view', 'competition.join'] },
+  forare: { name: 'FÖRARE', rank: 10, requiresVerification: true, assignPermission: 'role.assign.forare', permissions: ['competition.view', 'competition.join'] },
   kvallslista: { name: 'KVÄLLSLISTA', rank: 10, requiresVerification: true, assignPermission: 'role.assign.kvallslista', permissions: [] },
   sasongslista: { name: 'SÄSONGSLISTA', rank: 10, requiresVerification: true, assignPermission: 'role.assign.sasongslista', permissions: [] },
   moderator: { name: 'MODERATOR', rank: 50, requiresVerification: true, assignPermission: 'role.assign.moderator', permissions: ['moderation.reports.handle', 'moderation.messages.redact', 'moderation.warnings.manage', 'admin.panel.access'] },

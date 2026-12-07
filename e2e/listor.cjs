@@ -1,7 +1,7 @@
-// Fas 4: Kvällslistan, säsongslistan och förarregistret.
-// Admin skapar en kväll och en säsong, lägger till Erik och Sara, och lägger in Erik i förarregistret.
-// Erik ser förarregistret och sin egen förarprofil men kan inte ändra något, och inte kvällssidorna. Johan (bara BAS) ser inga listor.
-// Ändringar syns direkt hos andra. Registreringsnumret finns inte i klartext i databasen.
+// Fas 4: Kvällslistan och säsongslistan.
+// Admin skapar en kväll och en säsong och lägger till Erik och Sara. Erik ser inte listsidorna,
+// och Johan (bara BAS) ser inga listor. Ändringar syns direkt hos andra. Den interna anteckningen
+// finns inte i klartext i databasen.
 const crypto = require('node:crypto');
 const { chromium } = require('playwright');
 const postgres = require('postgres');
@@ -50,7 +50,6 @@ let pages = {};
 (async () => {
   const t = Date.now();
   const title = `Hamnkväll ${t}`;
-  const plate = `XYZ${String(t).slice(-3)}`;
   const browser = await chromium.launch();
   const db = postgres(env.DATABASE_ADMIN_URL.replace(/\/[^/]*$/, '/trestad_dev'), { max: 1, onnotice: () => {} });
   const [admin, erik, johan] = await Promise.all([login(browser, 'admin', true), login(browser, 'erik'), login(browser, 'johan')]);
@@ -95,7 +94,8 @@ let pages = {};
 
   // ── Kvällssidorna är för administratörer. KVÄLLSLISTA ger bara infokanalen (race hubben). ──
   await erik.goto(`${BASE}/listor`);
-  await erik.waitForURL(/\/listor\/forare/);
+  await erik.getByText('Du har inte tillgång till någon lista.', { exact: false }).waitFor();
+  if (await erik.getByRole('link', { name: 'Listor' }).count()) fail('Erik ser Listor i menyn');
   if (await erik.getByRole('link', { name: 'Kvällar' }).count()) fail('Erik ser fliken Kvällar');
   await erik.goto(eveningUrl);
   await erik.getByText('Kvällen finns inte, eller så har du inte tillgång till kvällslistan.').waitFor();
@@ -117,48 +117,13 @@ let pages = {};
   await admin.screenshot({ path: S + '03-sasong.png' });
   log('Admin skapar säsong, lägger till Erik, historiken visar det: OK');
 
-  // ── Förarregistret ──
-  await admin.goto(`${BASE}/listor/forare`);
-  await admin.getByRole('button', { name: 'Lägg till förare' }).click();
-  await admin.getByRole('dialog').getByPlaceholder('Sök på alias').fill('natt');
-  await admin.getByRole('dialog').getByRole('button', { name: /Nattugglan/ }).click();
-  await admin.getByLabel('Bilmärke').fill('Volvo');
-  await admin.getByLabel('Modell').fill('242');
-  await admin.getByLabel('Registreringsnummer (valfritt)').fill(plate);
-  await admin.getByLabel('Kontaktuppgifter (valfritt)').fill('070-000 00 00');
-  await admin.getByRole('button', { name: 'Lägg till förare', exact: true }).last().click();
-  await admin.getByRole('cell', { name: plate }).waitFor({ timeout: 15000 });
-  await admin.getByRole('link', { name: /Nattugglan/ }).click();
-  await admin.getByLabel('Ny anteckning').fill(`Bra förare ${t}`);
-  await admin.getByRole('button', { name: 'Spara anteckning' }).click();
-  await admin.getByText(`Bra förare ${t}`).waitFor();
-  await admin.screenshot({ path: S + '04-forare-admin.png' });
-
-  // Erik: sin egen profil med sitt registreringsnummer, men registret utan andras.
-  await erik.goto(`${BASE}/listor/forare`);
-  const mine = erik.getByRole('region', { name: 'Min förarprofil' });
-  await mine.getByText(plate).waitFor({ timeout: 15000 });
-  if (await erik.getByRole('columnheader', { name: /Reg/ }).count()) fail('Erik ser registreringsnummer i registret');
-  if (await erik.getByRole('button', { name: 'Lägg till förare' }).count()) fail('Erik kan lägga till förare');
-  await erik.getByRole('link', { name: /Nattugglan/ }).click();
-  await erik.waitForSelector('h1:has-text("Nattugglan")');
-  await erik.locator('header').getByText('Volvo 242').waitFor();
-  if (await erik.getByText(`Bra förare ${t}`).count()) fail('Erik ser interna anteckningar');
-  if (await erik.getByRole('button', { name: 'Ändra' }).count()) fail('Erik kan ändra sin profil');
-  await erik.goto(`${BASE}/listor/forare`);
-  await erik.getByRole('region', { name: 'Min förarprofil' }).getByText(plate).waitFor();
-  await erik.getByRole('table').waitFor();
-  await erik.screenshot({ path: S + '05-forare-erik.png' });
-  log('Erik ser sin profil, inte andras känsliga uppgifter eller anteckningar, och kan inte ändra: OK');
-
   // ── Databasen: ingen klartext ──
-  const dump = JSON.stringify(await db`SELECT reg_number_enc::text, contact_enc::text FROM driver_profiles`)
-    + JSON.stringify(await db`SELECT body_enc::text FROM driver_notes`) + JSON.stringify(await db`SELECT internal_note_enc::text FROM evenings`)
-    + JSON.stringify(await db`SELECT after::text FROM audit_log WHERE action LIKE 'forare.%' OR action LIKE 'kvall.%'`);
-  for (const s of [plate, '070-000', `Bra förare ${t}`, `Hemlig nyckelkod ${t}`]) {
+  const dump = JSON.stringify(await db`SELECT internal_note_enc::text FROM evenings`)
+    + JSON.stringify(await db`SELECT after::text FROM audit_log WHERE action LIKE 'kvall.%'`);
+  for (const s of [`Hemlig nyckelkod ${t}`]) {
     if (dump.includes(s) || dump.includes(Buffer.from(s).toString('hex'))) fail(`Klartext i databasen: ${s}`);
   }
-  log('Registreringsnummer, kontakt och anteckningar är krypterade i databasen: OK');
+  log('Den interna anteckningen är krypterad i databasen: OK');
 
   for (const p of [admin, erik, johan]) if (p.errors.length) log('Sidfel:', p.errors.slice(0, 3));
   await db.end();

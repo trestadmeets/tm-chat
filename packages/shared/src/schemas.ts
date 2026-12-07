@@ -49,7 +49,8 @@ export const loginBody = z.object({
 }).strict();
 
 export const registerBody = z.object({
-  invite: z.string().min(20).max(128),
+  /** Utan inbjudan om öppen registrering är påslagen. */
+  invite: z.string().min(20).max(128).optional(),
   username,
   displayName,
   email: z.string().trim().toLowerCase().email().max(254).optional(),
@@ -181,6 +182,9 @@ export const createCompetitionBody = z.object({
   buyIn: kronor,
   serviceFeePercent: feePercent,
   maxEntries: z.number().int().min(1).max(10000).nullable().optional(),
+  /** Tävlingens infokanal: även alla förare, och även publiken (Kvällslista och Säsongslista). */
+  infoToDrivers: z.boolean().default(false),
+  infoToPublic: z.boolean().default(false),
 }).strict();
 export const updateCompetitionBody = z.object({
   name: competitionName.optional(),
@@ -190,6 +194,8 @@ export const updateCompetitionBody = z.object({
   maxEntries: z.number().int().min(1).max(10000).nullable().optional(),
   status: z.enum(['oppen', 'stangd', 'avslutad']).optional(),
   format: competitionFormat.optional(),
+  infoToDrivers: z.boolean().optional(),
+  infoToPublic: z.boolean().optional(),
 }).strict();
 
 /** Registreringsnummer: bokstäver och siffror, mellanslag och bindestreck tas bort. */
@@ -243,7 +249,6 @@ export const EVENING_PART = { forare: 'Förare', deltagare: 'Deltagare' } as con
 export const EVENING_PARTICIPANT_STATUS = { anmald_av_admin: 'Anmäld', bekraftad: 'Bekräftad', reserv: 'Reserv', franvarande: 'Frånvarande' } as const;
 export const SEASON_STATUS = { kommande: 'Kommande', aktiv: 'Aktiv', avslutad: 'Avslutad' } as const;
 export const SEASON_PARTICIPANT_STATUS = { aktiv: 'Aktiv', inaktiv: 'Inaktiv' } as const;
-export const DRIVER_STATUS = { aktiv: 'Aktiv', vilande: 'Vilande', avstangd: 'Avstängd' } as const;
 
 const keys = <T extends Record<string, string>>(o: T) => Object.keys(o) as [keyof T & string, ...(keyof T & string)[]];
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Ange datum som ÅÅÅÅ-MM-DD')
@@ -301,25 +306,6 @@ export const addSeasonParticipantBody = z.object({
 export const updateSeasonParticipantBody = z.object({
   status: z.enum(keys(SEASON_PARTICIPANT_STATUS)).optional(), note: optText(300),
 }).strict();
-
-export const driverQuery = z.object({ q: z.string().trim().max(64).optional(), status: z.enum(keys(DRIVER_STATUS)).optional() }).strict();
-const plate = z.string().transform(normalizePlate).pipe(z.string().regex(/^[A-ZÅÄÖ0-9]{2,10}$/, 'Ange registreringsnumret med bokstäver och siffror'));
-export const createDriverBody = z.object({
-  userId: z.uuid(),
-  vehicle: z.string().trim().min(1, 'Ange bilmärke').max(60),
-  vehicleModel: z.string().trim().min(1, 'Ange modell').max(60),
-  regNumber: plate.nullable().optional(),
-  contact: optText(200),
-  status: z.enum(keys(DRIVER_STATUS)).default('aktiv'),
-}).strict();
-export const updateDriverBody = z.object({
-  vehicle: z.string().trim().min(1).max(60).optional(),
-  vehicleModel: z.string().trim().min(1).max(60).optional(),
-  regNumber: plate.nullable().optional(),
-  contact: optText(200),
-  status: z.enum(keys(DRIVER_STATUS)).optional(),
-}).strict();
-export const driverNoteBody = z.object({ body: z.string().trim().min(1, 'Skriv något').max(2000) }).strict();
 
 // ─────────── Race hub ───────────
 /** Bara riktiga Google Maps-länkar, över https. Inga andra adresser kan smygas in som "karta". */

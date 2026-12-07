@@ -1,8 +1,8 @@
 'use client';
 import { use, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Car, Pencil, UserPlus } from 'lucide-react';
-import { DRIVER_STATUS, SEASON_PARTICIPANT_STATUS, SEASON_STATUS } from '@tm/shared';
+import { ArrowLeft, Pencil, UserPlus } from 'lucide-react';
+import { SEASON_PARTICIPANT_STATUS, SEASON_STATUS } from '@tm/shared';
 import { useCan } from '@/lib/session';
 import { KEYS, shortDate, useListMutation, useSeason, useSeasonHistory, type HistoryRow, type ListPerson, type SeasonStatus } from '@/lib/lists';
 import { Avatar, Button, Dialog, Empty, ErrorBox, cx } from '@/components/ui';
@@ -67,13 +67,8 @@ export default function SeasonPage({ params }: { params: Promise<{ id: string }>
             <li key={p.userId} className={cx('flex flex-wrap items-center gap-3 px-3 py-2.5', p.status === 'inaktiv' && 'text-dampad')}>
               <Avatar name={p.alias} size={30} />
               <div className="min-w-0 flex-1">
-                {p.driver ? (
-                  <Link href={`/listor/forare/${p.userId}`} className="truncate font-medium hover:underline">{p.alias}</Link>
-                ) : <p className="truncate font-medium">{p.alias}</p>}
-                <p className="flex flex-wrap items-center gap-x-3 text-sm text-dampad">
-                  {p.driver ? <span className="inline-flex items-center gap-1"><Car size={13} aria-hidden />{p.driver.car}{p.driver.status !== 'aktiv' ? ` (${DRIVER_STATUS[p.driver.status].toLowerCase()})` : ''}</span> : null}
-                  {p.note ? <span className="truncate">{p.note}</span> : null}
-                </p>
+                <p className="truncate font-medium">{p.alias}</p>
+                {p.note ? <p className="truncate text-sm text-dampad">{p.note}</p> : null}
               </div>
               {manage ? (
                 <div className="flex items-center gap-2">

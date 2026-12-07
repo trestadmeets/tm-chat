@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
-  addEveningParticipantBody, addSeasonParticipantBody, createDriverBody, createEveningBody, createSeasonBody, driverNoteBody,
-  driverQuery, eveningQuery, listPeopleQuery, seasonQuery, updateDriverBody, updateEveningBody, updateEveningParticipantBody,
+  addEveningParticipantBody, addSeasonParticipantBody, createEveningBody, createSeasonBody,
+  eveningQuery, listPeopleQuery, seasonQuery, updateEveningBody, updateEveningParticipantBody,
   updateSeasonBody, updateSeasonParticipantBody, type Permission,
 } from '@tm/shared';
 import { parse } from '../validate';
@@ -11,10 +11,10 @@ import { requireAuth } from '../plugins/auth';
 import { likePattern, uuidParam } from '../services/admin';
 import { audit } from '../services/audit';
 
-type List = 'kvallar' | 'sasonger' | 'forare';
+type List = 'kvallar' | 'sasonger';
 
 /**
- * Fas 4: Kvällslistan, säsongslistan och förarregistret.
+ * Fas 4: Kvällslistan och säsongslistan.
  *
  * Bara administratörer skriver. Ingen kan lägga till, ändra eller ta bort sig själv – det
  * kontrolleras i databasen, som också kräver att API:t säger vem som gör ändringen (tm.actor).
@@ -44,14 +44,13 @@ export default async function listRoutes(app: FastifyInstance) {
 
   // ─────────── Personer att lägga till (bara för den som hanterar en lista) ───────────
   app.get('/people', { config: { access: 'verified' } }, async (req) => {
-    if (!has(req, 'evening.manage') && !has(req, 'season.manage') && !has(req, 'driver.registry.manage')) throw forbidden();
+    if (!has(req, 'evening.manage') && !has(req, 'season.manage')) throw forbidden();
     const { session } = requireAuth(req);
     const q = parse(listPeopleQuery, req.query);
     const pattern = q.q ? likePattern(q.q) : '%';
-    const rows = await sql<{ id: string; alias: string; isDriver: boolean; hasProfile: boolean }[]>`
+    const rows = await sql<{ id: string; alias: string; isDriver: boolean }[]>`
       SELECT u.id, p.display_name AS alias,
-             EXISTS (SELECT 1 FROM effective_roles(u.id) er WHERE er.key = 'forare') AS is_driver,
-             EXISTS (SELECT 1 FROM driver_profiles d WHERE d.user_id = u.id) AS has_profile
+             EXISTS (SELECT 1 FROM effective_roles(u.id) er WHERE er.key = 'forare') AS is_driver
       FROM users u JOIN user_profiles p ON p.user_id = u.id
       WHERE user_is_verified(u.id) AND u.id <> ${session.userId} AND p.display_name ILIKE ${pattern}
       ORDER BY p.display_name LIMIT 20`;
@@ -89,18 +88,15 @@ export default async function listRoutes(app: FastifyInstance) {
     const [e] = await eveningSelect(sql`e.id = ${id}`);
     if (!e) throw notFound('Kvällen hittades inte');
     const manage = has(req, 'evening.manage');
-    const seeCars = has(req, 'driver.registry.view');
-    const parts = await sql<{ userId: string; alias: string; part: string; status: string; note: string | null; addedAt: Date; vehicle: string | null; vehicleModel: string | null }[]>`
-      SELECT ep.user_id, p.display_name AS alias, ep.part, ep.status, ep.note, ep.added_at, d.vehicle, d.vehicle_model
+    const parts = await sql<{ userId: string; alias: string; part: string; status: string; note: string | null; addedAt: Date }[]>`
+      SELECT ep.user_id, p.display_name AS alias, ep.part, ep.status, ep.note, ep.added_at
       FROM evening_participants ep JOIN user_profiles p ON p.user_id = ep.user_id
-      LEFT JOIN driver_profiles d ON d.user_id = ep.user_id
       WHERE ep.evening_id = ${id} ORDER BY ep.part, p.display_name`;
     return {
       evening: eveningView(req, e),
       participants: parts.map((x) => ({
         userId: x.userId, alias: x.alias, part: x.part, status: x.status, addedAt: x.addedAt,
         ...(manage ? { note: x.note } : {}),
-        ...(seeCars && x.vehicle ? { car: `${x.vehicle} ${x.vehicleModel}` } : {}),
       })),
     };
   });
@@ -206,19 +202,15 @@ export default async function listRoutes(app: FastifyInstance) {
     const [s] = await seasonSelect(sql`s.id = ${id}`);
     if (!s) throw notFound('Säsongen hittades inte');
     const manage = has(req, 'season.manage');
-    const seeCars = has(req, 'driver.registry.view');
-    const parts = await sql<{ userId: string; alias: string; status: string; note: string | null; addedAt: Date; vehicle: string | null; vehicleModel: string | null; driverStatus: string | null }[]>`
-      SELECT sp.user_id, p.display_name AS alias, sp.status, sp.note, sp.added_at, d.vehicle, d.vehicle_model, d.status AS driver_status
+    const parts = await sql<{ userId: string; alias: string; status: string; note: string | null; addedAt: Date }[]>`
+      SELECT sp.user_id, p.display_name AS alias, sp.status, sp.note, sp.added_at
       FROM season_participants sp JOIN user_profiles p ON p.user_id = sp.user_id
-      LEFT JOIN driver_profiles d ON d.user_id = sp.user_id
       WHERE sp.season_id = ${id} ORDER BY sp.status, p.display_name`;
     return {
       season: s,
       participants: parts.map((x) => ({
         userId: x.userId, alias: x.alias, status: x.status, addedAt: x.addedAt,
         ...(manage ? { note: x.note } : {}),
-        // Koppling till förarregistret, för den som får se det.
-        ...(seeCars && x.vehicle ? { driver: { car: `${x.vehicle} ${x.vehicleModel}`, status: x.driverStatus } } : {}),
       })),
     };
   });
@@ -309,103 +301,6 @@ export default async function listRoutes(app: FastifyInstance) {
       await log(tx, req, 'sasong.deltagare_borttagen', 'season', id, {}, userId);
     });
     void changed('sasonger');
-    return { ok: true };
-  });
-
-  // ═══════════════════════ Förarregistret ═══════════════════════
-  interface DriverRow {
-    userId: string; alias: string; vehicle: string; vehicleModel: string; regNumberEnc: Buffer | null; contactEnc: Buffer | null;
-    status: string; updatedAt: Date;
-  }
-  const driverSelect = (where: ReturnType<typeof sql>) => sql<DriverRow[]>`
-    SELECT d.user_id, p.display_name AS alias, d.vehicle, d.vehicle_model, d.reg_number_enc, d.contact_enc, d.status, d.updated_at
-    FROM driver_profiles d JOIN user_profiles p ON p.user_id = d.user_id
-    WHERE ${where} ORDER BY p.display_name`;
-  const driverView = (d: DriverRow, sensitive: boolean) => ({
-    userId: d.userId, alias: d.alias, vehicle: d.vehicle, vehicleModel: d.vehicleModel, status: d.status, updatedAt: d.updatedAt,
-    ...(sensitive ? { regNumber: dec(d.regNumberEnc), contact: dec(d.contactEnc) } : {}),
-  });
-
-  app.get('/drivers', { config: { access: { permission: 'driver.registry.view' } } }, async (req) => {
-    const q = parse(driverQuery, req.query);
-    const sensitive = has(req, 'driver.sensitive.read');
-    const rows = await driverSelect(sql`(${q.status ?? null}::text IS NULL OR d.status = ${q.status ?? null})`);
-    let list = rows.map((d) => driverView(d, sensitive));
-    if (q.q) {
-      // Registreringsnumren är krypterade, så sökningen görs här efter dekryptering – och bara för den som får se dem.
-      const needle = q.q.toLocaleLowerCase('sv');
-      const plate = needle.replace(/[\s-]/g, '');
-      list = list.filter((d) => [d.alias, d.vehicle, d.vehicleModel, `${d.vehicle} ${d.vehicleModel}`].some((v) => v.toLocaleLowerCase('sv').includes(needle))
-        || (sensitive && 'regNumber' in d && d.regNumber?.toLocaleLowerCase('sv').includes(plate)));
-    }
-    return { drivers: list };
-  });
-
-  /** Min egen förarprofil, med mina egna uppgifter. Bara läsning – föraren ändrar inget själv. */
-  app.get('/drivers/me', { config: { access: { permission: 'driver.self.view' } } }, async (req) => {
-    const { session } = requireAuth(req);
-    const [d] = await driverSelect(sql`d.user_id = ${session.userId}`);
-    return { driver: d ? driverView(d, true) : null };
-  });
-
-  app.get('/drivers/:userId', { config: { access: { permission: 'driver.registry.view' } } }, async (req) => {
-    const userId = uuidParam((req.params as { userId: string }).userId);
-    const [d] = await driverSelect(sql`d.user_id = ${userId}`);
-    if (!d) throw notFound('Föraren finns inte i registret');
-    const notes = has(req, 'driver.notes.read')
-      ? (await sql<{ id: number; bodyEnc: Buffer; createdAt: Date; author: string }[]>`
-          SELECT n.id, n.body_enc, n.created_at, p.display_name AS author
-          FROM driver_notes n JOIN user_profiles p ON p.user_id = n.author_id
-          WHERE n.driver_id = ${userId} ORDER BY n.created_at DESC`).map((n) => ({ id: n.id, body: cipher.decrypt(n.bodyEnc), createdAt: n.createdAt, author: n.author }))
-      : undefined;
-    const [stats] = await sql<{ evenings: number; seasons: number }[]>`
-      SELECT (SELECT count(*)::int FROM evening_participants WHERE user_id = ${userId}) AS evenings,
-             (SELECT count(*)::int FROM season_participants WHERE user_id = ${userId} AND status = 'aktiv') AS seasons`;
-    return { driver: driverView(d, has(req, 'driver.sensitive.read')), notes, stats };
-  });
-
-  app.post('/drivers', { config: { access: { permission: 'driver.registry.manage' } } }, async (req, reply) => {
-    const b = parse(createDriverBody, req.body);
-    await asActor(req, async (tx, actor) => {
-      await tx`INSERT INTO driver_profiles (user_id, vehicle, vehicle_model, reg_number_enc, contact_enc, status, created_by, updated_by)
-        VALUES (${b.userId}, ${b.vehicle}, ${b.vehicleModel}, ${enc(b.regNumber) ?? null}, ${enc(b.contact) ?? null}, ${b.status}, ${actor}, ${actor})`;
-      // Känsliga värden loggas aldrig, bara att de finns.
-      await log(tx, req, 'forare.profil_skapad', 'driver', b.userId, { fields: fields(b), status: b.status }, b.userId);
-    });
-    void changed('forare');
-    reply.code(201);
-    return { ok: true };
-  });
-
-  app.patch('/drivers/:userId', { config: { access: { permission: 'driver.registry.manage' } } }, async (req) => {
-    const userId = uuidParam((req.params as { userId: string }).userId);
-    const b = parse(updateDriverBody, req.body);
-    await asActor(req, async (tx, actor) => {
-      const r = await tx`UPDATE driver_profiles SET
-          vehicle = coalesce(${b.vehicle ?? null}, vehicle),
-          vehicle_model = coalesce(${b.vehicleModel ?? null}, vehicle_model),
-          reg_number_enc = CASE WHEN ${b.regNumber !== undefined} THEN ${enc(b.regNumber) ?? null}::bytea ELSE reg_number_enc END,
-          contact_enc = CASE WHEN ${b.contact !== undefined} THEN ${enc(b.contact) ?? null}::bytea ELSE contact_enc END,
-          status = coalesce(${b.status ?? null}, status),
-          updated_by = ${actor}
-        WHERE user_id = ${userId} RETURNING 1`;
-      if (!r.length) throw notFound('Föraren finns inte i registret');
-      await log(tx, req, 'forare.profil_andrad', 'driver', userId, { fields: fields(b), ...(b.status ? { status: b.status } : {}) }, userId);
-    });
-    void changed('forare');
-    return { ok: true };
-  });
-
-  app.post('/drivers/:userId/notes', { config: { access: { permission: 'driver.registry.manage' } } }, async (req, reply) => {
-    if (!has(req, 'driver.notes.read')) throw forbidden();
-    const userId = uuidParam((req.params as { userId: string }).userId);
-    const b = parse(driverNoteBody, req.body);
-    await asActor(req, async (tx, actor) => {
-      const [n] = await tx<{ id: number }[]>`INSERT INTO driver_notes (driver_id, author_id, body_enc) VALUES (${userId}, ${actor}, ${cipher.encrypt(b.body)}) RETURNING id`;
-      await log(tx, req, 'forare.anteckning', 'driver', userId, { noteId: n!.id }, userId);
-    });
-    void changed('forare');
-    reply.code(201);
     return { ok: true };
   });
 }

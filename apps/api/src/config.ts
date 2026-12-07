@@ -19,6 +19,9 @@ const schema = z.object({
   // ENDAST FÖR LOKAL TESTNING: snabbinloggning som valfritt testkonto, utan lösenord och tvåsteg.
   // Fungerar bara med NODE_ENV=development och vägrar starta med en https-adress (dvs. en riktig server).
   DEV_SNABBINLOGGNING: z.enum(['på', 'av']).default('av'),
+  // Vem som helst kan skapa ett konto utan inbjudan. Kontot ser ingenting förrän en administratör
+  // har verifierat personen fysiskt. Sätt till av för att bara tillåta inbjudningar.
+  OPPEN_REGISTRERING: z.enum(['på', 'av']).default('på'),
 });
 
 export type Config = z.infer<typeof schema> & { isProd: boolean; cookieName: string; secureCookies: boolean };

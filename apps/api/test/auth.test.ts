@@ -195,3 +195,36 @@ describe('Verifieringsflödet i adminpanelen', () => {
     expect(r.stats.totalUsers).toBeGreaterThan(5);
   });
 });
+
+describe('Registrering utan inbjudan', () => {
+  it('vem som helst kan skapa ett konto, men det ser ingenting förrän det är verifierat', async () => {
+    expect((await call(ctx, null, 'GET', '/auth/registration')).json()).toEqual({ open: true });
+    const res = await call(ctx, null, 'POST', '/auth/register', { username: 'oppen_ny', displayName: 'Nattfjärilen', password: 'mitt-langa-losenord' });
+    expect(res.statusCode, res.body).toBe(201);
+    const me = await authFromLogin(res);
+    const s = (await call(ctx, me, 'GET', '/auth/session')).json();
+    expect(s.roles).toEqual(['bas']);
+    expect(s.permissions).toEqual([]);
+    expect(s.verification).toBe('ej_verifierad');
+    expect((await call(ctx, me, 'GET', '/channels')).statusCode).toBe(403);
+    expect((await call(ctx, me, 'GET', '/competitions')).statusCode).toBe(403);
+    const [log] = await ctx.sql<{ action: string }[]>`SELECT action FROM audit_log WHERE target_user_id = ${me.userId}`;
+    expect(log!.action).toBe('konto.registrerat_oppet');
+    // Upptaget användarnamn.
+    expect((await call(ctx, null, 'POST', '/auth/register', { username: 'oppen_ny', displayName: 'Nattfjärilen2', password: 'mitt-langa-losenord' })).statusCode).toBe(409);
+  });
+
+  it('går att stänga av: då krävs en inbjudan', async () => {
+    const cfg = ctx.deps.config as { OPPEN_REGISTRERING: string };
+    cfg.OPPEN_REGISTRERING = 'av';
+    try {
+      expect((await call(ctx, null, 'GET', '/auth/registration')).json()).toEqual({ open: false });
+      const r = await call(ctx, null, 'POST', '/auth/register', { username: 'stangd_ny', displayName: 'Dimman', password: 'mitt-langa-losenord' });
+      expect(r.statusCode).toBe(400);
+      const code = await createInvite(ctx);
+      expect((await call(ctx, null, 'POST', '/auth/register', { invite: code, username: 'stangd_ny', displayName: 'Dimman', password: 'mitt-langa-losenord' })).statusCode).toBe(201);
+    } finally {
+      cfg.OPPEN_REGISTRERING = 'på';
+    }
+  });
+});

@@ -102,7 +102,7 @@ När en roll återkallas sker följande i ordning:
 ## 6. Verifieringsflöde (endast administratör)
 
 ```
-Registrering via inbjudan ──► BAS + status "ej_verifierad"  (appen visar bara väntevyn + QR-kod)
+Registrering ──► BAS + status "ej_verifierad"  (appen visar bara väntevyn + QR-kod)
                                         │  (admin träffar personen fysiskt)
                                         ▼
        Adminpanel → Verifieringar → [Skanna QR-kod] eller öppna användaren
@@ -114,6 +114,8 @@ Registrering via inbjudan ──► BAS + status "ej_verifierad"  (appen visar b
          ☐ FÖRARE   ☐ KVÄLLSLISTA   ☐ SÄSONGSLISTA   ☐ MODERATOR
        Varje ändring: bekräftelsedialog + valfri intern anteckning → revisionslogg
 ```
+
+**Registrering.** Vem som helst kan skapa ett konto från inloggningssidan, utan inbjudan. Kontot får bara BAS och ser ingenting förrän en administratör har verifierat personen fysiskt: inga kanaler, inga tävlingar, ingen meny. Varje sådant konto loggas som `konto.registrerat_oppet`. Med `OPPEN_REGISTRERING=av` krävs en inbjudan, som förut. Inbjudningar fungerar i båda lägena.
 
 **QR-koden** identifierar bara personen. Den är signerad av servern, gäller i fem minuter (en gammal skärmbild fungerar inte) och kan bara slås upp av den som har behörigheten `verification.manage`. Skanningen ändrar ingenting och loggas i revisionsloggen. Administratören kontrollerar sedan personen på plats och trycker på Verifiera person. Det är ingen ansökan: användaren kan inte skicka något med koden.
 
@@ -160,6 +162,23 @@ Reglerna ligger i databasen (triggern `competition_entry_rules`), inte bara i AP
 
 Det finns ingen ansökan om förarrollen här: den som inte är förare ser inga tävlingar alls.
 
+### Tävlingens infokanal
+
+Varje tävling får en egen kanal under kategorin TÄVLINGAR. Den skapas av databasen när tävlingen skapas och heter som tävlingen. Bara administratörer skriver där.
+
+| Vem läser | När |
+|---|---|
+| Förare som har betalat sin plats | Alltid, från det att betalningen godkänns |
+| Alla med rollen FÖRARE | Om administratören kryssar i **Skicka även till alla förare** |
+| KVÄLLSLISTA och SÄSONGSLISTA (publiken) | Om administratören kryssar i **Skicka även till publiken** |
+| ADMINISTRATÖR och SUPERADMIN | Alltid, och de skriver |
+| MODERATOR | Aldrig. Moderatorer sköter de allmänna kanalerna. |
+
+- Vilka roller som får läsa räknas fram av triggern `competition_channel_sync` ur tävlingens två kryssrutor. Rollåtkomsten ändras alltså bara genom tävlingen, och ändringen loggas som `tavling.andrad`.
+- Betalda förare får läsrätt i `user_channel_access`, samma funktion som styr kanallistan och medlemskapet i det krypterade rummet. En reservation räcker inte.
+- Kanalen kan inte flyttas till en annan tävling (triggern `channel_competition_immutable`).
+- När en betalning godkänns eller en kryssruta ändras synkas chattrummet direkt: nya läsare bjuds in, och de som inte längre får läsa tas bort ur rummet.
+
 ### Skrivskyddade kanaler och pingar
 
 - I **Förarlista**, **Intern information**, **Kvällslista** och **Säsongslista** skriver bara administratörer. Förare, kvällslistan och säsongslistan läser. Kanalerna heter som listorna: Förarlista, Kvällslista och Säsongslista. Skrivrätten styrs av rummens behörighetsnivåer i Synapse, så ett skrivförsök från någon annan nekas av servern, oavsett app.
@@ -191,20 +210,18 @@ Det finns ingen ansökan om förarrollen här: den som inte är förare ser inga
 |---|---|---|---|---|---|---|---|
 | Se kvällslistan (`evening.view`) | | | | | | ✓ | ✓ |
 | Se säsongslistan (`season.view`) | | | | | | ✓ | ✓ |
-| Se förarregistret (`driver.registry.view`): alias, bil, status | | ✓ | | | | ✓ | ✓ |
-| Se sin egen förarprofil, med eget reg.nr och kontakt (`driver.self.view`) | | ✓ | | | | | |
-| Se andras reg.nr och kontaktuppgifter (`driver.sensitive.read`) | | | | | | ✓ | ✓ |
-| Se interna anteckningar (`driver.notes.read`, interna kvällsanteckningar med `evening.manage`) | | | | | | ✓ | ✓ |
-| Skapa och ändra kvällar, säsonger, förare och deltagare (`*.manage`) | | | | | | ✓ | ✓ |
+| Se interna kvällsanteckningar (`evening.manage`) | | | | | | ✓ | ✓ |
+| Skapa och ändra kvällar, säsonger och deltagare (`*.manage`) | | | | | | ✓ | ✓ |
 
-- **Ingen kan lägga till, ändra eller ta bort sig själv** på en lista eller i förarregistret. Det gäller även administratörer: en annan administratör måste göra det. Databasen stoppar det (CHECK `added_by <> user_id` och triggers), inte bara API:t.
+Förarregistret är borttaget (migrering 0015). Bilen anges i stället vid anmälan till en tävling.
+
+- **Ingen kan lägga till, ändra eller ta bort sig själv** på en lista. Det gäller även administratörer: en annan administratör måste göra det. Databasen stoppar det (CHECK `added_by <> user_id` och triggers), inte bara API:t.
 - **Databasen vet vem som gör ändringen.** API:t sätter `tm.actor` i transaktionen. Saknas den, eller stämmer den inte med `added_by`/`updated_by`, stoppas ändringen. Avsändaren måste ha hanteringsbehörigheten.
-- Bara aktiva, fysiskt verifierade personer kan stå på en lista. Förare på en kväll, och i förarregistret, måste ha rollen FÖRARE.
+- Bara aktiva, fysiskt verifierade personer kan stå på en lista. Förare på en kväll måste ha rollen FÖRARE.
 - Det finns inga routes för att anmäla sig, ansöka eller begära plats. Alla skrivande routes kräver en `*.manage`-behörighet (testat).
-- **Fältkryptering:** registreringsnummer, kontaktuppgifter, föraranteckningar och kvällarnas interna anteckningar krypteras med AES-256-GCM innan de sparas. Nyckeln finns utanför databasen. Revisionsloggen sparar bara *vilka* fält som ändrades, aldrig värdena.
-- Föraranteckningar och listor kan inte raderas (trigger och saknad DELETE-rätt). Deltagare kan tas bort; det loggas.
+- **Fältkryptering:** kvällarnas interna anteckningar krypteras med AES-256-GCM innan de sparas. Nyckeln finns utanför databasen. Revisionsloggen sparar bara *vilka* fält som ändrades, aldrig värdena.
+- Listor kan inte raderas (trigger och saknad DELETE-rätt). Deltagare kan tas bort; det loggas.
 - Säsongens historik visas ur revisionsloggen, som inte kan ändras.
-- Sökning på registreringsnummer görs efter dekryptering i API:t och bara för den som får se numren.
 
 ### Race hub
 

@@ -16,6 +16,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'behorighet.undantag_satt': 'Individuell behörighet satt',
   'behorighet.undantag_borttaget': 'Individuell behörighet borttagen',
   'konto.registrerat': 'Konto registrerat via inbjudan',
+  'konto.registrerat_oppet': 'Konto registrerat utan inbjudan',
   'konto.skapat_av_admin': 'Konto skapat av administratör',
   'konto.uppgifter_andrade': 'Kontouppgifter ändrade',
   'konto.inaktiverat': 'Konto inaktiverat',

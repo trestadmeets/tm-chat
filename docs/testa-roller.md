@@ -57,6 +57,12 @@ Alla har lösenordet `utveckling-1234` om du vill logga in på vanligt sätt.
 - [ ] Logga in som `johan`. Du ska se de allmänna kanalerna men inte Förarlista, Kvällslista, Säsongslista eller adminpanelen.
 - [ ] Som `johan`, `erik` och `ali`: det ska inte finnas något sätt att skapa en grupp eller kanal. Direktmeddelanden kan alla starta, men mottagaren måste godkänna dem.
 
+### Skapa ett nytt konto
+
+- [ ] Logga ut (eller öppna ett privat fönster) och klicka **Skapa konto** under inloggningen. Ingen inbjudan behövs.
+- [ ] Det nya kontot ser bara väntevyn med sin QR-kod, precis som `nils`.
+- [ ] Som `chef`: Adminpanelen → Verifieringar. Det nya kontot står under Ej verifierade. Verifiera det, så ser det de allmänna kanalerna.
+
 ### Krypterad chatt
 
 - [ ] Första gången ett konto öppnar en kanal skapar det en återställningsnyckel. Spara den om du vill kunna logga in på samma konto i en annan webbläsare.
@@ -81,6 +87,16 @@ Du behöver två fönster: `chef` (crew) i det ena och `erik` (förare) i det an
 - [ ] Under QR-koden finns **Visa koden som text**. Klicka **Kopiera**.
 - [ ] `chef`: Adminpanelen → Tävlingar → **Skanna betalning**. Kameran behövs inte: klistra in koden under **Eller klistra in koden** och klicka **Sök upp**. Godkänn betalningen.
 - [ ] `erik` ser direkt att platsen är betald, och potten ökar.
+
+### Tävlingens infokanal
+
+Varje tävling har en egen kanal under **TÄVLINGAR** i chatten, med samma namn som tävlingen. Bara administratörer skriver där.
+
+- [ ] När `chef` har godkänt Eriks betalning finns knappen **Tävlingens infokanal** på tävlingssidan hos `erik`, och kanalen syns i hans kanallista.
+- [ ] `chef` skriver i kanalen. `erik` läser, men kan inte skriva.
+- [ ] `sara` (förare utan betald plats) och `kalle` (publik) ser inte kanalen.
+- [ ] `chef`: Adminpanelen → Tävlingar → tävlingen → **Ändra**. Kryssa i **Skicka även till alla förare**: nu ser `sara` kanalen. Kryssa i **Skicka även till publiken**: nu ser `kalle` och `stina` den. Kryssa ur igen så försvinner den för dem.
+- [ ] `ali` (moderator) ser aldrig tävlingskanalerna.
 
 På plats skannar crew förarens skärm med mobilens kamera. Inklistringen finns för när kameran inte fungerar. Den personliga QR-koden för verifiering (`maja`, `nils`) har också **Visa koden som text**.
 

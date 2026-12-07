@@ -10,6 +10,7 @@ export interface Stats { paid: number; potOre: number; reserved?: number; denied
 export interface Competition {
   id: string; name: string; description: string | null; status: CompetitionStatus; format: CompetitionFormat; createdAt: string;
   buyInOre: number; serviceFeePercent: number; maxEntries: number | null; spotsLeft: number | null; stats: Stats;
+  infoToDrivers: boolean; infoToPublic: boolean;
 }
 export type EntryStatus = 'reserverad' | 'betald' | 'nekad' | 'utgangen' | 'avbokad';
 export interface Entry {
@@ -54,7 +55,7 @@ export function useCompetitions() {
 export function useCompetition(id: string) {
   return useQuery({
     queryKey: competitionKey(id),
-    queryFn: () => api<{ competition: Competition; myEntry: Entry | null }>(`/competitions/${id}`),
+    queryFn: () => api<{ competition: Competition; myEntry: Entry | null; channelId: string | null }>(`/competitions/${id}`),
   });
 }
 

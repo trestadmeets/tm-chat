@@ -82,7 +82,7 @@ Kravet på riktig end-to-end-kryptering styr hela arkitekturen. Tre etablerade a
 |---|---|
 | Konton, inbjudningar, sessioner, 2FA | Trestad API |
 | Roller, behörigheter, verifiering | Trestad API (enda källan till sanning) |
-| Kvällslista, säsongslista, förarregister | Trestad API (strukturerad data, inte chatt) |
+| Kvällslista, säsongslista | Trestad API (strukturerad data, inte chatt) |
 | Kanalstruktur, kategorier, kanalbehörigheter | Trestad API, som synkroniserar Matrix-rum |
 | Meddelanden, reaktioner, svar, redigering, fästning, "skriver…", olästa | Matrix (krypterat i klienten) |
 | Revisionslogg, säkerhetslogg, statistik | Trestad API |

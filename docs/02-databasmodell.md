@@ -68,15 +68,15 @@ Status `vantar_fysisk_verifiering` kan **bara sättas av en administratör**, ti
 
 DM-rum registreras bara med metadata (deltagare och Matrix-rums-id) för att kunna stänga åtkomst. Inget innehåll lagras.
 
-### Listor och förarregister
+### Listor
+Förarregistret (`driver_profiles`, `driver_notes`) togs bort i migrering 0015. Bilen anges vid anmälan till en tävling (`competition_entries`).
+
 | Tabell | Innehåll |
 |---|---|
-| `driver_profiles` | user_id (1:1), fordon, modell, `reg_number_enc`, `contact_enc` (krypterade i vila med applikationsnyckel), status (`aktiv`, `vilande`, `avstangd`), uppdaterad av |
-| `driver_notes` | Interna anteckningar, author_id, synliga endast med `driver.notes.read` |
 | `evenings` | Datum, titel, beskrivning, status (`planerad`, `bekraftad`, `genomford`, `installd`), created_by |
 | `evening_participants` | evening_id, user_id, roll i kvällen (förare eller deltagare), status (`anmald_av_admin`, `bekraftad`, `reserv`, `fravarande`), added_by, added_at, note. Constraint/trigger: `added_by <> user_id`. |
 | `seasons` | Namn, start, slut, status (`kommande`, `aktiv`, `avslutad`) |
-| `season_participants` | season_id, user_id, status (`aktiv`, `inaktiv`), added_by, added_at, note, kopplad förarprofil |
+| `season_participants` | season_id, user_id, status (`aktiv`, `inaktiv`), added_by, added_at, note |
 
 **Skillnad mellan behörighet och listpost:** Rollen `KVÄLLSLISTA` eller `SÄSONGSLISTA` i `user_roles` är själva listposten för behörigheten. `KVÄLLSLISTA` har `expires_at` 24 timmar efter tilldelningen och tas sedan bort automatiskt. Den innehåller användare, tilldelande administratör, datum, status och anteckning, precis som kravet anger. `evening_participants` och `season_participants` anger vem som deltar i en specifik kväll eller säsong. Båda hanteras bara av administratörer.
 

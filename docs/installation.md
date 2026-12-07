@@ -98,6 +98,7 @@ pnpm --filter @tm/e2e omrostning
 pnpm --filter @tm/e2e listor
 pnpm --filter @tm/e2e racehub
 pnpm --filter @tm/e2e forfragan
+pnpm --filter @tm/e2e registrering
 ```
 
 QR-testet startar Chromium med en låtsaskamera som får en bild av den andra enhetens QR-kod.

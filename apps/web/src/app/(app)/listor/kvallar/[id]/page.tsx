@@ -87,7 +87,7 @@ function Group({ title, rows, manage, eveningId, run }: {
             <Avatar name={p.alias} size={30} />
             <div className="min-w-0 flex-1">
               <p className="truncate font-medium">{p.alias}</p>
-              {p.car || p.note ? <p className="truncate text-sm text-dampad">{[p.car, p.note].filter(Boolean).join('. ')}</p> : null}
+              {p.note ? <p className="truncate text-sm text-dampad">{p.note}</p> : null}
             </div>
             {manage ? (
               <div className="flex flex-wrap items-center gap-2">

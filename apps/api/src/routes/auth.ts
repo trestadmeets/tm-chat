@@ -80,6 +80,9 @@ export default async function authRoutes(app: FastifyInstance) {
     return { valid: true, emailLocked: !!inv.email };
   });
 
+  /** Om vem som helst kan skapa ett konto, eller bara den som har en inbjudan. */
+  app.get('/registration', { config: { access: 'public' } }, async () => ({ open: cfg.OPPEN_REGISTRERING === 'på' }));
+
   app.post('/register', {
     config: { access: 'public', rateLimit: { max: 5, timeWindow: '1 minute' } },
   }, async (req, reply) => {
@@ -87,19 +90,25 @@ export default async function authRoutes(app: FastifyInstance) {
     const passwordHash = await hashPassword(body.password);
     const userId = await withTx(sql, req.ipPrefix, async (tx) => {
       // Låser och förbrukar inbjudan atomiskt (förhindrar dubbelanvändning)
-      const [inv] = await tx<{ id: string; email: string | null }[]>`
+      const [inv] = body.invite ? await tx<{ id: string; email: string | null }[]>`
         UPDATE invitations SET uses = uses + 1
         WHERE token_hash = ${sha256(body.invite)} AND revoked_at IS NULL AND expires_at > now() AND uses < max_uses
-        RETURNING id, email`;
-      if (!inv) throw badRequest('Inbjudan är ogiltig eller har gått ut.');
-      if (inv.email && inv.email !== body.email) throw badRequest('Inbjudan gäller en annan e-postadress.');
+        RETURNING id, email` : [];
+      if (body.invite && !inv) throw badRequest('Inbjudan är ogiltig eller har gått ut.');
+      if (!inv && cfg.OPPEN_REGISTRERING !== 'på') throw badRequest('Konton skapas bara via inbjudan från en administratör.');
+      if (inv?.email && inv.email !== body.email) throw badRequest('Inbjudan gäller en annan e-postadress.');
       const taken = await tx`SELECT 1 FROM users WHERE username = ${body.username}`;
       if (taken.length) throw new HttpError(409, 'finns_redan', 'Användarnamnet är upptaget.');
       const id = await createAccount(tx, {
-        username: body.username, displayName: body.displayName, email: body.email ?? inv.email, passwordHash,
+        username: body.username, displayName: body.displayName, email: body.email ?? inv?.email ?? undefined, passwordHash,
       });
-      await tx`INSERT INTO invitation_uses (invitation_id, user_id) VALUES (${inv.id}, ${id})`;
-      await audit(tx, { actorId: id, action: 'konto.registrerat', targetUserId: id, targetType: 'inbjudan', targetId: inv.id, ip: req.ipPrefix });
+      if (inv) {
+        await tx`INSERT INTO invitation_uses (invitation_id, user_id) VALUES (${inv.id}, ${id})`;
+        await audit(tx, { actorId: id, action: 'konto.registrerat', targetUserId: id, targetType: 'inbjudan', targetId: inv.id, ip: req.ipPrefix });
+      } else {
+        // Öppen registrering: kontot ser ingenting förrän det är verifierat.
+        await audit(tx, { actorId: id, action: 'konto.registrerat_oppet', targetUserId: id, ip: req.ipPrefix });
+      }
       return id;
     });
     const { token } = await createSession(sql, userId, { mfaVerified: false, userAgent: req.headers['user-agent'], ip: req.ipPrefix });

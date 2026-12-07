@@ -4,7 +4,7 @@ import { Button, ErrorBox, Field, Input, Textarea } from '@/components/ui';
 import { FORMAT_LABEL, kr, type Competition, type CompetitionFormat } from '@/lib/competitions';
 import { cx } from '@/components/ui';
 
-export interface CompetitionInput { name: string; format: CompetitionFormat; description: string | null; buyIn: number; serviceFeePercent: number; maxEntries: number | null }
+export interface CompetitionInput { name: string; format: CompetitionFormat; description: string | null; buyIn: number; serviceFeePercent: number; maxEntries: number | null; infoToDrivers: boolean; infoToPublic: boolean }
 
 /** Potten med samma regel som databasen: avgiften avrundas nedåt till hela kronor. */
 export function potFor(paid: number, buyInOre: number, feePercent: number) {
@@ -31,6 +31,8 @@ export function CompetitionForm({ initial, submitLabel, onSubmit, locked, format
   const [buyIn, setBuyIn] = useState(initial ? String(initial.buyInOre / 100) : '');
   const [fee, setFee] = useState(initial ? String(initial.serviceFeePercent) : '10');
   const [max, setMax] = useState(initial?.maxEntries ? String(initial.maxEntries) : '');
+  const [toDrivers, setToDrivers] = useState(initial?.infoToDrivers ?? false);
+  const [toPublic, setToPublic] = useState(initial?.infoToPublic ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -45,6 +47,7 @@ export function CompetitionForm({ initial, submitLabel, onSubmit, locked, format
       await onSubmit({
         name, format, description: description.trim() ? description : null,
         buyIn: buyInNum, serviceFeePercent: feeNum, maxEntries: max ? Number(max) : null,
+        infoToDrivers: toDrivers, infoToPublic: toPublic,
       });
     } catch (err) { setError(err); } finally { setBusy(false); }
   }
@@ -80,6 +83,18 @@ export function CompetitionForm({ initial, submitLabel, onSubmit, locked, format
           Exempel: med 10 betalda förare blir det {kr(example.gross)} in, {kr(example.fee)} i serviceavgift och <span className="text-natrium">{kr(example.pot)} i prispott</span>.
         </p>
       ) : null}
+      <fieldset className="grid gap-2">
+        <legend className="mb-1 text-sm font-medium">Tävlingens infokanal</legend>
+        <p className="text-sm text-dampad">Kanalen finns under Tävlingar i chatten. Förare som har betalat sin plats kan läsa den, och bara administratörer skriver. Vill du nå fler kryssar du i dem här.</p>
+        <label className="flex cursor-pointer items-start gap-2.5">
+          <input type="checkbox" checked={toDrivers} onChange={(e) => setToDrivers(e.target.checked)} className="mt-1 accent-[var(--c-natrium)]" />
+          <span>Skicka även till alla förare</span>
+        </label>
+        <label className="flex cursor-pointer items-start gap-2.5">
+          <input type="checkbox" checked={toPublic} onChange={(e) => setToPublic(e.target.checked)} className="mt-1 accent-[var(--c-natrium)]" />
+          <span>Skicka även till publiken (Kvällslista och Säsongslista)</span>
+        </label>
+      </fieldset>
       <ErrorBox error={error} />
       <div><Button type="submit" variant="primar" busy={busy}>{submitLabel}</Button></div>
     </form>

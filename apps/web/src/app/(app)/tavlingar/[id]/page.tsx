@@ -4,7 +4,7 @@ import Link from 'next/link';
 import QRCode from 'qrcode';
 import { CodeText } from '@/components/CodeText';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, CheckCircle2, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, XCircle, Megaphone } from 'lucide-react';
 import { normalizePlate } from '@tm/shared';
 import { api } from '@/lib/api';
 import { useCan, useSession } from '@/lib/session';
@@ -20,10 +20,16 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
   const { data, isLoading, error } = useCompetition(id);
   if (isLoading) return <Shell><p className="text-dampad">Laddar …</p></Shell>;
   if (error || !data) return <Shell><Empty>Tävlingen finns inte.</Empty></Shell>;
-  const { competition: c, myEntry } = data;
+  const { competition: c, myEntry, channelId } = data;
   return (
     <Shell>
       <Header c={c} />
+      {channelId ? (
+        <Link href={`/kanal/${channelId}`} data-testid="tavlingskanal"
+          className="mt-4 inline-flex items-center gap-2 rounded-md border border-linje bg-panel px-3 py-2 text-[0.95rem] hover:border-natrium">
+          <Megaphone size={17} className="text-natrium" aria-hidden />Tävlingens infokanal
+        </Link>
+      ) : null}
       {/* Med en reservation är QR-koden det viktigaste: den visas före statistiken. */}
       {myEntry?.status === 'reserverad' ? (
         <>

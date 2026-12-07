@@ -168,6 +168,40 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     }
   });
 
+  it('tävlingens infokanal: betald förare kommer in i det krypterade rummet och kan bara läsa', async () => {
+    await ctx.deps.redis.flushdb();
+    const adminId = await makeUser(ctx, 'tavlingsadmin', { roles: ['administrator'] });
+    const crew = await sessionFor(ctx, adminId);
+    const c = await call(ctx, crew, 'POST', '/competitions', { name: 'Chattävling', buyIn: 100, serviceFeePercent: 0 });
+    expect(c.statusCode, c.body).toBe(201);
+    const [ch] = await ctx.sql<{ matrixRoomId: string | null }[]>`SELECT matrix_room_id FROM channels WHERE competition_id = ${c.json().id}`;
+    expect(ch!.matrixRoomId).toBeTruthy();
+    const room = ch!.matrixRoomId!;
+
+    const id = await makeUser(ctx, 'tavlingsforare', { roles: ['forare'] });
+    const driver = await chatLogin(id);
+    expect((await joined(driver.token)).has(room)).toBe(false);
+    const e = await call(ctx, driver.auth, 'POST', `/competitions/${c.json().id}/entries`, { carMake: 'Saab', carModel: '900', regPlate: 'ABC123' });
+    expect((await call(ctx, crew, 'POST', `/competitions/entries/${e.json().entry.id}/decision`, { decision: 'godkann' })).statusCode).toBe(200);
+    await ctx.deps.matrix!.reconcileUser(id);
+    expect((await joined(driver.token)).has(room)).toBe(true);
+    expect(await level(driver.token, room, driver.mxid)).toBe(LEVEL.read);
+    const send = await mx(driver.token, 'PUT', `/rooms/${encodeURIComponent(room)}/send/m.room.message/t1`, { msgtype: 'm.text', body: 'hej' });
+    expect(send.status).toBe(403);
+
+    // En annan förare kommer in först när admin kryssar i "alla förare", och åker ut när det tas bort.
+    const otherId = await makeUser(ctx, 'tavlingsforare2', { roles: ['forare'] });
+    const other = await chatLogin(otherId);
+    expect((await joined(other.token)).has(room)).toBe(false);
+    expect((await call(ctx, crew, 'PATCH', `/competitions/${c.json().id}`, { infoToDrivers: true })).statusCode).toBe(200);
+    await ctx.deps.matrix!.reconcileUser(otherId);
+    expect((await joined(other.token)).has(room)).toBe(true);
+    expect((await call(ctx, crew, 'PATCH', `/competitions/${c.json().id}`, { infoToDrivers: false })).statusCode).toBe(200);
+    await ctx.deps.matrix!.reconcileUser(otherId);
+    expect((await joined(other.token)).has(room)).toBe(false);
+    expect((await joined(driver.token)).has(room)).toBe(true);
+  });
+
   it('läsrättighet utan skrivrätt: förare kan läsa men inte skriva i Intern information', async () => {
     const driver = await chatLogin(await makeUser(ctx, 'forare2', { roles: ['forare'] }));
     const room = rooms.get('Intern information')!;

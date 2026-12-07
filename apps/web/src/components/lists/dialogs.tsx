@@ -2,7 +2,7 @@
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
-import { KEYS, today, useListMutation, type Driver, type Evening, type Season } from '@/lib/lists';
+import { KEYS, today, useListMutation, type Evening, type Season } from '@/lib/lists';
 import { Button, Dialog, ErrorBox, Field, Input, Textarea } from '@/components/ui';
 
 /** Skapa eller ändra en kväll. */
@@ -90,47 +90,6 @@ export function SeasonDialog({ open, onOpenChange, season }: { open: boolean; on
         <div className="flex justify-end gap-2">
           <Button type="button" variant="spok" onClick={() => onOpenChange(false)}>Avbryt</Button>
           <Button type="submit" variant="primar" busy={busy}>{season ? 'Spara' : 'Skapa säsong'}</Button>
-        </div>
-      </form>
-    </Dialog>
-  );
-}
-
-/** Lägg till eller ändra en förare. Registreringsnummer och kontaktuppgifter krypteras innan de sparas. */
-export function DriverDialog({ open, onOpenChange, driver, person }: {
-  open: boolean; onOpenChange: (v: boolean) => void; driver?: Driver; person?: { id: string; alias: string };
-}) {
-  const mutate = useListMutation(KEYS.drivers);
-  const [vehicle, setVehicle] = useState(driver?.vehicle ?? '');
-  const [vehicleModel, setVehicleModel] = useState(driver?.vehicleModel ?? '');
-  const [regNumber, setRegNumber] = useState(driver?.regNumber ?? '');
-  const [contact, setContact] = useState(driver?.contact ?? '');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true); setError(null);
-    try {
-      const body = { vehicle, vehicleModel, regNumber: regNumber.trim() || null, contact };
-      if (driver) await mutate(`/lists/drivers/${driver.userId}`, 'PATCH', body);
-      else await mutate('/lists/drivers', 'POST', { userId: person!.id, ...body });
-      onOpenChange(false);
-    } catch (err) { setError(err); } finally { setBusy(false); }
-  }
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={driver ? `Ändra ${driver.alias}` : `Lägg till ${person?.alias ?? 'förare'}`}
-      description="Registreringsnummer och kontaktuppgifter krypteras innan de sparas och visas bara för administratörer och föraren själv.">
-      <form onSubmit={(e) => void submit(e)} className="grid gap-4">
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Bilmärke">{(id) => <Input id={id} required maxLength={60} value={vehicle} onChange={(e) => setVehicle(e.target.value)} placeholder="Volvo" />}</Field>
-          <Field label="Modell">{(id) => <Input id={id} required maxLength={60} value={vehicleModel} onChange={(e) => setVehicleModel(e.target.value)} placeholder="242" />}</Field>
-        </div>
-        <Field label="Registreringsnummer (valfritt)">{(id) => <Input id={id} maxLength={12} value={regNumber} onChange={(e) => setRegNumber(e.target.value.toUpperCase())} placeholder="ABC 123" />}</Field>
-        <Field label="Kontaktuppgifter (valfritt)">{(id) => <Input id={id} maxLength={200} value={contact} onChange={(e) => setContact(e.target.value)} placeholder="Telefon eller annat" />}</Field>
-        <ErrorBox error={error} />
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="spok" onClick={() => onOpenChange(false)}>Avbryt</Button>
-          <Button type="submit" variant="primar" busy={busy}>{driver ? 'Spara' : 'Lägg till förare'}</Button>
         </div>
       </form>
     </Dialog>

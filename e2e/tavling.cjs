@@ -1,5 +1,6 @@
 // Tävling från början till slut: admin öppnar ett event, förare anmäler sig och får en QR-kod,
 // crew skannar koden och godkänner eller nekar. Prispotten uppdateras live hos alla.
+// Den som har betalat kan läsa tävlingens infokanal, där bara admin skriver.
 // Kör mot en nyåterställd utvecklingsmiljö (pnpm dev:reset).
 const crypto = require('node:crypto');
 const { chromium } = require('playwright');
@@ -33,6 +34,14 @@ async function login(browser, username, viewport) {
   await page.getByRole('button', { name: 'Logga in' }).click();
   await page.waitForURL((u) => !u.pathname.startsWith('/logga-in'));
   return page;
+}
+
+/** Första gången i chatten: skapa återställningsnyckel. */
+async function setupKeys(page) {
+  await page.getByRole('button', { name: 'Skapa återställningsnyckel' }).click({ timeout: 60000 });
+  await page.getByTestId('aterstallningsnyckel').waitFor({ timeout: 60000 });
+  await page.getByText('Jag har sparat nyckeln på ett säkert ställe.').click();
+  await page.getByRole('button', { name: 'Fortsätt till chatten' }).click();
 }
 
 async function crewScan(admin, code) {
@@ -79,6 +88,8 @@ async function join(page, carMake, carModel, regPlate) {
   await admin.screenshot({ path: S + '01-nytt-event.png' });
   await admin.getByRole('button', { name: 'Öppna eventet' }).click();
   await admin.waitForURL(/\/admin\/tavlingar\/[0-9a-f-]{36}$/);
+  const compAdminUrl = admin.url();
+  const compUrl = compAdminUrl.replace('/admin/tavlingar/', '/tavlingar/');
   await admin.getByRole('heading', { name }).waitFor();
   log('Admin öppnade eventet med buy-in 300 kr och 10 % serviceavgift: OK');
 
@@ -195,6 +206,38 @@ async function join(page, carMake, carModel, regPlate) {
   await erik.screenshot({ path: S + '09-arets.png' });
   log('Årets leaderboard visar Nattugglan med 100 poäng: OK');
 
+  // ── Tävlingens infokanal: de som har betalat läser, admin skriver. Publiken ser den inte. ──
+  await erik.goto(compUrl);
+  const channelLink = erik.getByTestId('tavlingskanal');
+  await channelLink.waitFor({ timeout: 15000 });
+  const channelHref = await channelLink.getAttribute('href');
+  const kalle = await login(browser, 'kalle');
+  const kalleSees = await kalle.evaluate(async (n) => (await (await fetch('/api/channels')).json()).categories
+    .some((c) => c.channels.some((ch) => ch.name === n)), name);
+  if (kalleSees) fail('Publiken ser infokanalen');
+  await admin.goto(`${BASE}${channelHref}`);
+  await setupKeys(admin);
+  await admin.waitForSelector('textarea#meddelande', { timeout: 60000 });
+  await channelLink.click();
+  await setupKeys(erik);
+  await erik.waitForSelector(`h1:has-text("${name}")`, { timeout: 60000 });
+  const info = `Samling vid porten 20:45 ${Date.now()}`;
+  await admin.locator('textarea#meddelande').fill(info);
+  await admin.keyboard.press('Enter');
+  await erik.waitForSelector(`text=${info}`, { timeout: 60000 });
+  if (await erik.locator('textarea#meddelande').count()) fail('Föraren kan skriva i infokanalen');
+  await erik.screenshot({ path: S + '08-infokanal.png' });
+  log('Infokanalen: betald förare läser, admin skriver, publiken ser den inte: OK');
+
+  // Admin kryssar i "publiken": Kalle får kanalen i sin kanallista direkt.
+  await admin.goto(compAdminUrl);
+  await admin.getByRole('button', { name: 'Ändra' }).first().click();
+  await admin.getByLabel('Skicka även till publiken (Kvällslista och Säsongslista)').check();
+  await admin.getByRole('button', { name: 'Spara ändringar' }).click();
+  await kalle.getByRole('link', { name: new RegExp(name) }).waitFor({ timeout: 15000 });
+  await kalle.screenshot({ path: S + '09-publik-ser-kanalen.png' });
+  log('Med "Skicka även till publiken" ser Kvällslista kanalen: OK');
+
   // ── Johan: verifierad men inte förare – ser inga tävlingar ──
   const johan = await login(browser, 'johan');
   if (await johan.getByRole('link', { name: 'Tävlingar' }).count()) fail('Johan ser Tävlingar utan förarroll');
@@ -202,7 +245,7 @@ async function join(page, carMake, carModel, regPlate) {
   if (status !== 403) fail(`/api/competitions gav ${status} för johan`);
   log('Utan förarroll syns inga tävlingar, inte heller via API:t: OK');
 
-  for (const p of [admin, erik, sara, johan]) if (p.errors.length) log('Sidfel:', p.errors.slice(0, 3));
+  for (const p of [admin, erik, sara, johan, kalle]) if (p.errors.length) log('Sidfel:', p.errors.slice(0, 3));
   await browser.close();
   log('Klart.');
 })().catch((e) => { console.error(e); process.exit(1); });

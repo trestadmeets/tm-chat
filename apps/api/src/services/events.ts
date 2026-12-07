@@ -31,7 +31,7 @@ export class EventBus {
   }
 
   /** Till alla inloggade: en lista har ändrats. Bara vilken lista – klienten hämtar med sina egna behörigheter. */
-  async listChanged(list: 'kvallar' | 'sasonger' | 'forare') {
+  async listChanged(list: 'kvallar' | 'sasonger') {
     await this.pub.publish('broadcast', JSON.stringify({ type: 'list.changed', list }));
   }
 
