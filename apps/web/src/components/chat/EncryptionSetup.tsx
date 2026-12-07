@@ -63,7 +63,7 @@ function CreateRecoveryKey() {
         <>
           <h2 className="rubrik text-xl">Spara nyckeln nu</h2>
           <p className="mt-2 text-dampad">Den visas bara en gång. Spara den i en lösenordshanterare eller skriv ut den. Dela den aldrig med någon.</p>
-          <p className="mt-4 select-all break-words rounded-md border border-linje bg-asfalt px-3 py-3 font-medium tracking-wide" data-testid="aterstallningsnyckel">{key}</p>
+          <p className="tillat-markering mt-4 select-all break-words rounded-md border border-linje bg-asfalt px-3 py-3 font-medium tracking-wide" data-testid="aterstallningsnyckel">{key}</p>
           <div className="mt-2 flex gap-2">
             <Button size="sm" variant="spok" onClick={() => navigator.clipboard.writeText(key)}><Copy size={15} />Kopiera</Button>
             <Button size="sm" variant="spok" onClick={download}><Download size={15} />Ladda ner</Button>

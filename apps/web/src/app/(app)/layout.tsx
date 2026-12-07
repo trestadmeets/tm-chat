@@ -11,6 +11,7 @@ import { Rail } from '@/components/Rail';
 import { ChannelList } from '@/components/ChannelList';
 import { cx } from '@/components/ui';
 import { InstallGuideAfterLogin } from '@/components/InstallGuide';
+import { ContentGuard } from '@/components/ContentGuard';
 import { resyncPush } from '@/lib/pwa';
 
 /** Kopplar appen till service workern: notiser knyts till inloggningen, och ett tryck på en notis öppnar rätt sida. */
@@ -74,7 +75,7 @@ function Chat({ children }: { children: ReactNode }) {
 function Verified({ children }: { children: ReactNode }) {
   const s = useSession();
   const gate = useAccountGate();
-  if (s.verification === 'verifierad') return <Chat><Shell>{children}</Shell><PwaBridge /></Chat>;
+  if (s.verification === 'verifierad') return <ContentGuard alias={s.user.displayName}><Chat><Shell>{children}</Shell><PwaBridge /></Chat></ContentGuard>;
   if (gate) return <main className="min-h-dvh bg-asfalt">{children}</main>;
   return <AwaitingVerification />;
 }

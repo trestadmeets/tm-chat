@@ -116,6 +116,15 @@ Varje tävling har en egen kanal under **TÄVLINGAR** i chatten, med samma namn 
 - [ ] En tävlingsplats utan publiken ikryssad: bara betalda förare får notis, inte `sara` eller `kalle`.
 - [ ] Stäng av **Nya platser** under Notiser: nästa plats ger ingen notis. Logga ut: enheten får inga fler notiser.
 
+### Skydd mot kopiering, nedladdning och skärmdumpar
+
+- [ ] Försök markera text i chatten eller en kanal: det går inte. Ctrl+C, högerklick och långt tryck på mobilen ger ingenting.
+- [ ] Öppna en bild i chatten: det finns ingen knapp för att ladda ner, och den kan inte dras ut eller sparas med långt tryck.
+- [ ] Skriv ut sidan (Ctrl+P): sidan är tom.
+- [ ] Byt till ett annat fönster eller en annan app: Trestad Meets blir en svart ruta. Tryck på Print Screen på en dator: skärmen blir svart en stund.
+- [ ] Ett svagt mönster med ditt alias och dagens datum syns över allt.
+- [ ] Det du själv skriver i fälten går att markera, kopiera och klistra in som vanligt.
+
 ### Läckskydd för platser
 
 - [ ] Släpp en plats (t.ex. GKN). Som `erik`, skriv "Vi kör på GKN ikväll" i Fordonsfrågor. Meddelandet skickas inte, texten ligger kvar och en röd ruta förklarar varför.

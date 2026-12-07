@@ -4,7 +4,8 @@ import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { ArrowLeft, Gauge, Users, BadgeCheck, MailPlus, ScrollText, Trophy, Flag, Hash } from 'lucide-react';
 import type { Permission } from '@tm/shared';
-import { RequireSession, useCan } from '@/lib/session';
+import { RequireSession, useCan, useSession } from '@/lib/session';
+import { ContentGuard } from '@/components/ContentGuard';
 import { Gate } from '@/components/Gate';
 import { cx, Empty } from '@/components/ui';
 
@@ -51,6 +52,11 @@ function AdminShell({ children }: { children: ReactNode }) {
   );
 }
 
+function Guarded({ children }: { children: ReactNode }) {
+  const s = useSession();
+  return <ContentGuard alias={s.user.displayName}>{children}</ContentGuard>;
+}
+
 export default function AdminLayout({ children }: { children: ReactNode }) {
-  return <RequireSession><Gate><AdminShell>{children}</AdminShell></Gate></RequireSession>;
+  return <RequireSession><Gate><Guarded><AdminShell>{children}</AdminShell></Guarded></Gate></RequireSession>;
 }

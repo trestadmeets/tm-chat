@@ -12,7 +12,8 @@ const fail = (m) => { throw new Error(m); };
 const MEDIA_DIR = env.E2E_SYNAPSE_MEDIA_DIR || path.join(__dirname, '..', '.dev', 'synapse', 'media');
 
 async function login(browser, username) {
-  const ctx = await browser.newContext({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: 1, acceptDownloads: true });
+  const ctx = await browser.newContext({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: 1, acceptDownloads: true, bypassCSP: true });
+  // bypassCSP: testet läser den mottagna bilden direkt ur webbläsaren (blob:), som sidans CSP annars stoppar.
   const page = await ctx.newPage();
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
@@ -68,17 +69,17 @@ async function jpegWithGps(page, marker) {
 
   const img = sara.getByTestId('bilaga-bild').last();
   await img.waitFor({ timeout: 30000 });
-  // Öppna bildvisaren och ladda ner bilden som mottagaren fick den.
+  // Bilder kan inte laddas ner. Testet läser bilden som den visas (dekrypterad i webbläsaren).
   await img.click();
-  const [imgDl] = await Promise.all([sara.waitForEvent('download'), sara.getByRole('dialog').getByRole('button', { name: 'Ladda ner' }).click()]);
-  const received = fs.readFileSync(await imgDl.path());
-  if (imgDl.suggestedFilename() !== 'traffen.jpg') fail(`Fel filnamn: ${imgDl.suggestedFilename()}`);
+  if (await sara.getByRole('dialog').getByRole('button', { name: 'Ladda ner' }).count()) fail('Bilden kan laddas ner');
+  const src = await img.getAttribute('src');
+  const received = Buffer.from(await sara.evaluate(async (u) => [...new Uint8Array(await (await fetch(u)).arrayBuffer())], src));
   await sara.screenshot({ path: S + '02-bildvisare.png' });
   await sara.keyboard.press('Escape');
   if (received[0] !== 0xff || received[1] !== 0xd8) fail('Mottagen bild är ingen JPEG');
   if (received.includes(Buffer.from(marker))) fail('Platsdatan finns kvar i bilden');
   if (received.includes(Buffer.from('Exif'))) fail('EXIF finns kvar i bilden');
-  log('Bilden kom fram, utan platsdata och EXIF: OK');
+  log('Bilden kom fram, utan platsdata och EXIF, och kan inte laddas ner: OK');
 
   // ── Textfil ──
   await erik.getByTestId('filval').setInputFiles({ name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from(secret) });

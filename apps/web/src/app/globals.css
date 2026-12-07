@@ -136,3 +136,30 @@ html {
     transform: translateY(6px) scale(0.99);
   }
 }
+
+/* Skydd mot att innehållet förs ut (se ContentGuard): ingen markering, inget långt tryck för att
+   spara eller kopiera, inga bilder att dra ut. Fält och egna koder kan fortfarande markeras. */
+.skyddad {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.skyddad :is(input, textarea, [contenteditable='true'], .tillat-markering) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+.skyddad img,
+.skyddad video {
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+}
+.vattenstampel {
+  background-repeat: repeat;
+}
+/* Utskrift ger en tom sida. */
+@media print {
+  .skyddad {
+    display: none !important;
+  }
+}
