@@ -71,13 +71,15 @@ const sessionCookie = async (ctx) => (await ctx.cookies()).find((c) => c.name.en
 
   await d.goto(`${BASE}/installningar/notiser`);
   await d.getByRole('heading', { name: 'Vad du får notiser om' }).waitFor();
-  const other = d.getByRole('switch', { name: 'Övriga kanaler' });
+  const other = d.locator('[role="switch"][aria-label="Övriga kanaler"]:not([disabled])');
   await other.waitFor();
   if ((await other.getAttribute('aria-checked')) !== 'false') fail('Övriga kanaler ska vara avstängt från början');
   await other.click();
   await d.waitForFunction(async () => (await (await fetch('/api/push/settings')).json()).settings.kanaler === true);
   await d.reload();
-  if ((await d.getByRole('switch', { name: 'Övriga kanaler' }).getAttribute('aria-checked')) !== 'true') fail('Inställningen sparades inte');
+  // Brytarna är avstängda tills inställningarna har hämtats.
+  await d.locator('[role="switch"][aria-label="Övriga kanaler"][aria-checked="true"]:not([disabled])').waitFor({ timeout: 10000 })
+    .catch(() => fail('Inställningen sparades inte'));
   await d.screenshot({ path: S + '04-notiser.png' });
   log('Notisinställningarna sparas: OK');
 
