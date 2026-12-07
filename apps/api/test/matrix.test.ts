@@ -318,6 +318,69 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     expect((await call(ctx, a.auth, 'POST', `/conversations/${id}/members`, { userIds: [outsiderId] })).statusCode).toBe(403);
   });
 
+  it('offentlig grupp: bara moderatorer och admin skapar, alla verifierade kan gå med själva men blir aldrig ägare', async () => {
+    const basId = await makeUser(ctx, 'off-bas', { verified: true });
+    const bas = await sessionFor(ctx, basId);
+    const modId = await makeUser(ctx, 'off-mod', { roles: ['moderator'] });
+    const mod = await chatLogin(modId);
+    const joinerId = await makeUser(ctx, 'off-ny', { verified: true });
+    const joiner = await chatLogin(joinerId);
+    const waitingId = await makeUser(ctx, 'off-vantar');
+    const waiting = await sessionFor(ctx, waitingId);
+
+    // BAS kan inte skapa en offentlig grupp, eller göra sin privata grupp offentlig
+    expect((await call(ctx, bas, 'POST', '/conversations/groups', { name: 'Allas', visibility: 'offentlig', memberIds: [] })).statusCode).toBe(403);
+    const priv = await call(ctx, bas, 'POST', '/conversations/groups', { name: 'Min', memberIds: [joinerId] });
+    expect(priv.statusCode, priv.body).toBe(201);
+    expect((await call(ctx, bas, 'PATCH', `/conversations/${priv.json().id}`, { visibility: 'offentlig' })).statusCode).toBe(403);
+    // En privat grupp syns inte i listan och går inte att gå med i
+    const extra = await sessionFor(ctx, await makeUser(ctx, 'off-extra', { verified: true }));
+    expect((await call(ctx, extra, 'POST', `/conversations/${priv.json().id}/join`)).statusCode).toBe(404);
+
+    const r = await call(ctx, mod.auth, 'POST', '/conversations/groups', { name: 'Kvällsrundan', visibility: 'offentlig', memberIds: [] });
+    expect(r.statusCode, r.body).toBe(201);
+    const id = r.json().id as string;
+    const room = (await ctx.sql<{ matrixRoomId: string }[]>`SELECT matrix_room_id FROM channels WHERE id = ${id}`)[0]!.matrixRoomId;
+
+    // Den som inte är verifierad ser inga grupper och kan inte gå med
+    expect((await call(ctx, waiting, 'GET', '/conversations/public')).statusCode).toBe(403);
+    expect((await call(ctx, waiting, 'POST', `/conversations/${id}/join`)).statusCode).toBe(403);
+
+    const list = (await call(ctx, joiner.auth, 'GET', '/conversations/public')).json().groups as { id: string; joined: boolean; memberCount: number }[];
+    expect(list.find((g) => g.id === id)).toMatchObject({ joined: false, memberCount: 1 });
+    expect((await joined(joiner.token)).has(room)).toBe(false);
+    // Går inte att gå med direkt i Matrix
+    expect((await mx(joiner.token, 'POST', `/join/${encodeURIComponent(room)}`, {})).status).toBe(403);
+    expect((await call(ctx, joiner.auth, 'POST', `/conversations/${id}/join`)).statusCode).toBe(200);
+    expect((await joined(joiner.token)).has(room)).toBe(true);
+    const [m] = await ctx.sql`SELECT is_owner FROM conversation_members WHERE channel_id = ${id} AND user_id = ${joinerId}`;
+    expect(m!.isOwner).toBe(false);
+    // En medlem kan inte ändra gruppen, fästa eller göra den privat
+    expect((await call(ctx, joiner.auth, 'PATCH', `/conversations/${id}`, { visibility: 'privat' })).statusCode).toBe(403);
+    expect((await mx(joiner.token, 'PUT', `/rooms/${encodeURIComponent(room)}/state/m.room.pinned_events/`, { pinned: [] })).status).toBe(403);
+    const [log] = await ctx.sql`SELECT 1 FROM audit_log WHERE action = 'grupp.gick_med' AND actor_id = ${joinerId}`;
+    expect(log).toBeTruthy();
+
+    // Gruppbild: bara symboler och färger från listan
+    expect((await call(ctx, mod.auth, 'PATCH', `/conversations/${id}`, { avatarEmoji: '🏁', avatarColor: 'bla' })).statusCode).toBe(200);
+    expect((await call(ctx, mod.auth, 'PATCH', `/conversations/${id}`, { avatarEmoji: '<img>' })).statusCode).toBe(400);
+    const mine = (await call(ctx, joiner.auth, 'GET', '/conversations')).json().conversations.find((c: { id: string }) => c.id === id);
+    expect(mine).toMatchObject({ kind: 'offentlig_grupp', avatarEmoji: '🏁', avatarColor: 'bla', isOwner: false });
+
+    // Lämna och gå med igen
+    expect((await call(ctx, joiner.auth, 'DELETE', `/conversations/${id}/members/${joinerId}`)).statusCode).toBe(200);
+    expect((await joined(joiner.token)).has(room)).toBe(false);
+    expect((await call(ctx, joiner.auth, 'POST', `/conversations/${id}/join`)).statusCode).toBe(200);
+
+    // Ägaren gör gruppen privat: den försvinner ur listan, och nya kan inte gå med
+    expect((await call(ctx, mod.auth, 'PATCH', `/conversations/${id}`, { visibility: 'privat' })).statusCode).toBe(200);
+    expect(((await call(ctx, extra, 'GET', '/conversations/public')).json().groups as { id: string }[]).some((g) => g.id === id)).toBe(false);
+    expect((await call(ctx, extra, 'POST', `/conversations/${id}/join`)).statusCode).toBe(404);
+
+    // En kanal kan aldrig bli en grupp, inte ens direkt i databasen
+    await expect(ctx.sql`UPDATE channels SET kind = 'offentlig_grupp', category_id = NULL WHERE name = 'Fordonsfrågor'`).rejects.toThrow(/Bara en grupp/);
+  });
+
   it('gruppchatt: ägaren styr namn och medlemmar, andra kan bara lämna', async () => {
     const ownerId = await makeUser(ctx, 'grupp-agare', { verified: true });
     const owner = await chatLogin(ownerId);

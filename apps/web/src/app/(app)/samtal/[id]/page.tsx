@@ -2,13 +2,15 @@
 import { use, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { Settings, Users, LogOut, UserMinus, Crown, Search } from 'lucide-react';
+import { Settings, LogOut, UserMinus, Crown, Search, Globe } from 'lucide-react';
+import { GROUP_EMOJIS, GROUP_COLORS } from '@tm/shared';
 import { api } from '@/lib/api';
 import { useCan, useSession } from '@/lib/session';
 import { useRoom } from '@/lib/chat/context';
 import { ChatState } from '@/components/chat/ChatState';
 import { RoomView } from '@/components/chat/RoomView';
-import { PersonSearch, useConversations, type Conversation, type Person } from '@/components/chat/Conversations';
+import { PersonSearch, VisibilityChoice, isGroup, useConversations, type Conversation, type Person } from '@/components/chat/Conversations';
+import { GroupAvatar, GROUP_COLOR_LABEL, GROUP_COLOR_VALUE } from '@/components/chat/GroupAvatar';
 import { Avatar, Button, Dialog, Empty, ErrorBox, Field, Input, Textarea } from '@/components/ui';
 
 export default function ConversationPage({ params }: { params: Promise<{ id: string }> }) {
@@ -25,25 +27,26 @@ export default function ConversationPage({ params }: { params: Promise<{ id: str
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex h-14 shrink-0 items-center gap-2.5 border-b border-linje px-5">
-        {c.kind === 'dm' ? <Avatar name={c.title} size={26} /> : <Users size={19} className="text-dampad" aria-hidden />}
+        {c.kind === 'dm' ? <Avatar name={c.title} size={26} /> : <GroupAvatar emoji={c.avatarEmoji} color={c.avatarColor} size={28} />}
         <h1 className="rubrik truncate">{c.title}</h1>
-        {c.kind === 'privat_grupp' ? (
+        {isGroup(c) ? (
           <>
-            <span className="hidden text-sm text-dampad sm:inline">{c.members.length} medlemmar</span>
+            {c.kind === 'offentlig_grupp' ? <span className="inline-flex shrink-0 items-center gap-1 text-sm text-dampad"><Globe size={14} />Offentlig</span> : null}
+            <span className="hidden text-sm text-dampad sm:inline">{c.members.length} {c.members.length === 1 ? 'medlem' : 'medlemmar'}</span>
           </>
         ) : null}
         <Button size="sm" variant="spok" className="ml-auto" onClick={() => setSearch((v) => !v)} aria-pressed={search}><Search size={15} />Sök</Button>
-        {c.kind === 'privat_grupp' ? <Button size="sm" variant="spok" onClick={() => setSettings(true)}><Settings size={15} />Gruppen</Button> : null}
+        {isGroup(c) ? <Button size="sm" variant="spok" onClick={() => setSettings(true)}><Settings size={15} />Gruppen</Button> : null}
       </header>
       <ChatState waitingForRoom={!room} roomLabel="samtalet">
         {room ? (
           <RoomView
-            room={room} canWrite canModerate={c.kind === 'privat_grupp' && c.isOwner} searchOpen={search} onSearchClose={() => setSearch(false)}
+            room={room} canWrite canModerate={isGroup(c) && c.isOwner} searchOpen={search} onSearchClose={() => setSearch(false)}
             emptyText={c.kind === 'dm' ? `Skriv något till ${c.title}. Bara ni två kan läsa det.` : 'Inga meddelanden än. Bara gruppens medlemmar kan läsa det som skrivs här.'}
           />
         ) : null}
       </ChatState>
-      {c.kind === 'privat_grupp' ? <GroupSettings c={c} open={settings} onOpenChange={setSettings} /> : null}
+      {isGroup(c) ? <GroupSettings c={c} open={settings} onOpenChange={setSettings} /> : null}
     </div>
   );
 }
@@ -72,6 +75,8 @@ function GroupSettings({ c, open, onOpenChange }: { c: Conversation; open: boole
     await api(`/conversations/${c.id}/members/${s.user.id}`, { method: 'DELETE' });
     onOpenChange(false); router.replace('/');
   });
+  const setLook = (body: { avatarEmoji?: string | null; avatarColor?: string | null }) => run('bild', () => api(`/conversations/${c.id}`, { method: 'PATCH', body }));
+  const mayPublish = can('group.create_public') || can('group.manage') || c.kind === 'offentlig_grupp';
   const toggle = (p: Person) => setAdding((a) => (a.some((x) => x.id === p.id) ? a.filter((x) => x.id !== p.id) : [...a, p]));
 
   return (
@@ -84,6 +89,38 @@ function GroupSettings({ c, open, onOpenChange }: { c: Conversation; open: boole
             <div><Button type="submit" size="sm" busy={busy === 'spara'} disabled={name === c.name && description === (c.description ?? '')}>Spara</Button></div>
           </form>
         ) : c.description ? <p className="text-dampad">{c.description}</p> : null}
+
+        {manage ? (
+          <section className="grid gap-2.5">
+            <h3 className="font-semibold">Gruppbild</h3>
+            <p className="-mt-1.5 text-sm text-dampad">En symbol och en färg. Foton används inte, eftersom gruppbilden inte kan krypteras och skulle kunna avslöja vilka som är med.</p>
+            <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Symbol">
+              {GROUP_EMOJIS.map((e) => (
+                <button key={e} type="button" role="radio" aria-checked={c.avatarEmoji === e} aria-label={`Symbol ${e}`} disabled={busy === 'bild'}
+                  onClick={() => setLook({ avatarEmoji: c.avatarEmoji === e ? null : e, avatarColor: c.avatarColor ?? 'natrium' })}
+                  className={`grid size-9 place-items-center rounded-md border text-lg ${c.avatarEmoji === e ? 'border-natrium bg-natrium/12' : 'border-transparent hover:bg-upphojd'}`}>
+                  {e}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Färg">
+              {GROUP_COLORS.map((col) => (
+                <button key={col} type="button" role="radio" aria-checked={c.avatarColor === col} aria-label={`Färg ${GROUP_COLOR_LABEL[col]}`} title={GROUP_COLOR_LABEL[col]} disabled={busy === 'bild'}
+                  onClick={() => setLook({ avatarColor: col })}
+                  className={`size-7 rounded-full border-2 ${c.avatarColor === col ? 'border-text' : 'border-transparent'}`}
+                  style={{ background: GROUP_COLOR_VALUE[col] }} />
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {manage && mayPublish ? (
+          <section className="grid gap-2">
+            <VisibilityChoice value={c.kind === 'offentlig_grupp' ? 'offentlig' : 'privat'}
+              onChange={(v) => void run('synlighet', () => api(`/conversations/${c.id}`, { method: 'PATCH', body: { visibility: v } }))} />
+            {c.kind === 'offentlig_grupp' && !can('group.create_public') && !can('group.manage') ? <p className="text-sm text-dampad">Gör du gruppen privat kan du inte göra den offentlig igen.</p> : null}
+          </section>
+        ) : null}
 
         <section>
           <h3 className="mb-2 font-semibold">Medlemmar</h3>
@@ -116,7 +153,9 @@ function GroupSettings({ c, open, onOpenChange }: { c: Conversation; open: boole
             <Button variant="fara" size="sm" onClick={() => setConfirmLeave(true)}><LogOut size={15} />Lämna gruppen</Button>
           ) : (
             <div className="grid gap-2">
-              <p>Du slutar få meddelanden från gruppen och kan inte gå med igen utan att ägaren lägger till dig.</p>
+              <p>{c.kind === 'offentlig_grupp'
+                ? 'Du slutar få meddelanden från gruppen. Du kan gå med igen under Hitta grupper, men ser då inte det som skrevs medan du var borta.'
+                : 'Du slutar få meddelanden från gruppen och kan inte gå med igen utan att ägaren lägger till dig.'}</p>
               <div className="flex gap-2">
                 <Button size="sm" variant="spok" onClick={() => setConfirmLeave(false)}>Avbryt</Button>
                 <Button size="sm" variant="fara" busy={busy === 'lamna'} onClick={leave}>Lämna</Button>

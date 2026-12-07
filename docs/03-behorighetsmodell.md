@@ -39,6 +39,7 @@
 | `channel.public.read` / `.write` (ALLMÄNT, bl.a. Fordonsfrågor) | ✓ | | | | | | |
 | `dm.send` | ✓ | | | | | | |
 | `group.create_private` | ✓ | | | | | | |
+| `group.create_public` (skapa offentliga grupper, göra en grupp offentlig) | | | | | ✓ | ✓ | ✓ |
 | `channel.driver.read` / `.write` (Förarchatt, Intern information) | | ✓ | | | | ✓ | ✓ |
 | `driver.self.view` (egen förarprofil) | | ✓ | | | | | |
 | `competition.view` / `competition.join` (se tävlingar, anmäla sig) | | ✓ | | | | ✓ (view) | ✓ (view) |
@@ -153,6 +154,15 @@ Reglerna ligger i databasen (triggern `competition_entry_rules`), inte bara i AP
 - Betalkoden är signerad av servern och gäller bara under reservationen. Skanning, godkännande, nekande, nya event, ändringar, lottningar och varje resultat (med värdet före och efter) loggas i revisionsloggen.
 
 Det finns ingen ansökan om förarrollen här: den som inte är förare ser inga tävlingar alls.
+
+### Grupper
+
+- **Privata grupper:** vem som helst som är verifierad kan skapa. Bara ägaren (eller en administratör med `group.manage`) lägger till och tar bort medlemmar.
+- **Offentliga grupper:** skapas av moderatorer och administratörer (`group.create_public`). Alla verifierade kan hitta dem och gå med eller lämna själva. Att gå med i en grupp är inte en roll och ger ingen behörighet utanför gruppen. Den som går med blir aldrig ägare. Ägaren kan alltid göra gruppen privat igen; att göra den offentlig kräver behörigheten.
+- Medlemskap avgörs av API:t och databasen. Ingen kan gå med direkt i Matrix (rummen är bara för inbjudna, och bara tjänstekontot bjuder in). En kanal (rollstyrd) kan aldrig göras om till en grupp, inte ens direkt i databasen (`channel_kind_rules`).
+- Nya medlemmar ser bara det som skrivs efter att de gått med.
+- **Gruppbild** är en symbol och en färg ur en fast lista. Foton används inte: rummets tillstånd i Matrix är inte krypterat, och ett foto kan avslöja vilka som är med.
+- Ägaren fäster meddelanden i sin grupp; i kanaler gör moderatorer och administratörer det.
 
 ## 8. Säkerhetstester som skrivs (krav för godkänd fas)
 

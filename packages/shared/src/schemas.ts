@@ -127,12 +127,23 @@ const conversationDescription = z.string().trim().max(1024).nullable().optional(
 
 export const peopleQuery = z.object({ q: z.string().trim().max(64).optional() }).strict();
 export const createDmBody = z.object({ userId: z.uuid() }).strict();
+/** Gruppbild: en symbol och en färg. Inga foton – rummets tillstånd är inte krypterat. */
+export const GROUP_EMOJIS = ['🚗', '🏎️', '🚙', '🛻', '🏍️', '🔧', '🛠️', '⚙️', '🏁', '🚦', '⛽', '🔥', '⚡', '🌙', '🌃', '🎵', '📸', '🗺️', '🍔', '☕', '🎉', '💬', '⭐', '🛞'] as const;
+export const GROUP_COLORS = ['natrium', 'brom', 'gront', 'bla', 'lila', 'gra'] as const;
+export const groupVisibility = z.enum(['privat', 'offentlig']);
 export const createGroupBody = z.object({
   name: conversationName,
   description: conversationDescription,
-  memberIds: z.array(z.uuid()).min(1, 'Välj minst en person').max(49),
+  visibility: groupVisibility.default('privat'),
+  memberIds: z.array(z.uuid()).max(49),
+}).strict().refine((b) => b.visibility === 'offentlig' || b.memberIds.length >= 1, { message: 'Välj minst en person', path: ['memberIds'] });
+export const updateGroupBody = z.object({
+  name: conversationName.optional(),
+  description: conversationDescription,
+  visibility: groupVisibility.optional(),
+  avatarEmoji: z.enum(GROUP_EMOJIS).nullable().optional(),
+  avatarColor: z.enum(GROUP_COLORS).nullable().optional(),
 }).strict();
-export const updateGroupBody = z.object({ name: conversationName.optional(), description: conversationDescription }).strict();
 export const addMembersBody = z.object({ userIds: z.array(z.uuid()).min(1).max(49) }).strict();
 
 // ─────────── Tävlingar ───────────

@@ -8,7 +8,8 @@
     "verifiering": "node verifiering.cjs",
     "tavling": "node tavling.cjs",
     "bilagor": "node bilagor.cjs",
-    "fasta": "node fasta.cjs"
+    "fasta": "node fasta.cjs",
+    "grupper": "node grupper.cjs"
   },
   "dependencies": {
     "playwright": "1.63.0",

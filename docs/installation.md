@@ -84,6 +84,10 @@ pnpm --filter @tm/e2e bilagor
 pnpm --filter @tm/e2e fasta
 ```
 
+```bash
+pnpm --filter @tm/e2e grupper
+```
+
 Skärmbilder hamnar i `e2e/skarmbilder/`.
 
 ### Ändra behörigheter eller roller

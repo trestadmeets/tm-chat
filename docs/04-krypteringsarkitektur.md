@@ -153,5 +153,7 @@ Inget av detta kan göras i det tysta, och inget av det ger tillgång till medde
 - Servern kan inte söka i krypterade meddelanden, och ska inte kunna det. Sökningen sker i webbläsaren bland de meddelanden som redan är dekrypterade i minnet. "Sök längre bakåt" hämtar och dekrypterar äldre historik (bara den som användaren har rätt att läsa).
 - Inget sökindex sparas på disk, och sökorden skickas aldrig till servern.
 
-**Inte klart än:** gruppbild, verifiering av andra användare (bara egna enheter verifieras i dag) och QR-verifiering.
+**Gruppbild:** en symbol och en färg som lagras i Trestads databas. Ett foto skulle ligga okrypterat i rummets tillstånd och kunna avslöja vilka som är med, så foton används inte.
+
+**Inte klart än:** verifiering av andra användare (bara egna enheter verifieras i dag) och QR-verifiering.
 
