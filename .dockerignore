@@ -1,0 +1,16 @@
+# Det här skickas aldrig in i Docker-bygget. Beroenden och byggen görs om i containern, så att
+# inget från din egen dator (t.ex. Windows-versioner av node_modules) följer med.
+**/node_modules
+**/.next
+**/dist
+**/.turbo
+**/*.tsbuildinfo
+.git
+.github
+.dev
+.env
+.env.*
+!.env.example
+e2e
+dump.rdb
+**/*.log
