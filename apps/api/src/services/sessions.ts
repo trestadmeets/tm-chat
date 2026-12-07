@@ -17,11 +17,11 @@ export interface SessionRow {
   permVersion: number;
 }
 
-export async function createSession(sql: Sql | Tx, userId: string, opts: { mfaVerified: boolean; userAgent?: string; ip: string | null }) {
+export async function createSession(sql: Sql | Tx, userId: string, opts: { mfaVerified: boolean; userAgent?: string; ip: Buffer | null }) {
   const token = randomToken(32);
   const csrf = randomToken(24);
   const [row] = await sql<{ id: string }[]>`
-    INSERT INTO sessions (user_id, token_hash, csrf_token, mfa_verified, user_agent, ip_prefix, expires_at)
+    INSERT INTO sessions (user_id, token_hash, csrf_token, mfa_verified, user_agent, ip_enc, expires_at)
     VALUES (${userId}, ${sha256(token)}, ${csrf}, ${opts.mfaVerified}, ${opts.userAgent?.slice(0, 256) ?? null}, ${opts.ip},
             now() + make_interval(days => ${SESSION_TTL_DAYS}))
     RETURNING id`;

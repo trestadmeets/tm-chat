@@ -112,6 +112,18 @@ Varje tävling har en egen kanal under **TÄVLINGAR** i chatten, med samma namn 
 - [ ] Samma sak i ett direktmeddelande och i en grupp.
 - [ ] Vanliga meddelanden går fram som vanligt.
 - [ ] `chef`: Revisionsloggen visar **Försökte dela en plats utanför infokanalerna (stoppat)** med vem och var, men aldrig texten.
+- [ ] `chef` och `admin` stoppas inte: de kan skriva platsens namn, kartlänkar och koordinater i alla kanaler.
+
+### POLIS-larm
+
+- [ ] `erik`, `kalle` och `ali` har ingen **POLIS**-knapp.
+- [ ] `chef`: öppna Förarlista (eller en tävlingskanal). Klicka **POLIS**. Rutan visar bilden och vilka kanaler som får den: Förarlista, Kvällslista, Säsongslista och de tävlingar som inte är avslutade. Inga allmänna kanaler.
+- [ ] Klicka **Skicka POLIS-larm**. Varje kanal får en bock. `erik` ser bilden i Förarlista och tävlingskanalen, `kalle` i Kvällslista.
+- [ ] Revisionsloggen visar **Skickade POLIS-larm till infokanalerna** och vilka kanaler.
+
+### IP-adresser
+
+- [ ] `admin` (superadmin): Revisionsloggen visar **Nät: …** under posterna. `chef` (administratör) ser inget nät.
 
 På plats skannar crew förarens skärm med mobilens kamera. Inklistringen finns för när kameran inte fungerar. Den personliga QR-koden för verifiering (`maja`, `nils`) har också **Visa koden som text**.
 

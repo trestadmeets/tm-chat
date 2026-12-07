@@ -22,7 +22,7 @@ export default async function matrixRoutes(app: FastifyInstance) {
     const userId = await matrix.ensureUser(session.userId);
     // Rätt rum innan klienten startar, så att kanallistan stämmer direkt.
     await matrix.reconcileUser(session.userId);
-    await securityLog(app.sql, session.userId, 'chatt.inloggning', req.ipPrefix);
+    await securityLog(app.sql, session.userId, 'chatt.inloggning', req.ipSealed);
     return { homeserverUrl: matrix.publicBaseUrl, userId, loginToken: matrix.loginToken(session.userId) };
   });
 
@@ -69,7 +69,7 @@ export default async function matrixRoutes(app: FastifyInstance) {
       if (k.user_id !== mxid) throw new HttpError(400, 'ogiltig_indata', 'Nycklarna gäller fel användare.');
     }
     await matrix.uploadSigningKeys(mxid, b.keys);
-    await securityLog(app.sql, session.userId, 'chatt.identitet_aterstalld', req.ipPrefix);
+    await securityLog(app.sql, session.userId, 'chatt.identitet_aterstalld', req.ipSealed);
     return { ok: true };
   });
 
@@ -83,7 +83,7 @@ export default async function matrixRoutes(app: FastifyInstance) {
     const own = new Set((await matrix.listDevices(mxid)).map((d) => d.device_id));
     const ids = b.deviceIds.filter((d) => own.has(d));
     if (ids.length) await matrix.deleteDevices(mxid, ids);
-    await securityLog(app.sql, session.userId, 'chatt.enheter_utloggade', req.ipPrefix, { antal: ids.length });
+    await securityLog(app.sql, session.userId, 'chatt.enheter_utloggade', req.ipSealed, { antal: ids.length });
     return { removed: ids.length };
   });
 }

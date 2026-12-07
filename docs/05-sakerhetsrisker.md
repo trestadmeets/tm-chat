@@ -23,3 +23,19 @@
 ## Saker som måste bestämmas innan Fas 2
 
 Se "Öppna frågor" i `06-utvecklingsplan.md`.
+
+## IP-adresser
+
+Ingen hel IP-adress sparas. API:t kortar adressen till nätet (/24 för IPv4, /48 för IPv6, t.ex. `83.250.12.0/24`) och krypterar nätet (AES-256-GCM, samma nyckel som övriga krypterade fält) innan något når databasen.
+
+| Var | Vad som sparas |
+|---|---|
+| Sessioner, inloggningsförsök, säkerhetsloggen, revisionsloggen | Bara det krypterade nätet (`ip_enc`). Klartextkolumnen `ip_prefix` töms av databasen vid varje ny rad. |
+| Gränser för antal anrop (Redis) | En HMAC av adressen, inte adressen, och bara i en minut. |
+| API:ts logg | Metod och adress (URL), aldrig klientens IP. |
+| Synapse (chatten) | Läser inte proxyns `X-Forwarded-For` (`x_forwarded: false`), så Synapse ser bara proxyns interna adress. Klientens IP hamnar aldrig i Synapses databas eller logg. |
+
+- Nätet visas bara för **superadmin**, i revisionsloggen. Administratörer och alla andra ser det aldrig; API:t skickar det inte till dem.
+- Äldre poster från innan krypteringen (migrering 0017) krypteras av API:t när det startar. Det är den enda ändring revisions- och säkerhetsloggen tillåter: ett nät i klartext byts mot samma nät krypterat, en gång per post, genom databasfunktionen `log_seal_ip`. Allt annat i posten måste vara oförändrat, och hashkedjan (som inte omfattar IP) är hel.
+- Caddy (proxyn framför allt) skriver ingen åtkomstlogg.
+

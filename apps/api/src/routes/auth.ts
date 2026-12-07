@@ -47,8 +47,8 @@ export default async function authRoutes(app: FastifyInstance) {
     const ok = await verifyPassword(u?.passwordHash ?? null, body.password);
 
     const fail = async (msg = GENERIC_LOGIN_ERROR) => {
-      await sql`INSERT INTO login_attempts (username_hash, ip_prefix, success) VALUES (${uHash}, ${req.ipPrefix}, false)`;
-      if (u) await securityLog(sql, u.id, 'inloggning.misslyckad', req.ipPrefix);
+      await sql`INSERT INTO login_attempts (username_hash, ip_enc, success) VALUES (${uHash}, ${req.ipSealed}, false)`;
+      if (u) await securityLog(sql, u.id, 'inloggning.misslyckad', req.ipSealed);
       throw new HttpError(401, 'inloggning_misslyckad', msg);
     };
     if (!u || !ok) return fail();
@@ -57,15 +57,15 @@ export default async function authRoutes(app: FastifyInstance) {
     let mfaVerified = false;
     if (u.mfaEnabled) {
       if (!body.totp) return reply.send({ mfaRequired: true });
-      const method = await withTx(sql, req.ipPrefix, (tx) => verifySecondFactor(tx, cipher, u.id, body.totp!));
+      const method = await withTx(sql, req.ipSealed, (tx) => verifySecondFactor(tx, cipher, u.id, body.totp!));
       if (!method) return fail('Fel verifieringskod.');
       mfaVerified = true;
-      if (method === 'recovery') await securityLog(sql, u.id, 'mfa.aterstallningskod_anvand', req.ipPrefix);
+      if (method === 'recovery') await securityLog(sql, u.id, 'mfa.aterstallningskod_anvand', req.ipSealed);
     }
 
-    const { token } = await createSession(sql, u.id, { mfaVerified, userAgent: req.headers['user-agent'], ip: req.ipPrefix });
-    await sql`INSERT INTO login_attempts (username_hash, ip_prefix, success) VALUES (${uHash}, ${req.ipPrefix}, true)`;
-    await securityLog(sql, u.id, 'inloggning.lyckad', req.ipPrefix, { mfa: mfaVerified });
+    const { token } = await createSession(sql, u.id, { mfaVerified, userAgent: req.headers['user-agent'], ip: req.ipSealed });
+    await sql`INSERT INTO login_attempts (username_hash, ip_enc, success) VALUES (${uHash}, ${req.ipSealed}, true)`;
+    await securityLog(sql, u.id, 'inloggning.lyckad', req.ipSealed, { mfa: mfaVerified });
     setSessionCookie(reply, token);
     return { ok: true };
   });
@@ -88,7 +88,7 @@ export default async function authRoutes(app: FastifyInstance) {
   }, async (req, reply) => {
     const body = parse(registerBody, req.body);
     const passwordHash = await hashPassword(body.password);
-    const userId = await withTx(sql, req.ipPrefix, async (tx) => {
+    const userId = await withTx(sql, req.ipSealed, async (tx) => {
       // Låser och förbrukar inbjudan atomiskt (förhindrar dubbelanvändning)
       const [inv] = body.invite ? await tx<{ id: string; email: string | null }[]>`
         UPDATE invitations SET uses = uses + 1
@@ -104,14 +104,14 @@ export default async function authRoutes(app: FastifyInstance) {
       });
       if (inv) {
         await tx`INSERT INTO invitation_uses (invitation_id, user_id) VALUES (${inv.id}, ${id})`;
-        await audit(tx, { actorId: id, action: 'konto.registrerat', targetUserId: id, targetType: 'inbjudan', targetId: inv.id, ip: req.ipPrefix });
+        await audit(tx, { actorId: id, action: 'konto.registrerat', targetUserId: id, targetType: 'inbjudan', targetId: inv.id, ip: req.ipSealed });
       } else {
         // Öppen registrering: kontot ser ingenting förrän det är verifierat.
-        await audit(tx, { actorId: id, action: 'konto.registrerat_oppet', targetUserId: id, ip: req.ipPrefix });
+        await audit(tx, { actorId: id, action: 'konto.registrerat_oppet', targetUserId: id, ip: req.ipSealed });
       }
       return id;
     });
-    const { token } = await createSession(sql, userId, { mfaVerified: false, userAgent: req.headers['user-agent'], ip: req.ipPrefix });
+    const { token } = await createSession(sql, userId, { mfaVerified: false, userAgent: req.headers['user-agent'], ip: req.ipSealed });
     setSessionCookie(reply, token);
     return reply.status(201).send({ ok: true });
   });

@@ -36,8 +36,8 @@ security_log     (append-only)
 | `user_profiles` | visningsnamn, avatar, statusrad, tema, språk |
 | `credentials` | Argon2id-hash, tidpunkt för lösenordsbyte |
 | `mfa_totp` | TOTP-hemlighet krypterad med applikationsnyckel (KMS eller env-nyckel), återställningskoder som hashar |
-| `sessions` | Token-hash (aldrig själva token), user_id, enhetsbeskrivning, IP-prefix, skapad, senast använd, utgår, återkallad |
-| `login_attempts` | För brute force-skydd: användarnamn (hashat), IP, tid, utfall |
+| `sessions` | Token-hash (aldrig själva token), user_id, enhetsbeskrivning, IP-nät krypterat (`ip_enc`), skapad, senast använd, utgår, återkallad |
+| `login_attempts` | För brute force-skydd: användarnamn (hashat), IP-nät krypterat (`ip_enc`), tid, utfall |
 | `invitations` | Token-hash, skapad av, e-post (valfritt), utgår, max antal användningar, använd av. **Ger alltid bara BAS**, aldrig någon annan roll. |
 
 ### Roller och behörigheter
@@ -88,7 +88,7 @@ Förarregistret (`driver_profiles`, `driver_notes`) togs bort i migrering 0015. 
 | `notifications` | Mottagare, typ, länk, läst. **Ingen meddelandetext.** |
 | `notification_preferences` | Per användare och per kanal: alla, omnämnanden, av |
 | `push_subscriptions` | Web Push-endpoint och nycklar |
-| `audit_log` | id, tidpunkt, actor_id, action, target_user_id, target_type, target_id, before (JSONB), after (JSONB), IP-prefix, `prev_hash`, `hash` |
+| `audit_log` | id, tidpunkt, actor_id, action, target_user_id, target_type, target_id, before (JSONB), after (JSONB), IP-nät krypterat (`ip_enc`), `prev_hash`, `hash` |
 | `security_log` | Inloggningar, misslyckade försök, låsningar, 2FA-ändringar, återkallade enheter |
 | `data_export_requests` | GDPR-export: status, skapad, fil, utgår |
 

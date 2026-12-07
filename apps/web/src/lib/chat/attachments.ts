@@ -98,6 +98,15 @@ export function safeName(name: string) {
 }
 
 export async function sendAttachment(client: MatrixClient, roomId: string, file: File, onProgress?: (fraction: number) => void, replyTo?: string | null) {
+  const content = await uploadAttachment(client, file, onProgress);
+  await client.sendMessage(roomId, { ...content, ...(replyTo ? { 'm.relates_to': { 'm.in_reply_to': { event_id: replyTo } } } : {}) } as never);
+}
+
+/**
+ * Krypterar och laddar upp en fil en gång. Svaret är meddelandets innehåll, som kan skickas till ett
+ * eller flera rum. Nyckeln till filen ligger i meddelandet, som krypteras för varje rum för sig.
+ */
+export async function uploadAttachment(client: MatrixClient, file: File, onProgress?: (fraction: number) => void): Promise<AttachmentContent & Record<string, unknown>> {
   if (file.size > MAX_UPLOAD_BYTES) throw new Error('Filen är större än 50 MB.');
   const prepared = await prepareFile(file);
   if (prepared.blob.size > MAX_UPLOAD_BYTES) throw new Error('Filen är större än 50 MB.');
@@ -115,9 +124,8 @@ export async function sendAttachment(client: MatrixClient, roomId: string, file:
     body: name, filename: name,
     info: { mimetype: prepared.mimetype, size: prepared.blob.size, ...(prepared.w ? { w: prepared.w, h: prepared.h } : {}) },
     file: { ...info, url: upload.content_uri },
-    ...(replyTo ? { 'm.relates_to': { 'm.in_reply_to': { event_id: replyTo } } } : {}),
   };
-  await client.sendMessage(roomId, content as never);
+  return content;
 }
 
 // Dekrypterade filer sparas i minnet medan sidan är öppen (aldrig på disk).

@@ -70,7 +70,7 @@ export default async function channelAdminRoutes(app: FastifyInstance) {
     const id = uuidParam(req.params.id);
     const b = parse(wipeBody, req.body);
 
-    const affected = await withTx(sql, req.ipPrefix, async (tx) => {
+    const affected = await withTx(sql, req.ipSealed, async (tx) => {
       const [c] = await tx<ChannelRow[]>`SELECT id, name, closed_at FROM channels WHERE id = ${id} AND kind = 'kanal' AND NOT is_archived FOR UPDATE`;
       if (!c) throw notFound('Kanalen finns inte.');
       if (b.confirm.trim() !== c.name) throw new HttpError(400, 'fel_bekraftelse', 'Kanalens namn stämmer inte. Skriv det exakt som det står.');
@@ -101,7 +101,7 @@ export default async function channelAdminRoutes(app: FastifyInstance) {
 
       const people = new Set([...readers, ...revoked, ...exceptions].map((r) => ('id' in r ? r.id : r.userId)));
       await audit(tx, {
-        actorId: session.userId, action: 'kanal.wipe', targetType: 'kanal', targetId: id, ip: req.ipPrefix,
+        actorId: session.userId, action: 'kanal.wipe', targetType: 'kanal', targetId: id, ip: req.ipSealed,
         after: { kanal: c.name, roller: roles, rollerBorttagna: revoked.length, undantagBorttagna: exceptions.length, stangd: close, personer: people.size },
       });
       return { people: [...people], revoked: revoked.length, closed: close, roles };
@@ -114,10 +114,10 @@ export default async function channelAdminRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/channels/:id/reopen', { config: { access: { permission: 'channel.wipe' } } }, async (req) => {
     const { session } = requireAuth(req);
     const id = uuidParam(req.params.id);
-    const people = await withTx(sql, req.ipPrefix, async (tx) => {
+    const people = await withTx(sql, req.ipSealed, async (tx) => {
       const r = await tx<{ name: string }[]>`UPDATE channels SET closed_at = NULL, closed_by = NULL WHERE id = ${id} AND closed_at IS NOT NULL RETURNING name`;
       if (!r.length) throw notFound('Kanalen är inte stängd.');
-      await audit(tx, { actorId: session.userId, action: 'kanal.oppnad', targetType: 'kanal', targetId: id, after: { kanal: r[0]!.name }, ip: req.ipPrefix });
+      await audit(tx, { actorId: session.userId, action: 'kanal.oppnad', targetType: 'kanal', targetId: id, after: { kanal: r[0]!.name }, ip: req.ipSealed });
       return tx<{ id: string }[]>`
         SELECT u.id FROM users u WHERE EXISTS (SELECT 1 FROM user_channel_access(u.id) a WHERE a.channel_id = ${id} AND a.can_read)`;
     });

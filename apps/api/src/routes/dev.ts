@@ -31,8 +31,8 @@ export default async function devRoutes(app: FastifyInstance) {
     const { username } = parse(z.object({ username: z.string().min(1).max(64) }).strict(), req.body);
     const [u] = await sql<{ id: string }[]>`SELECT id FROM users WHERE username = ${username} AND status = 'aktiv'`;
     if (!u) throw notFound('Kontot finns inte.');
-    const { token } = await createSession(sql, u.id, { mfaVerified: true, userAgent: req.headers['user-agent'], ip: req.ipPrefix });
-    await securityLog(sql, u.id, 'inloggning.lyckad', req.ipPrefix, { snabbinloggning: true });
+    const { token } = await createSession(sql, u.id, { mfaVerified: true, userAgent: req.headers['user-agent'], ip: req.ipSealed });
+    await securityLog(sql, u.id, 'inloggning.lyckad', req.ipSealed, { snabbinloggning: true });
     reply.setCookie(cfg.cookieName, token, { httpOnly: true, secure: cfg.secureCookies, sameSite: 'lax', path: '/', maxAge: SESSION_TTL_DAYS * 86400 });
     return { ok: true };
   });

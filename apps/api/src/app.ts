@@ -6,7 +6,7 @@ import websocket from '@fastify/websocket';
 import { Redis } from 'ioredis';
 import type { Config } from './config';
 import { createSql, type Sql } from './db';
-import { FieldCipher } from './crypto';
+import { FieldCipher, ipRateKey } from './crypto';
 import { HttpError } from './errors';
 import { PermissionService } from './services/permissions';
 import { EventBus } from './services/events';
@@ -23,6 +23,7 @@ import competitionRoutes from './routes/competitions';
 import pollRoutes from './routes/polls';
 import listRoutes from './routes/lists';
 import raceRoutes from './routes/race';
+import alertRoutes from './routes/alerts';
 import devRoutes from './routes/dev';
 
 export interface Deps {
@@ -71,7 +72,8 @@ export function createDeps(config: Config): Deps {
 
 export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Promise<FastifyInstance> {
   const app = Fastify({
-    logger: opts.logger ?? false,
+    // Loggen får metod och adress, aldrig klientens IP.
+    logger: opts.logger ? { serializers: { req: (r) => ({ method: r.method, url: r.routeOptions?.url ?? r.url.split('?')[0] }) } } : false,
     trustProxy: deps.config.TRUST_PROXY === 'true',
     bodyLimit: 64 * 1024,
     // Loggar aldrig cookies eller lösenord
@@ -90,6 +92,8 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Pro
     timeWindow: '1 minute',
     redis: deps.redis,
     nameSpace: 'rl:',
+    // Adressen hamnar aldrig i klartext i Redis.
+    keyGenerator: (req) => ipRateKey(deps.config.APP_ENCRYPTION_KEY, req.ip),
     errorResponseBuilder: (_req, ctx) => ({
       statusCode: 429,
       error: 'for_manga_anrop',
@@ -131,6 +135,7 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Pro
   await app.register(pollRoutes, { prefix: '/polls' });
   await app.register(listRoutes, { prefix: '/lists' });
   await app.register(raceRoutes, { prefix: '/race' });
+  await app.register(alertRoutes, { prefix: '/alerts' });
   // Bara lokal testning; loadConfig vägrar annars starta med flaggan på.
   if (deps.config.DEV_SNABBINLOGGNING === 'på' && deps.config.NODE_ENV === 'development' && !deps.config.secureCookies) {
     await app.register(devRoutes, { prefix: '/dev' });

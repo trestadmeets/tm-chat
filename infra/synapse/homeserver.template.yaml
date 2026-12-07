@@ -16,7 +16,9 @@ listeners:
     bind_addresses: ["${SYNAPSE_BIND}"]
     type: http
     tls: false
-    x_forwarded: true
+    # Synapse ska inte veta var användarna sitter. Proxyns X-Forwarded-For läses inte, så Synapse
+    # ser bara proxyns interna adress, och klientens IP hamnar aldrig i Synapses databas eller logg.
+    x_forwarded: false
     # Bara klient-API. Federation stängs av helt. Adminvägarna (/_synapse/admin)
     # serveras här också, men Caddy och Next släpper bara igenom /_matrix/client.
     resources:
@@ -76,7 +78,8 @@ enable_set_displayname: false
 enable_set_avatar_url: false
 forget_rooms_on_leave: true
 redaction_retention_period: 7d
-user_ips_max_age: 28d
+# Synapse ser bara proxyns adress (x_forwarded: false). Sparas ändå så kort tid som möjligt.
+user_ips_max_age: 1d
 
 modules:
   - module: trestad_rules.TrestadRules
@@ -84,10 +87,11 @@ modules:
       bot_user_id: "@${MATRIX_BOT_LOCALPART}:${MATRIX_SERVER_NAME}"
 
 # Gränser för inloggning i chatten. Trestad-API:t har egna, strängare gränser för biljetterna.
+# Alla anrop kommer från proxyns adress, så gränsen per adress gäller alla tillsammans och är högre.
 rc_login:
   address:
-    per_second: ${SYNAPSE_RC_LOGIN_PER_SECOND}
-    burst_count: ${SYNAPSE_RC_LOGIN_BURST}
+    per_second: ${SYNAPSE_RC_LOGIN_ADDRESS_PER_SECOND}
+    burst_count: ${SYNAPSE_RC_LOGIN_ADDRESS_BURST}
   account:
     per_second: ${SYNAPSE_RC_LOGIN_PER_SECOND}
     burst_count: ${SYNAPSE_RC_LOGIN_BURST}

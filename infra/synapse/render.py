@@ -23,6 +23,8 @@ env = {
     "MATRIX_BOT_LOCALPART": "trestad",
     "SYNAPSE_RC_LOGIN_PER_SECOND": "0.17",
     "SYNAPSE_RC_LOGIN_BURST": "10",
+    "SYNAPSE_RC_LOGIN_ADDRESS_PER_SECOND": "5",
+    "SYNAPSE_RC_LOGIN_ADDRESS_BURST": "200",
     **{k: v for k, v in os.environ.items() if v},
 }
 if "MATRIX_SERVER_NAME" in env:

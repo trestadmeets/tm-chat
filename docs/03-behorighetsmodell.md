@@ -200,9 +200,19 @@ Platser ska bara delas i Förarlista, Kvällslista, Säsongslista och tävlingar
 - koordinater (decimalgrader med minst tre decimaler, grader/minuter) eller en plus-kod,
 - namnet, adressen eller gatan för en plats som har släppts de senaste 24 timmarna och som personen själv kan se (`GET /race/guard`).
 
+**Administratörer och superadmin är undantagna** (de har `race.manage`). De måste kunna skicka kartlänkar, koordinater och namn för hand om ett system krånglar. Servern avgör undantaget (`GET /race/guard` svarar `exempt`).
+
 Texten ligger kvar i rutan och personen får veta varför. Varje stoppat försök loggas i revisionsloggen som `plats.lackforsok` med typ (kartlänk, koordinater, plats) och var (kanal, grupp, DM), aldrig med texten. API:t tar inte emot någon text i loggningen.
 
 **Begränsningar.** Meddelandena är krypterade hela vägen, så servern kan inte läsa dem och kontrollen måste göras i appen. Den stoppar misstag och vanliga försök, men inte den som avsiktligt kringgår den: en ändrad app, en skärmdump eller bild, eller omskriven text ("gé ka enn"). Det som skyddar platsen är därför också att den bara visas för dem som får se den, och att läckförsök syns i loggen.
+
+### POLIS-larm
+
+I Förarlista, Kvällslista, Säsongslista och tävlingskanalerna har administratörer och superadmin (`alert.police`) en blå **POLIS**-knapp. Den skickar bilden "POLIS PÅ PLATS – invänta ny info" till alla infokanaler på en gång, oavsett i vilken av dem knappen trycks.
+
+- Servern väljer kanalerna: Förarlista, Kvällslista, Säsongslista och tävlingskanalerna för tävlingar som inte är avslutade. Bara kanaler som redan finns kommer med, och inga skapas. Kanaler som stängts efter en wipe och kanaler personen inte får skriva i hoppas över.
+- Bilden krypteras i administratörens app och laddas upp en gång. Meddelandet krypteras sedan för varje rum för sig, så bara de som får läsa kanalen ser det.
+- Larmet loggas som `larm.polis` med kanalerna. Kom det inte fram till någon kanal visas det med ett kryss, så att administratören kan skicka bilden där för hand.
 
 ### Skrivskyddade kanaler och pingar
 

@@ -52,13 +52,13 @@ export default async function pollRoutes(app: FastifyInstance) {
     const { publicKey, privateKey } = await keyPair('rsa', { modulusLength: 2048, publicExponent: 65537 });
     const jwk = publicKey.export({ format: 'jwk' });
     const pem = privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
-    const poll = await withTx(sql, req.ipPrefix, async (tx) => {
+    const poll = await withTx(sql, req.ipSealed, async (tx) => {
       const [p] = await tx<PollRow[]>`
         INSERT INTO polls (channel_id, created_by, option_count, closes_at, key_n, key_e, private_key_enc)
         VALUES (${b.channelId}, ${session.userId}, ${b.optionCount}, now() + make_interval(mins => ${b.durationMinutes}),
                 ${jwk.n!}, ${jwk.e!}, ${cipher.encrypt(pem)})
         RETURNING id, channel_id, created_by, option_count, closes_at, closed_at, key_n, key_e, created_at`;
-      await audit(tx, { actorId: session.userId, action: 'omrostning.skapad', targetType: 'channel', targetId: b.channelId, after: { pollId: p!.id, optionCount: b.optionCount, durationMinutes: b.durationMinutes }, ip: req.ipPrefix });
+      await audit(tx, { actorId: session.userId, action: 'omrostning.skapad', targetType: 'channel', targetId: b.channelId, after: { pollId: p!.id, optionCount: b.optionCount, durationMinutes: b.durationMinutes }, ip: req.ipSealed });
       return p!;
     });
     reply.code(201);
@@ -144,9 +144,9 @@ export default async function pollRoutes(app: FastifyInstance) {
     const p = await loadPoll((req.params as { id: string }).id);
     if (!(await canRead(session.userId, p.channelId))) throw notFound('Omröstningen hittades inte');
     if (p.closedAt) return { poll: await view(p, session.userId) };
-    await withTx(sql, req.ipPrefix, async (tx) => {
+    await withTx(sql, req.ipSealed, async (tx) => {
       await tx`UPDATE polls SET closed_at = now() WHERE id = ${p.id}`;
-      await audit(tx, { actorId: session.userId, action: 'omrostning.stangd', targetType: 'channel', targetId: p.channelId, after: { pollId: p.id }, ip: req.ipPrefix });
+      await audit(tx, { actorId: session.userId, action: 'omrostning.stangd', targetType: 'channel', targetId: p.channelId, after: { pollId: p.id }, ip: req.ipSealed });
     });
     void changed(p.id);
     return { poll: await view(await loadPoll(p.id), session.userId) };

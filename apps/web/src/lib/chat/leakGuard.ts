@@ -13,6 +13,9 @@ import { RACE_KEYS } from '@/lib/race';
  *  - koordinater eller en plus-kod,
  *  - namnet eller adressen på en plats som har släppts och som personen själv kan se.
  *
+ * Administratörer och superadmin (de som får släppa platser) är undantagna. De måste kunna dela
+ * kartlänkar, koordinater och namn för hand om något system krånglar. Servern avgör det (`exempt`).
+ *
  * Meddelandena är krypterade hela vägen, så servern kan inte läsa dem. Kontrollen görs därför här i
  * appen. Varje stoppat försök loggas hos servern, utan texten.
  */
@@ -72,13 +75,13 @@ export const LEAK_TEXT: Record<LeakKind, string> = {
 export function useLeakGuard(where: LeakWhere | null) {
   const { data } = useQuery({
     queryKey: RACE_KEYS.guard,
-    queryFn: () => api<{ places: GuardPlace[] }>('/race/guard').then((r) => r.places),
+    queryFn: () => api<{ exempt: boolean; places: GuardPlace[] }>('/race/guard'),
     enabled: where !== null,
     refetchInterval: 60_000,
   });
   return useCallback((text: string, channelId: string): LeakKind | null => {
-    if (!where) return null;
-    const kind = findLeak(text, data ?? []);
+    if (!where || data?.exempt) return null;
+    const kind = findLeak(text, data?.places ?? []);
     if (kind) void api('/race/leak-attempt', { method: 'POST', body: { kind, where, channelId } }).catch(() => {});
     return kind;
   }, [where, data]);

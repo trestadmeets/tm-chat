@@ -43,7 +43,7 @@ export default async function raceRoutes(app: FastifyInstance) {
 
   function asActor<T>(req: FastifyRequest, fn: (tx: Tx, actor: string) => Promise<T>) {
     const { session } = requireAuth(req);
-    return withTx(sql, req.ipPrefix, async (tx) => {
+    return withTx(sql, req.ipSealed, async (tx) => {
       await tx`SELECT set_config('tm.actor', ${session.userId}, true)`;
       return fn(tx, session.userId);
     });
@@ -73,7 +73,7 @@ export default async function raceRoutes(app: FastifyInstance) {
       const [r] = await tx<{ id: string }[]>`
         INSERT INTO race_locations (name_enc, maps_url_enc, address_enc, created_by, updated_by)
         VALUES (${cipher.encrypt(b.name)}, ${cipher.encrypt(b.mapsUrl)}, ${cipher.encrypt(b.address)}, ${actor}, ${actor}) RETURNING id`;
-      await audit(tx, { actorId: actor, action: 'race.plats_skapad', targetType: 'race_plats', targetId: r!.id, ip: req.ipPrefix });
+      await audit(tx, { actorId: actor, action: 'race.plats_skapad', targetType: 'race_plats', targetId: r!.id, ip: req.ipSealed });
       return r!.id;
     });
     return reply.status(201).send({ id });
@@ -87,7 +87,7 @@ export default async function raceRoutes(app: FastifyInstance) {
                            address_enc = ${cipher.encrypt(b.address)}, updated_by = ${actor}
                          WHERE id = ${id} RETURNING id`;
       if (!r.length) throw notFound('Platsen finns inte.');
-      await audit(tx, { actorId: actor, action: 'race.plats_andrad', targetType: 'race_plats', targetId: id, ip: req.ipPrefix });
+      await audit(tx, { actorId: actor, action: 'race.plats_andrad', targetType: 'race_plats', targetId: id, ip: req.ipSealed });
     });
     return { ok: true };
   });
@@ -98,7 +98,7 @@ export default async function raceRoutes(app: FastifyInstance) {
       await asActor(req, async (tx, actor) => {
         const r = await tx`UPDATE race_locations SET archived_at = ${archived ? sql`now()` : null}, updated_by = ${actor} WHERE id = ${id} RETURNING id`;
         if (!r.length) throw notFound('Platsen finns inte.');
-        await audit(tx, { actorId: actor, action: archived ? 'race.plats_arkiverad' : 'race.plats_aterstalld', targetType: 'race_plats', targetId: id, ip: req.ipPrefix });
+        await audit(tx, { actorId: actor, action: archived ? 'race.plats_arkiverad' : 'race.plats_aterstalld', targetType: 'race_plats', targetId: id, ip: req.ipSealed });
       });
       return { ok: true };
     });
@@ -122,7 +122,7 @@ export default async function raceRoutes(app: FastifyInstance) {
         VALUES (${loc.id}, ${loc.nameEnc}, ${loc.mapsUrlEnc}, ${loc.addressEnc}, ${actor}, now() + make_interval(mins => ${b.delayMinutes}), ${b.competitionId ?? null})
         RETURNING id`;
       // Bara vilken plats och fördröjningen loggas, aldrig adressen.
-      await audit(tx, { actorId: actor, action: 'race.slappt', targetType: 'race_plats', targetId: loc.id, after: { utskick: r!.id, fordrojningMinuter: b.delayMinutes, ...(b.competitionId ? { tavling: b.competitionId } : {}) }, ip: req.ipPrefix });
+      await audit(tx, { actorId: actor, action: 'race.slappt', targetType: 'race_plats', targetId: loc.id, after: { utskick: r!.id, fordrojningMinuter: b.delayMinutes, ...(b.competitionId ? { tavling: b.competitionId } : {}) }, ip: req.ipSealed });
       return r!.id;
     });
     await changedAll();
@@ -136,7 +136,7 @@ export default async function raceRoutes(app: FastifyInstance) {
       const r = await tx<{ locationId: string }[]>`
         UPDATE race_releases SET public_at = least(public_at, now()) WHERE id = ${id} RETURNING location_id`;
       if (!r.length) throw notFound('Utskicket finns inte.');
-      await audit(tx, { actorId: actor, action: 'race.slappt_till_publik', targetType: 'race_plats', targetId: r[0]!.locationId, after: { utskick: id }, ip: req.ipPrefix });
+      await audit(tx, { actorId: actor, action: 'race.slappt_till_publik', targetType: 'race_plats', targetId: r[0]!.locationId, after: { utskick: id }, ip: req.ipSealed });
     });
     await notifyDue();
     return { ok: true };
@@ -199,6 +199,8 @@ export default async function raceRoutes(app: FastifyInstance) {
   app.get('/guard', { config: { access: 'verified' } }, async (req) => {
     const { session } = requireAuth(req);
     const staff = isStaff(req);
+    // Administratörerna släpper platserna själva och måste kunna dela dem för hand om något krånglar.
+    if (staff) return { exempt: true, places: [] };
     const comps = await sql<{ id: string }[]>`
       SELECT DISTINCT r.competition_id AS id FROM race_releases r
       WHERE r.competition_id IS NOT NULL AND r.created_at > now() - make_interval(hours => ${VISIBLE_HOURS})`;
@@ -208,7 +210,7 @@ export default async function raceRoutes(app: FastifyInstance) {
       const v = await viewFor(session.userId, staff, scope);
       if (v?.current) places.set(v.current.id, { name: v.current.name, address: v.current.address, mapsUrl: v.current.mapsUrl });
     }
-    return { places: [...places.values()] };
+    return { exempt: false, places: [...places.values()] };
   });
 
   /** Ett stoppat läckförsök loggas, utan texten, så att administratörerna ser vem som försökte. */
@@ -217,7 +219,7 @@ export default async function raceRoutes(app: FastifyInstance) {
     const b = parse(leakAttemptBody, req.body);
     await audit(sql, {
       actorId: session.userId, action: 'plats.lackforsok', targetUserId: session.userId,
-      targetType: b.channelId ? 'kanal' : null, targetId: b.channelId ?? null, after: { typ: b.kind, var: b.where }, ip: req.ipPrefix,
+      targetType: b.channelId ? 'kanal' : null, targetId: b.channelId ?? null, after: { typ: b.kind, var: b.where }, ip: req.ipSealed,
     });
     return { ok: true };
   });

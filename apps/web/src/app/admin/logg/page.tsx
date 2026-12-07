@@ -20,6 +20,7 @@ function describe(e: Entry): string | null {
   if (e.targetType === 'behorighet') return `${e.targetId} (${e.after?.effekt === 'deny' || e.before?.effekt === 'deny' ? 'nekas' : 'tillåts'})`;
   if (e.action === 'kanal.wipe') return `${e.after?.kanal}: ${e.after?.stangd ? 'stängd' : `${e.after?.rollerBorttagna} roller borttagna`}, ${e.after?.personer} personer påverkade`;
   if (e.action === 'race.slappt') return Number(e.after?.fordrojningMinuter) ? `publiken efter ${e.after?.fordrojningMinuter} min` : 'förare och publik samtidigt';
+  if (e.action === 'larm.polis') return Array.isArray(e.after?.kanaler) ? (e.after.kanaler as string[]).join(', ') : null;
   if (e.after?.orsak === 'utgangen') return 'Tiden gick ut';
   if (e.after?.orsak) return `”${e.after.orsak}”`;
   return null;
@@ -62,6 +63,8 @@ export default function AuditPage() {
                 <td className="px-4 py-2.5">
                   <span className="font-medium">{auditLabel(e.action)}</span>
                   {describe(e) ? <span className="block text-sm text-dampad">{describe(e)}</span> : null}
+                  {/* IP-nätet är krypterat i databasen och skickas bara till superadmin. */}
+                  {e.ipPrefix ? <span className="block text-xs text-svag">Nät: {e.ipPrefix}</span> : null}
                 </td>
                 <td className="px-4 py-2.5">{e.targetUserId ? <Link className="hover:underline" href={`/admin/anvandare/${e.targetUserId}`}>{e.targetName}</Link> : '–'}</td>
                 <td className="px-4 py-2.5">{e.actorId ? <Link className="hover:underline" href={`/admin/anvandare/${e.actorId}`}>{e.actorName}</Link> : <span className="text-dampad">Systemet</span>}</td>

@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 /** Kryptografiskt slumpmässig token i base64url. */
 export const randomToken = (bytes = 32) => randomBytes(bytes).toString('base64url');
@@ -45,4 +45,12 @@ export function ipPrefix(ip: string | undefined): string | null {
     return parts.slice(0, 3).join(':') + '::/48';
   }
   return null;
+}
+
+/**
+ * Nyckel för gränsvärden (antal anrop per minut) i Redis. Adressen sparas aldrig i klartext där:
+ * den ersätts av en HMAC med en nyckel som härleds ur appens krypteringsnyckel.
+ */
+export function ipRateKey(secret: string, ip: string | undefined): string {
+  return createHmac('sha256', `rate-limit|${secret}`).update(ip ?? '').digest('base64url').slice(0, 22);
 }

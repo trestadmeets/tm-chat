@@ -290,6 +290,45 @@ async function join(page, carMake, carModel, regPlate) {
   if (await erik.getByTestId('vantande').count()) fail('Platsen lades i kö för att skickas');
   log('Läckskyddet gäller också direktmeddelanden: OK');
 
+  // ── Administratörer är undantagna från läckskyddet ──
+  const fordonAdmin = await admin.evaluate(async () => (await (await fetch('/api/channels')).json()).categories.flatMap((c) => c.channels).find((c) => c.name === 'Fordonsfrågor').id);
+  await admin.goto(`${BASE}/kanal/${fordonAdmin}`);
+  await admin.waitForSelector('textarea#meddelande', { timeout: 60000 });
+  const manual = `GKN Exempelvägen 1 https://maps.app.goo.gl/exempelGKN 57.7089, 11.9746 (${Date.now()})`;
+  await admin.locator('textarea#meddelande').fill(manual);
+  await admin.keyboard.press('Enter');
+  await admin.locator('[data-event-id^="$"]', { hasText: manual }).waitFor({ timeout: 30000 });
+  if (await admin.getByTestId('platslacka').count()) fail('Läckskyddet stoppade administratören');
+  log('Administratören kan dela plats, kartlänk och koordinater för hand: OK');
+
+  // ── POLIS-larm: en knapp, bilden går till alla infokanaler ──
+  // Publiken (Kalle) har chatten igång innan larmet går, så att hans enhet får nyckeln.
+  const kvall = await kalle.evaluate(async () => (await (await fetch('/api/channels')).json()).categories.flatMap((c) => c.channels).find((c) => c.infoList === 'kvall').id);
+  await kalle.goto(`${BASE}/kanal/${kvall}`);
+  await setupKeys(kalle);
+  await kalle.getByRole('heading', { name: 'Kvällslista' }).waitFor({ timeout: 60000 });
+  if (await kalle.getByTestId('polis-knapp').count()) fail('Publiken har POLIS-knappen');
+  await erik.goto(`${BASE}${channelHref}`);
+  await erik.getByRole('region', { name: 'Var racet är' }).waitFor({ timeout: 30000 });
+  if (await erik.getByTestId('polis-knapp').count()) fail('Föraren har POLIS-knappen');
+  await admin.goto(`${BASE}${channelHref}`);
+  await admin.getByTestId('polis-knapp').click();
+  const larm = admin.getByRole('dialog');
+  const targets = larm.getByRole('list', { name: 'Kanaler som får larmet' });
+  for (const ch of ['Förarlista', 'Kvällslista', 'Säsongslista', name]) await targets.getByText(ch, { exact: true }).waitFor();
+  if (await targets.getByText('Fordonsfrågor').count()) fail('Larmet går till en allmän kanal');
+  await admin.screenshot({ path: S + '13-polis.png' });
+  await larm.getByRole('button', { name: 'Skicka POLIS-larm' }).click();
+  await larm.getByRole('button', { name: 'Klar' }).waitFor({ timeout: 60000 });
+  if (await larm.getByLabel('Kunde inte skickas').count()) fail('Larmet kom inte fram till alla kanaler');
+  await larm.getByRole('button', { name: 'Klar' }).click();
+  // Föraren ser bilden i tävlingskanalen, publiken i Kvällslista.
+  await erik.reload();
+  await erik.getByTestId('bilaga-bild').first().waitFor({ timeout: 60000 });
+  await erik.screenshot({ path: S + '14-polis-hos-foraren.png' });
+  await kalle.getByTestId('bilaga-bild').first().waitFor({ timeout: 60000 });
+  log('POLIS-larmet gick till Förarlista, Kvällslista, Säsongslista och tävlingskanalen, inte till allmänna kanaler: OK');
+
   // ── Johan: verifierad men inte förare – ser inga tävlingar ──
   const johan = await login(browser, 'johan');
   if (await johan.getByRole('link', { name: 'Tävlingar' }).count()) fail('Johan ser Tävlingar utan förarroll');

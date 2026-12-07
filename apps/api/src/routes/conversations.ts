@@ -99,13 +99,13 @@ export default async function conversationRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/:id/join', { config: { access: 'verified', rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req) => {
     const { session } = requireAuth(req);
     if (!matrix) throw chatOff();
-    await withTx(sql, req.ipPrefix, async (tx) => {
+    await withTx(sql, req.ipSealed, async (tx) => {
       const c = await loadGroup(tx, req.params.id);
       if (c.kind !== 'offentlig_grupp') throw notFound('Samtalet hittades inte');
       const [row] = await tx`INSERT INTO conversation_members (channel_id, user_id, added_by) VALUES (${c.id}, ${session.userId}, ${session.userId})
         ON CONFLICT (channel_id, user_id) DO UPDATE SET left_at = NULL, is_owner = false, added_by = EXCLUDED.added_by, added_at = now()
         WHERE conversation_members.left_at IS NOT NULL RETURNING user_id`;
-      if (row) await audit(tx, { actorId: session.userId, action: 'grupp.gick_med', targetUserId: session.userId, targetType: 'kanal', targetId: c.id, ip: req.ipPrefix });
+      if (row) await audit(tx, { actorId: session.userId, action: 'grupp.gick_med', targetUserId: session.userId, targetType: 'kanal', targetId: c.id, ip: req.ipSealed });
     });
     await sync([session.userId]);
     return { ok: true };
@@ -132,7 +132,7 @@ export default async function conversationRoutes(app: FastifyInstance) {
     const b = parse(createDmBody, req.body);
     if (b.userId === session.userId) throw new HttpError(400, 'ogiltig_indata', 'Du kan inte skicka direktmeddelanden till dig själv.');
     const dmKey = [session.userId, b.userId].sort().join(':');
-    const id = await withTx(sql, req.ipPrefix, async (tx) => {
+    const id = await withTx(sql, req.ipSealed, async (tx) => {
       await activeUsers(tx, [b.userId]);
       await tx`SELECT pg_advisory_xact_lock(hashtext(${`dm:${dmKey}`}))`;
       const [existing] = await tx<{ id: string }[]>`SELECT id FROM channels WHERE dm_key = ${dmKey} AND NOT is_archived`;
@@ -140,7 +140,7 @@ export default async function conversationRoutes(app: FastifyInstance) {
         // Den som har fått en förfrågan och själv väljer att skriva till avsändaren godkänner den.
         const [accepted] = await tx`UPDATE conversation_members SET accepted_at = now()
           WHERE channel_id = ${existing.id} AND user_id = ${session.userId} AND accepted_at IS NULL RETURNING user_id`;
-        if (accepted) await audit(tx, { actorId: session.userId, action: 'dm.forfragan_godkand', targetUserId: b.userId, targetType: 'kanal', targetId: existing.id, ip: req.ipPrefix });
+        if (accepted) await audit(tx, { actorId: session.userId, action: 'dm.forfragan_godkand', targetUserId: b.userId, targetType: 'kanal', targetId: existing.id, ip: req.ipSealed });
         return existing.id;
       }
       const [c] = await tx<{ id: string }[]>`INSERT INTO channels (kind, name, dm_key, created_by) VALUES ('dm', 'Direktmeddelande', ${dmKey}, ${session.userId}) RETURNING id`;
@@ -158,12 +158,12 @@ export default async function conversationRoutes(app: FastifyInstance) {
   /** Godkänn: samtalet fortsätter som vanligt, och det som redan skrivits finns kvar. */
   app.post<{ Params: { id: string } }>('/:id/accept', { config: { access: 'verified' } }, async (req) => {
     const { session } = requireAuth(req);
-    const others = await withTx(sql, req.ipPrefix, async (tx) => {
+    const others = await withTx(sql, req.ipSealed, async (tx) => {
       const c = await loadGroup(tx, req.params.id);
       const [row] = await tx`UPDATE conversation_members SET accepted_at = now()
         WHERE channel_id = ${c.id} AND user_id = ${session.userId} AND left_at IS NULL AND accepted_at IS NULL RETURNING user_id`;
       if (!row) throw notFound('Det finns ingen obesvarad förfrågan här.');
-      await audit(tx, { actorId: session.userId, action: 'dm.forfragan_godkand', targetType: 'kanal', targetId: c.id, ip: req.ipPrefix });
+      await audit(tx, { actorId: session.userId, action: 'dm.forfragan_godkand', targetType: 'kanal', targetId: c.id, ip: req.ipSealed });
       return tx<{ userId: string }[]>`SELECT user_id FROM conversation_members WHERE channel_id = ${c.id} AND left_at IS NULL`;
     });
     for (const o of others) await events.toUser(o.userId, { type: 'permissions.changed' }).catch(() => {});
@@ -174,13 +174,13 @@ export default async function conversationRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/:id/decline', { config: { access: 'verified' } }, async (req) => {
     const { session } = requireAuth(req);
     if (!matrix) throw chatOff();
-    const people = await withTx(sql, req.ipPrefix, async (tx) => {
+    const people = await withTx(sql, req.ipSealed, async (tx) => {
       const c = await loadGroup(tx, req.params.id);
       const [m] = await tx<{ acceptedAt: Date | null }[]>`SELECT accepted_at FROM conversation_members WHERE channel_id = ${c.id} AND user_id = ${session.userId} AND left_at IS NULL`;
       if (!m || m.acceptedAt !== null) throw notFound('Det finns ingen obesvarad förfrågan här.');
       const members = await tx<{ userId: string }[]>`SELECT user_id FROM conversation_members WHERE channel_id = ${c.id} AND left_at IS NULL`;
       await tx`UPDATE channels SET is_archived = true WHERE id = ${c.id}`;
-      await audit(tx, { actorId: session.userId, action: 'dm.forfragan_avbojd', targetType: 'kanal', targetId: c.id, ip: req.ipPrefix });
+      await audit(tx, { actorId: session.userId, action: 'dm.forfragan_avbojd', targetType: 'kanal', targetId: c.id, ip: req.ipSealed });
       return members.map((r) => r.userId);
     });
     await sync(people);
@@ -194,13 +194,13 @@ export default async function conversationRoutes(app: FastifyInstance) {
     const b = parse(createGroupBody, req.body);
     if (b.visibility === 'offentlig' && !eff.permissions.includes('group.create_public')) throw forbidden('Du kan inte skapa offentliga grupper.');
     const others = [...new Set(b.memberIds)].filter((x) => x !== session.userId);
-    const id = await withTx(sql, req.ipPrefix, async (tx) => {
+    const id = await withTx(sql, req.ipSealed, async (tx) => {
       await activeUsers(tx, others);
       const [c] = await tx<{ id: string }[]>`INSERT INTO channels (kind, name, description, created_by)
         VALUES (${KIND[b.visibility]}, ${b.name}, ${b.description ?? null}, ${session.userId}) RETURNING id`;
       await tx`INSERT INTO conversation_members (channel_id, user_id, is_owner, added_by) VALUES (${c!.id}, ${session.userId}, true, ${session.userId})`;
       for (const u of others) await tx`INSERT INTO conversation_members (channel_id, user_id, added_by) VALUES (${c!.id}, ${u}, ${session.userId})`;
-      await audit(tx, { actorId: session.userId, action: 'grupp.skapad', targetType: 'kanal', targetId: c!.id, after: { namn: b.name, synlighet: b.visibility, medlemmar: others.length + 1 }, ip: req.ipPrefix });
+      await audit(tx, { actorId: session.userId, action: 'grupp.skapad', targetType: 'kanal', targetId: c!.id, after: { namn: b.name, synlighet: b.visibility, medlemmar: others.length + 1 }, ip: req.ipSealed });
       return c!.id;
     });
     await matrix.ensureChannelRoom(id);
@@ -213,7 +213,7 @@ export default async function conversationRoutes(app: FastifyInstance) {
     const { session, eff } = requireAuth(req);
     if (!matrix) throw chatOff();
     const b = parse(updateGroupBody, req.body);
-    const ch = await withTx(sql, req.ipPrefix, async (tx) => {
+    const ch = await withTx(sql, req.ipSealed, async (tx) => {
       const c = await requireGroupManager(tx, req.params.id, session.userId, eff);
       // Att göra en grupp offentlig kräver behörighet. Att göra den privat igen får ägaren alltid.
       const kind = b.visibility ? KIND[b.visibility] : c.kind;
@@ -228,7 +228,7 @@ export default async function conversationRoutes(app: FastifyInstance) {
           avatar_emoji = ${pick(b.avatarEmoji, before!.avatarEmoji)}, avatar_color = ${pick(b.avatarColor, before!.avatarColor)}
         WHERE id = ${req.params.id} RETURNING name, description, kind, avatar_emoji, avatar_color, matrix_room_id`;
       const { matrixRoomId: _, ...logged } = after!;
-      await audit(tx, { actorId: session.userId, action: 'grupp.andrad', targetType: 'kanal', targetId: req.params.id, before, after: logged, ip: req.ipPrefix });
+      await audit(tx, { actorId: session.userId, action: 'grupp.andrad', targetType: 'kanal', targetId: req.params.id, before, after: logged, ip: req.ipSealed });
       return after!;
     });
     if (ch.matrixRoomId) await matrix.syncRoomDetails(ch.matrixRoomId, ch.name, ch.description);
@@ -243,14 +243,14 @@ export default async function conversationRoutes(app: FastifyInstance) {
     if (!matrix) throw chatOff();
     const b = parse(addMembersBody, req.body);
     const ids = [...new Set(b.userIds)];
-    await withTx(sql, req.ipPrefix, async (tx) => {
+    await withTx(sql, req.ipSealed, async (tx) => {
       await requireGroupManager(tx, req.params.id, session.userId, eff);
       await activeUsers(tx, ids);
       for (const u of ids) {
         await tx`INSERT INTO conversation_members (channel_id, user_id, added_by) VALUES (${req.params.id}, ${u}, ${session.userId})
           ON CONFLICT (channel_id, user_id) DO UPDATE SET left_at = NULL, is_owner = false, added_by = EXCLUDED.added_by, added_at = now()
           WHERE conversation_members.left_at IS NOT NULL`;
-        await audit(tx, { actorId: session.userId, action: 'grupp.medlem_tillagd', targetUserId: u, targetType: 'kanal', targetId: req.params.id, ip: req.ipPrefix });
+        await audit(tx, { actorId: session.userId, action: 'grupp.medlem_tillagd', targetUserId: u, targetType: 'kanal', targetId: req.params.id, ip: req.ipSealed });
       }
     });
     await sync(ids);
@@ -263,7 +263,7 @@ export default async function conversationRoutes(app: FastifyInstance) {
     if (!matrix) throw chatOff();
     if (!UUID_RE.test(req.params.userId)) throw notFound('Personen hittades inte');
     const self = req.params.userId === session.userId;
-    const affected = await withTx(sql, req.ipPrefix, async (tx) => {
+    const affected = await withTx(sql, req.ipSealed, async (tx) => {
       const c = await loadGroup(tx, req.params.id);
       if (c.kind === 'dm') throw forbidden('Direktmeddelanden kan inte lämnas.');
       if (self) {
@@ -282,7 +282,7 @@ export default async function conversationRoutes(app: FastifyInstance) {
           RETURNING user_id`;
         if (!next) await tx`UPDATE channels SET is_archived = true WHERE id = ${c.id}`;
       }
-      await audit(tx, { actorId: session.userId, action: self ? 'grupp.lamnad' : 'grupp.medlem_borttagen', targetUserId: req.params.userId, targetType: 'kanal', targetId: c.id, ip: req.ipPrefix });
+      await audit(tx, { actorId: session.userId, action: self ? 'grupp.lamnad' : 'grupp.medlem_borttagen', targetUserId: req.params.userId, targetType: 'kanal', targetId: c.id, ip: req.ipSealed });
       const rest = await tx<{ userId: string }[]>`SELECT user_id FROM conversation_members WHERE channel_id = ${c.id} AND left_at IS NULL`;
       return [req.params.userId, ...rest.map((r) => r.userId)];
     });

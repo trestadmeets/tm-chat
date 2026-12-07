@@ -66,6 +66,8 @@ services:
       SYNAPSE_FORM_SECRET: demo-form
       SYNAPSE_RC_LOGIN_PER_SECOND: "50"
       SYNAPSE_RC_LOGIN_BURST: "500"
+      SYNAPSE_RC_LOGIN_ADDRESS_PER_SECOND: "50"
+      SYNAPSE_RC_LOGIN_ADDRESS_BURST: "500"
     volumes: [synapsedata:/data]
     depends_on: { synapse-db: { condition: service_completed_successfully } }
     healthcheck:

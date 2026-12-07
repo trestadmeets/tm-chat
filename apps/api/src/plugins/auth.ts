@@ -25,7 +25,8 @@ declare module 'fastify' {
   }
   interface FastifyRequest {
     auth: { session: SessionRow; eff: Effective } | null;
-    ipPrefix: string | null;
+    /** Klientens IP-nät (/24 eller /48), krypterat. Klartext lämnar aldrig minnet. */
+    ipSealed: Buffer | null;
   }
 }
 
@@ -36,7 +37,7 @@ export default fp(async function authPlugin(app: FastifyInstance) {
   const routes: RegisteredRoute[] = [];
   app.decorate('registeredRoutes', routes);
   app.decorateRequest('auth', null);
-  app.decorateRequest('ipPrefix', null);
+  app.decorateRequest('ipSealed', null);
 
   app.addHook('onRoute', (route) => {
     const access = route.config?.access;
@@ -52,7 +53,8 @@ export default fp(async function authPlugin(app: FastifyInstance) {
   });
 
   app.addHook('onRequest', async (req: FastifyRequest, reply: FastifyReply) => {
-    req.ipPrefix = ipPrefix(req.ip);
+    const net = ipPrefix(req.ip);
+    req.ipSealed = net ? app.deps.cipher.encrypt(net) : null;
     const access = req.routeOptions.config?.access;
     if (!access) {
       // Okänd route (404) – inget att skydda, men aldrig en öppning.

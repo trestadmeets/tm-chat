@@ -32,13 +32,13 @@ export default async function listRoutes(app: FastifyInstance) {
   /** Transaktion där databasen vet vem som gör ändringen. */
   function asActor<T>(req: FastifyRequest, fn: (tx: Tx, actor: string) => Promise<T>) {
     const { session } = requireAuth(req);
-    return withTx(sql, req.ipPrefix, async (tx) => {
+    return withTx(sql, req.ipSealed, async (tx) => {
       await tx`SELECT set_config('tm.actor', ${session.userId}, true)`;
       return fn(tx, session.userId);
     });
   }
   const log = (tx: Tx, req: FastifyRequest, action: string, targetType: string, targetId: string, after: Record<string, unknown>, targetUserId?: string) =>
-    audit(tx, { actorId: requireAuth(req).session.userId, action, targetType, targetId, targetUserId, after, ip: req.ipPrefix });
+    audit(tx, { actorId: requireAuth(req).session.userId, action, targetType, targetId, targetUserId, after, ip: req.ipSealed });
   /** Vilka fält som ändrades – aldrig värdena för känsliga fält. */
   const fields = (b: Record<string, unknown>) => Object.keys(b).filter((k) => b[k] !== undefined);
 
