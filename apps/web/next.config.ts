@@ -24,6 +24,10 @@ const config: NextConfig = {
   },
   async headers() {
     return [{
+      // Service workern ska alltid hämtas på nytt, så att en ny version tas i bruk direkt.
+      source: '/sw.js',
+      headers: [{ key: 'Cache-Control', value: 'no-cache' }, { key: 'Content-Type', value: 'application/javascript; charset=utf-8' }],
+    }, {
       source: '/:path*',
       headers: [
         { key: 'X-Content-Type-Options', value: 'nosniff' },

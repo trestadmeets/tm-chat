@@ -7,6 +7,7 @@ import { Redis } from 'ioredis';
 import type { Config } from './config';
 import { createSql, type Sql } from './db';
 import { FieldCipher, ipRateKey } from './crypto';
+import { PushService } from './services/push';
 import { HttpError } from './errors';
 import { PermissionService } from './services/permissions';
 import { EventBus } from './services/events';
@@ -24,6 +25,8 @@ import pollRoutes from './routes/polls';
 import listRoutes from './routes/lists';
 import raceRoutes from './routes/race';
 import alertRoutes from './routes/alerts';
+import pushRoutes from './routes/push';
+import appserviceRoutes from './routes/appservice';
 import devRoutes from './routes/dev';
 
 export interface Deps {
@@ -36,6 +39,8 @@ export interface Deps {
   cipher: FieldCipher;
   /** null när chatten inte är konfigurerad */
   matrix: MatrixService | null;
+  /** Pushnotiser. Avstängda (enabled = false) utan VAPID-nycklar. */
+  push: PushService;
 }
 
 declare module 'fastify' {
@@ -67,6 +72,7 @@ export function createDeps(config: Config): Deps {
     events,
     cipher: new FieldCipher(config.APP_ENCRYPTION_KEY),
     matrix,
+    push: new PushService(sql, redis, config),
   };
 }
 
@@ -102,6 +108,7 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Pro
   });
   await app.register(websocket);
   await app.register(authPlugin);
+  deps.push.setLogger(app.log);
 
   app.setErrorHandler((err, req, reply) => {
     if (err instanceof HttpError) {
@@ -136,6 +143,8 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Pro
   await app.register(listRoutes, { prefix: '/lists' });
   await app.register(raceRoutes, { prefix: '/race' });
   await app.register(alertRoutes, { prefix: '/alerts' });
+  await app.register(pushRoutes, { prefix: '/push' });
+  await app.register(appserviceRoutes, { prefix: '/matrix-as' });
   // Bara lokal testning; loadConfig vägrar annars starta med flaggan på.
   if (deps.config.DEV_SNABBINLOGGNING === 'på' && deps.config.NODE_ENV === 'development' && !deps.config.secureCookies) {
     await app.register(devRoutes, { prefix: '/dev' });

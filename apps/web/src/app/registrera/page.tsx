@@ -1,4 +1,5 @@
 'use client';
+import { RememberMe } from '@/components/RememberMe';
 import { Suspense, useEffect, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import Link from 'next/link';
@@ -17,6 +18,7 @@ function RegisterForm() {
   const [invite, setInvite] = useState<'kontrollerar' | 'giltig' | 'ogiltig' | 'ingen'>('kontrollerar');
   const [emailLocked, setEmailLocked] = useState(false);
   const [f, setF] = useState({ username: '', displayName: '', email: '', password: '', repeat: '' });
+  const [remember, setRemember] = useState(false);
   const hydrated = useHydrated();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -42,7 +44,7 @@ function RegisterForm() {
     try {
       await api('/auth/register', {
         method: 'POST',
-        body: { ...(code ? { invite: code } : {}), username: f.username, displayName: f.displayName, password: f.password, ...(f.email ? { email: f.email } : {}) },
+        body: { ...(code ? { invite: code } : {}), username: f.username, displayName: f.displayName, password: f.password, remember, ...(f.email ? { email: f.email } : {}) },
       });
       await qc.fetchQuery({ queryKey: SESSION_KEY, queryFn: fetchSession });
       router.replace('/');
@@ -76,6 +78,7 @@ function RegisterForm() {
         <Field label={emailLocked ? 'E-post (samma som i inbjudan)' : 'E-post (valfritt)'}>{(id) => <Input id={id} type="email" value={f.email} onChange={set('email')} required={emailLocked} autoComplete="email" />}</Field>
         <Field label="Lösenord" hint="Minst 8 tecken. Längre är säkrare.">{(id) => <Input id={id} type="password" value={f.password} onChange={set('password')} required minLength={8} autoComplete="new-password" />}</Field>
         <Field label="Upprepa lösenord">{(id) => <Input id={id} type="password" value={f.repeat} onChange={set('repeat')} required autoComplete="new-password" />}</Field>
+        <RememberMe checked={remember} onChange={setRemember} />
         <ErrorBox error={error} />
         <Button type="submit" variant="primar" busy={busy} disabled={!hydrated} className="mt-1 h-10">Skapa konto</Button>
         <p className="text-sm text-dampad">Har du redan ett konto? <Link href="/logga-in" className="font-medium text-text underline underline-offset-2">Logga in</Link></p>

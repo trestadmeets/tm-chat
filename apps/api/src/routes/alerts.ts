@@ -13,6 +13,7 @@ import { audit } from '../services/audit';
  */
 export default async function alertRoutes(app: FastifyInstance) {
   const { sql } = app;
+  const { push } = app.deps;
 
   const targets = (userId: string) => sql<{ id: string; name: string; matrixRoomId: string; kind: 'lista' | 'tavling' }[]>`
     SELECT c.id, c.name, c.matrix_room_id, CASE WHEN c.info_list IS NOT NULL THEN 'lista' ELSE 'tavling' END AS kind
@@ -37,6 +38,28 @@ export default async function alertRoutes(app: FastifyInstance) {
       actorId: session.userId, action: 'larm.polis', targetType: 'larm', targetId: null,
       after: { kanaler: channels.map((c) => c.name) }, ip: req.ipSealed,
     });
+    void notify(session.userId, channels.map((c) => c.id)).catch((err) => app.log.error({ err }, 'Kunde inte skicka POLIS-notis'));
     return { channels };
   });
+
+  /**
+   * Pushnotis till alla som läser någon av kanalerna, utom den som larmade. Var och en får en notis,
+   * som öppnar den första av kanalerna hen kan läsa.
+   */
+  async function notify(sender: string, channelIds: string[]) {
+    if (!push.enabled) return;
+    const byUrl = new Map<string, string[]>();
+    const seen = new Set<string>([sender]);
+    for (const id of channelIds) {
+      for (const u of await push.readers(id)) {
+        if (seen.has(u)) continue;
+        seen.add(u);
+        const url = `/kanal/${id}`;
+        byUrl.set(url, [...(byUrl.get(url) ?? []), u]);
+      }
+    }
+    for (const [url, to] of byUrl) {
+      await push.send(to, 'polis', { kind: 'polis', title: 'POLIS PÅ PLATS', body: 'Larm från administratörerna. Öppna appen.', url, tag: 'polis' });
+    }
+  }
 }

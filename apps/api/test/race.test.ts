@@ -290,7 +290,7 @@ describe('Platsutskick från en tävling', () => {
     return r.statusCode === 200 ? (r.json() as View) : r.statusCode;
   };
 
-  it('visas bara i tävlingens kanal: betalda direkt, publiken efter fördröjningen och bara om eventet har kryssat i den', async () => {
+  it('visas i tävlingens kanal för betalda direkt, och för publiken (även i Kvällslista och Säsongslista) bara om eventet har kryssat i den', async () => {
     const loc = (await call(ctx, admin, 'POST', '/race/locations', PLACE)).json().id as string;
     const comp = (await call(ctx, admin, 'POST', '/competitions', { name: 'Platstävling', buyIn: 100, serviceFeePercent: 0 })).json().id as string;
     const paid = await person(['forare']);
@@ -319,16 +319,25 @@ describe('Platsutskick från en tävling', () => {
     const hist = (await call(ctx, admin, 'GET', `/race/history?competition=${comp}`)).json().releases as Release[];
     expect(hist.map((x) => x.name)).toEqual(['Bryggan']);
 
-    // Eventet kryssar i alla förare och publiken: förare direkt, publiken efter fördröjningen.
-    expect((await call(ctx, admin, 'PATCH', `/competitions/${comp}`, { infoToDrivers: true, infoToPublic: true })).statusCode).toBe(200);
-    expect(await compView(otherDriver.auth, comp)).toMatchObject({ current: { name: 'Bryggan' } });
+    // Eventet kryssar i publiken: publiken får platsen efter fördröjningen, i tävlingskanalen och i
+    // Kvällslista och Säsongslista. Förarna får den aldrig, inte heller i Förarlista.
+    expect((await call(ctx, admin, 'PATCH', `/competitions/${comp}`, { infoToPublic: true })).statusCode).toBe(200);
+    expect(await compView(otherDriver.auth, comp)).toBe(403);
     const waiting = await compView(publik.auth, comp) as View;
     expect(waiting.current).toBeNull();
     expect(waiting.upcoming).not.toBeNull();
     expect(JSON.stringify(waiting)).not.toContain('Bryggan');
+    const waitingList = await view(publik.auth, 'kvall') as View;
+    expect(JSON.stringify(waitingList)).not.toContain('Bryggan');
+    expect(waitingList.upcoming).not.toBeNull();
     const id = r.json().id as string;
     expect((await call(ctx, admin, 'POST', `/race/releases/${id}/release-now`, {})).statusCode).toBe(200);
     expect(await compView(publik.auth, comp)).toMatchObject({ current: { name: 'Bryggan' } });
+    expect(await view(publik.auth, 'kvall')).toMatchObject({ current: { name: 'Bryggan' } });
+    const season = await person(['sasongslista']);
+    expect(await view(season.auth, 'sasong')).toMatchObject({ current: { name: 'Bryggan' } });
+    expect((await view(admin, 'forare') as View).current?.name).not.toBe('Bryggan');
+    expect((await view(otherDriver.auth, 'forare') as View).current?.name).not.toBe('Bryggan');
 
     // Ett utskick kan inte flyttas mellan tävlingar eller till race hubben.
     await expect(ctx.sql`UPDATE race_releases SET competition_id = NULL WHERE id = ${id}`).rejects.toThrow(/tävling/);

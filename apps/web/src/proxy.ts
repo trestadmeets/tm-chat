@@ -17,6 +17,8 @@ export function proxy(request: NextRequest) {
     `img-src 'self' blob: data:`,
     `font-src 'self'`,
     `connect-src 'self' ${ws}`.trim(),
+    `worker-src 'self'`,
+    `manifest-src 'self'`,
     `object-src 'none'`,
     `base-uri 'self'`,
     `form-action 'self'`,
@@ -34,7 +36,7 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [{
-    source: '/((?!api|_matrix|_next/static|_next/image|favicon.ico|icon.svg|manifest.webmanifest).*)',
+    source: '/((?!api|_matrix|_next/static|_next/image|favicon.ico|icon.svg|manifest.webmanifest|sw.js|icon-192.png|icon-512.png|icon-maskable-512.png|apple-touch-icon.png|badge-96.png|larm).*)',
     missing: [{ type: 'header', key: 'next-router-prefetch' }, { type: 'header', key: 'purpose', value: 'prefetch' }],
   }],
 };

@@ -13,7 +13,7 @@ import { Button, Dialog, Empty, ErrorBox, Field, Input } from '@/components/ui';
  */
 
 /** En tävling som platsen släpps för, och vem som utöver de betalda förarna får den. */
-export interface ReleaseTarget { id: string; name: string; infoToDrivers: boolean; infoToPublic: boolean }
+export interface ReleaseTarget { id: string; name: string; infoToPublic: boolean }
 
 /** Menyn för en plats: hur den ska släppas. */
 export function ReleaseDialog({ location: l, onClose, onEdit, competition }: { location: RaceLocation; onClose: () => void; onEdit: () => void; competition?: ReleaseTarget }) {
@@ -171,12 +171,11 @@ export function History({ competition }: { competition?: string }) {
 
 /** Vem som får platsen när den släpps från en tävling. */
 function ReachNote({ c }: { c: ReleaseTarget }) {
-  const who = ['förare som har betalat', ...(c.infoToDrivers ? ['alla förare'] : []), ...(c.infoToPublic ? ['publiken (Kvällslista och Säsongslista)'] : [])];
-  const list = who.length > 1 ? `${who.slice(0, -1).join(', ')} och ${who.at(-1)}` : who[0];
   return (
     <p className="rounded-md border border-natrium/40 bg-natrium/10 px-3 py-2 text-sm" data-testid="vem-far-platsen">
-      Platsen visas bara i tävlingskanalen <strong>{c.name}</strong>, inte i Förarlista, Kvällslista eller Säsongslista. Den når {list}.
-      {c.infoToDrivers || c.infoToPublic ? null : ' Vill du nå fler kryssar du i förare eller publik under Ändra.'}
+      {c.infoToPublic
+        ? <>Platsen visas i tävlingskanalen <strong>{c.name}</strong>, i Kvällslista och i Säsongslista. Deltagarna som har betalat får den direkt, publiken när du släpper den till dem. Förarlistan får den aldrig.</>
+        : <>Platsen visas bara i tävlingskanalen <strong>{c.name}</strong>, för deltagarna som har betalat. Förarlistan får den aldrig. Vill du nå publiken kryssar du i det under Ändra.</>}
     </p>
   );
 }

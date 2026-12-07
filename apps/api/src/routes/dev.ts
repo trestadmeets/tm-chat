@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { parse } from '../validate';
 import { notFound } from '../errors';
-import { createSession, SESSION_TTL_DAYS } from '../services/sessions';
+import { createSession, sessionCookieOptions } from '../services/sessions';
 import { securityLog } from '../services/audit';
 
 /**
@@ -31,9 +31,9 @@ export default async function devRoutes(app: FastifyInstance) {
     const { username } = parse(z.object({ username: z.string().min(1).max(64) }).strict(), req.body);
     const [u] = await sql<{ id: string }[]>`SELECT id FROM users WHERE username = ${username} AND status = 'aktiv'`;
     if (!u) throw notFound('Kontot finns inte.');
-    const { token } = await createSession(sql, u.id, { mfaVerified: true, userAgent: req.headers['user-agent'], ip: req.ipSealed });
+    const { token } = await createSession(sql, u.id, { mfaVerified: true, userAgent: req.headers['user-agent'], ip: req.ipSealed, remember: true });
     await securityLog(sql, u.id, 'inloggning.lyckad', req.ipSealed, { snabbinloggning: true });
-    reply.setCookie(cfg.cookieName, token, { httpOnly: true, secure: cfg.secureCookies, sameSite: 'lax', path: '/', maxAge: SESSION_TTL_DAYS * 86400 });
+    reply.setCookie(cfg.cookieName, token, sessionCookieOptions(cfg.secureCookies, true));
     return { ok: true };
   });
 }

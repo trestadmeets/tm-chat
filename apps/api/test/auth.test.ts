@@ -240,3 +240,50 @@ describe('Lösenordets längd', () => {
     expect((await call(ctx, null, 'POST', '/auth/register', { username: 'atta_tecken', displayName: 'Åttan', password: 'langre12' })).statusCode).toBe(201);
   });
 });
+
+describe('Kom ihåg mig', () => {
+  const setCookie = (r: { headers: Record<string, unknown> }) => String([r.headers['set-cookie']].flat()[0] ?? '');
+  const expiresIn = async (username: string) => {
+    const [s] = await ctx.sql<{ h: number; remember: boolean }[]>`
+      SELECT (extract(epoch FROM s.expires_at - now()) / 3600)::float8 AS h, s.remember FROM sessions s JOIN users u ON u.id = s.user_id
+      WHERE u.username = ${username} ORDER BY s.created_at DESC LIMIT 1`;
+    return s!;
+  };
+
+  it('utan kryss: kakan försvinner när webbläsaren stängs och sessionen gäller i 12 timmar', async () => {
+    await ctx.deps.redis.flushdb();
+    await makeUser(ctx, 'glomsk', { verified: true });
+    const r = await call(ctx, null, 'POST', '/auth/login', { username: 'glomsk', password: PASSWORD });
+    expect(r.statusCode).toBe(200);
+    expect(setCookie(r)).not.toMatch(/Max-Age/i);
+    const s = await expiresIn('glomsk');
+    expect(s.remember).toBe(false);
+    expect(s.h).toBeGreaterThan(11.9);
+    expect(s.h).toBeLessThanOrEqual(12);
+  });
+
+  it('med kryss: 30 dagar, och sessionen förlängs när den används', async () => {
+    await ctx.deps.redis.flushdb();
+    await makeUser(ctx, 'minnesgod', { verified: true });
+    const r = await call(ctx, null, 'POST', '/auth/login', { username: 'minnesgod', password: PASSWORD, remember: true });
+    expect(setCookie(r)).toMatch(/Max-Age=2592000/i);
+    expect((await expiresIn('minnesgod')).h).toBeGreaterThan(30 * 24 - 1);
+
+    // Tio dagar senare används appen igen: 30 nya dagar.
+    await ctx.sql`UPDATE sessions SET last_used_at = now() - interval '10 days', expires_at = now() + interval '20 days'
+      WHERE user_id = (SELECT id FROM users WHERE username = 'minnesgod')`;
+    const cookie = setCookie(r).split(';')[0]!;
+    const again = await ctx.app.inject({ method: 'GET', url: '/auth/session', headers: { cookie } });
+    expect(again.statusCode).toBe(200);
+    expect(setCookie(again)).toMatch(/Max-Age=2592000/i);
+    expect((await expiresIn('minnesgod')).h).toBeGreaterThan(30 * 24 - 1);
+  });
+
+  it('gäller även när kontot skapas', async () => {
+    await ctx.deps.redis.flushdb();
+    const r = await call(ctx, null, 'POST', '/auth/register', { username: 'ny_minnesgod', displayName: 'Minnet', password: 'langre12', remember: true });
+    expect(r.statusCode).toBe(201);
+    expect(setCookie(r)).toMatch(/Max-Age=2592000/i);
+    expect((await expiresIn('ny_minnesgod')).remember).toBe(true);
+  });
+});

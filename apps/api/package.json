@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "bootstrap-superadmin": "tsx --env-file-if-exists=../../.env src/cli/bootstrap-superadmin.ts",
-    "dev-seed": "tsx --env-file-if-exists=../../.env src/cli/dev-seed.ts"
+    "dev-seed": "tsx --env-file-if-exists=../../.env src/cli/dev-seed.ts",
+    "vapid": "tsx src/cli/vapid.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",
@@ -25,10 +26,12 @@
     "ioredis": "^5.8.2",
     "otpauth": "^9.6.0",
     "postgres": "^3.4.7",
+    "web-push": "^3.6.7",
     "zod": "^4.1.12"
   },
   "devDependencies": {
     "@types/node": "^22.18.0",
+    "@types/web-push": "^3.6.4",
     "tsup": "^8.5.0",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3",

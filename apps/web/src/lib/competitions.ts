@@ -10,7 +10,7 @@ export interface Stats { paid: number; potOre: number; reserved?: number; denied
 export interface Competition {
   id: string; name: string; description: string | null; status: CompetitionStatus; format: CompetitionFormat; createdAt: string;
   buyInOre: number; serviceFeePercent: number; maxEntries: number | null; spotsLeft: number | null; stats: Stats;
-  infoToDrivers: boolean; infoToPublic: boolean;
+  infoToPublic: boolean;
 }
 export type EntryStatus = 'reserverad' | 'betald' | 'nekad' | 'utgangen' | 'avbokad';
 export interface Entry {

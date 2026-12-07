@@ -46,6 +46,8 @@ export const loginBody = z.object({
   username: z.string().trim().toLowerCase().min(1).max(64),
   password: z.string().min(1).max(256),
   totp: z.union([totpCode, recoveryCode]).optional(),
+  /** "Kom ihåg mig": inloggningen gäller i 30 dagar och förlängs när den används. */
+  remember: z.boolean().default(false),
 }).strict();
 
 export const registerBody = z.object({
@@ -55,6 +57,7 @@ export const registerBody = z.object({
   displayName,
   email: z.string().trim().toLowerCase().email().max(254).optional(),
   password,
+  remember: z.boolean().default(false),
 }).strict().refine((b) => aliasDiffersFromUsername(b.displayName, b.username), {
   path: ['displayName'], message: 'Aliaset får inte vara samma som användarnamnet',
 });
@@ -182,8 +185,7 @@ export const createCompetitionBody = z.object({
   buyIn: kronor,
   serviceFeePercent: feePercent,
   maxEntries: z.number().int().min(1).max(10000).nullable().optional(),
-  /** Tävlingens infokanal: även alla förare, och även publiken (Kvällslista och Säsongslista). */
-  infoToDrivers: z.boolean().default(false),
+  /** Tävlingens info går även till publiken (Kvällslista och Säsongslista). Aldrig till förarna. */
   infoToPublic: z.boolean().default(false),
 }).strict();
 export const updateCompetitionBody = z.object({
@@ -194,7 +196,6 @@ export const updateCompetitionBody = z.object({
   maxEntries: z.number().int().min(1).max(10000).nullable().optional(),
   status: z.enum(['oppen', 'stangd', 'avslutad']).optional(),
   format: competitionFormat.optional(),
-  infoToDrivers: z.boolean().optional(),
   infoToPublic: z.boolean().optional(),
 }).strict();
 
@@ -354,3 +355,17 @@ export const wipeBody = z.object({
   /** Ny MFA-kod från administratörens app. */
   code: z.string().trim().min(6).max(32),
 }).strict();
+
+// ─────────── Pushnotiser ───────────
+const b64url = z.string().regex(/^[A-Za-z0-9_-]+=*$/);
+export const pushSubscribeBody = z.object({
+  endpoint: z.string().url().max(1024),
+  keys: z.object({ p256dh: b64url.min(40).max(200), auth: b64url.min(10).max(100) }).strict(),
+  /** T.ex. "iPhone" eller "Android". Bara för listan över enheter. */
+  device: z.string().trim().max(60).optional(),
+}).strict();
+export const pushUnsubscribeBody = z.object({ endpoint: z.string().url().max(1024) }).strict();
+export const notificationSettingsBody = z.object({
+  platser: z.boolean(), polis: z.boolean(), tavling: z.boolean(),
+  dm: z.boolean(), grupper: z.boolean(), infokanaler: z.boolean(), kanaler: z.boolean(),
+}).partial().strict();

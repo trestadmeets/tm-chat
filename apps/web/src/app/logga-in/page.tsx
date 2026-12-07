@@ -1,4 +1,5 @@
 'use client';
+import { RememberMe } from '@/components/RememberMe';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -17,6 +18,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [needsCode, setNeedsCode] = useState(false);
+  const [remember, setRemember] = useState(false);
   const hydrated = useHydrated();
   const open = useQuery({ queryKey: ['registrering'], queryFn: () => api<{ open: boolean }>('/auth/registration').then((r) => r.open) }).data;
   const [busy, setBusy] = useState(false);
@@ -28,7 +30,7 @@ export default function LoginPage() {
     setError(null);
     try {
       const r = await api<{ ok?: true; mfaRequired?: true }>('/auth/login', {
-        method: 'POST', body: { username, password, ...(needsCode ? { totp: code } : {}) },
+        method: 'POST', body: { username, password, remember, ...(needsCode ? { totp: code } : {}) },
       });
       if (r.mfaRequired) { setNeedsCode(true); return; }
       await qc.fetchQuery({ queryKey: SESSION_KEY, queryFn: fetchSession });
@@ -47,6 +49,7 @@ export default function LoginPage() {
           <>
             <Field label="Användarnamn">{(id) => <Input id={id} autoComplete="username" autoFocus value={username} onChange={(e) => setUsername(e.target.value)} required />}</Field>
             <Field label="Lösenord">{(id) => <Input id={id} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />}</Field>
+            <RememberMe checked={remember} onChange={setRemember} />
           </>
         ) : (
           <Field label="Verifieringskod">{(id) => <Input id={id} inputMode="numeric" autoComplete="one-time-code" autoFocus value={code} onChange={(e) => setCode(e.target.value.trim())} required placeholder="123456" />}</Field>

@@ -5,7 +5,7 @@ import { withTx } from '../db';
 import { HttpError, badRequest, notFound } from '../errors';
 import { sha256 } from '../crypto';
 import { hashPassword, verifyPassword } from '../services/passwords';
-import { createSession, SESSION_TTL_DAYS } from '../services/sessions';
+import { createSession, sessionCookieOptions } from '../services/sessions';
 import { createAccount, sessionInfo } from '../services/accounts';
 import { verifySecondFactor } from '../services/mfa';
 import { audit, securityLog } from '../services/audit';
@@ -18,10 +18,8 @@ export default async function authRoutes(app: FastifyInstance) {
   const { config: cfg, cipher } = app.deps;
   const sql = app.sql;
 
-  const setSessionCookie = (reply: FastifyReply, token: string) =>
-    reply.setCookie(cfg.cookieName, token, {
-      httpOnly: true, secure: cfg.secureCookies, sameSite: 'lax', path: '/', maxAge: SESSION_TTL_DAYS * 86400,
-    });
+  const setSessionCookie = (reply: FastifyReply, token: string, remember: boolean) =>
+    reply.setCookie(cfg.cookieName, token, sessionCookieOptions(cfg.secureCookies, remember));
 
   app.post('/login', {
     config: { access: 'public', rateLimit: { max: 10, timeWindow: '1 minute' } },
@@ -63,10 +61,10 @@ export default async function authRoutes(app: FastifyInstance) {
       if (method === 'recovery') await securityLog(sql, u.id, 'mfa.aterstallningskod_anvand', req.ipSealed);
     }
 
-    const { token } = await createSession(sql, u.id, { mfaVerified, userAgent: req.headers['user-agent'], ip: req.ipSealed });
+    const { token } = await createSession(sql, u.id, { mfaVerified, userAgent: req.headers['user-agent'], ip: req.ipSealed, remember: body.remember });
     await sql`INSERT INTO login_attempts (username_hash, ip_enc, success) VALUES (${uHash}, ${req.ipSealed}, true)`;
-    await securityLog(sql, u.id, 'inloggning.lyckad', req.ipSealed, { mfa: mfaVerified });
-    setSessionCookie(reply, token);
+    await securityLog(sql, u.id, 'inloggning.lyckad', req.ipSealed, { mfa: mfaVerified, komIhag: body.remember });
+    setSessionCookie(reply, token, body.remember);
     return { ok: true };
   });
 
@@ -111,8 +109,8 @@ export default async function authRoutes(app: FastifyInstance) {
       }
       return id;
     });
-    const { token } = await createSession(sql, userId, { mfaVerified: false, userAgent: req.headers['user-agent'], ip: req.ipSealed });
-    setSessionCookie(reply, token);
+    const { token } = await createSession(sql, userId, { mfaVerified: false, userAgent: req.headers['user-agent'], ip: req.ipSealed, remember: body.remember });
+    setSessionCookie(reply, token, body.remember);
     return reply.status(201).send({ ok: true });
   });
 
@@ -120,6 +118,8 @@ export default async function authRoutes(app: FastifyInstance) {
 
   app.post('/logout', { config: { access: 'authenticated', allowIncompleteAccount: true } }, async (req, reply) => {
     await sql`UPDATE sessions SET revoked_at = now() WHERE id = ${req.auth!.session.id}`;
+    // Enheten får inga fler notiser när man loggat ut.
+    await sql`DELETE FROM push_subscriptions WHERE session_id = ${req.auth!.session.id}`;
     reply.clearCookie(cfg.cookieName, { path: '/' });
     return { ok: true };
   });

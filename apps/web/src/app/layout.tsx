@@ -7,7 +7,10 @@ export const metadata: Metadata = {
   title: { default: 'Trestad Meets', template: '%s – Trestad Meets' },
   description: 'Intern kommunikation för Trestad Meets',
   manifest: '/manifest.webmanifest',
-  icons: { icon: '/icon.svg' },
+  icons: { icon: [{ url: '/icon.svg', type: 'image/svg+xml' }, { url: '/icon-192.png', sizes: '192x192' }], apple: '/apple-touch-icon.png' },
+  // Lagd på hemskärmen öppnas appen i eget fönster, utan webbläsarens adressfält (även på iPhone).
+  appleWebApp: { capable: true, title: 'Trestad Meets', statusBarStyle: 'black' },
+  formatDetection: { telephone: false },
   robots: { index: false, follow: false },
 };
 export const viewport: Viewport = { themeColor: '#141517', width: 'device-width', initialScale: 1 };

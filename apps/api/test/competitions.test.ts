@@ -4,7 +4,7 @@
  */
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { call, createCtx, makeUser, sessionFor, type Auth, type Ctx } from './helpers';
+import { activeRoles, call, createCtx, makeUser, sessionFor, type Auth, type Ctx } from './helpers';
 import { TEST_ENV } from './env';
 
 let ctx: Ctx;
@@ -467,18 +467,16 @@ describe('Tävlingens infokanal', () => {
     expect((await call(ctx, reserved.auth, 'GET', `/competitions/${id}`)).json().channelId).toBeNull();
     for (const a of [other.auth, publik, sasong, mod]) expect(await channel(a, 'Infotävling')).toBeNull();
 
-    // Även alla förare.
-    expect((await call(ctx, admin, 'PATCH', `/competitions/${id}`, { infoToDrivers: true })).statusCode).toBe(200);
-    expect(await channel(other.auth, 'Infotävling')).toMatchObject({ canRead: true, canWrite: false });
-    expect(await channel(publik, 'Infotävling')).toBeNull();
+    // Förarna får aldrig tävlingens info. Valet finns inte.
+    expect((await call(ctx, admin, 'PATCH', `/competitions/${id}`, { infoToDrivers: true })).statusCode).toBe(400);
 
-    // Även publiken.
+    // Även publiken. Förarna fortfarande inte.
     expect((await call(ctx, admin, 'PATCH', `/competitions/${id}`, { infoToPublic: true })).statusCode).toBe(200);
     for (const a of [publik, sasong]) expect(await channel(a, 'Infotävling')).toMatchObject({ canRead: true, canWrite: false });
-    expect(await channel(mod, 'Infotävling')).toBeNull();
+    for (const a of [mod, other.auth]) expect(await channel(a, 'Infotävling')).toBeNull();
 
     // Av igen: bara de betalda och admin är kvar.
-    expect((await call(ctx, admin, 'PATCH', `/competitions/${id}`, { infoToDrivers: false, infoToPublic: false })).statusCode).toBe(200);
+    expect((await call(ctx, admin, 'PATCH', `/competitions/${id}`, { infoToPublic: false })).statusCode).toBe(200);
     for (const a of [other.auth, publik, sasong]) expect(await channel(a, 'Infotävling')).toBeNull();
     expect(await channel(paid.auth, 'Infotävling')).toMatchObject({ canRead: true });
 
@@ -491,10 +489,30 @@ describe('Tävlingens infokanal', () => {
   });
 
   it('kan väljas redan när tävlingen skapas', async () => {
-    const id = await create({ name: 'Öppen info', infoToDrivers: true, infoToPublic: true });
+    const id = await create({ name: 'Öppen info', infoToPublic: true });
     const c = (await call(ctx, admin, 'GET', `/competitions/${id}`)).json().competition;
-    expect(c).toMatchObject({ infoToDrivers: true, infoToPublic: true });
-    const d = await driver('info-forare-2');
-    expect(await channel(d.auth, 'Öppen info')).toMatchObject({ canRead: true, canWrite: false });
+    expect(c).toMatchObject({ infoToPublic: true });
+    expect(c).not.toHaveProperty('infoToDrivers');
+    const p = await sessionFor(ctx, await makeUser(ctx, 'info-publik-2', { roles: ['kvallslista'] }));
+    expect(await channel(p, 'Öppen info')).toMatchObject({ canRead: true, canWrite: false });
+    expect(await channel((await driver('info-forare-2')).auth, 'Öppen info')).toBeNull();
+  });
+
+  it('när tävlingen avslutas försvinner deltagarnas och publikens åtkomst, administratörerna har kvar kanalen', async () => {
+    const id = await create({ name: 'Slutinfo', infoToPublic: true });
+    const d = await driver('slut-forare');
+    const e = await call(ctx, d.auth, 'POST', `/competitions/${id}/entries`, car);
+    expect((await call(ctx, admin, 'POST', `/competitions/entries/${e.json().entry.id}/decision`, { decision: 'godkann' })).statusCode).toBe(200);
+    const p = await sessionFor(ctx, await makeUser(ctx, 'slut-publik', { roles: ['sasongslista'] }));
+    expect(await channel(d.auth, 'Slutinfo')).toMatchObject({ canRead: true });
+    expect(await channel(p, 'Slutinfo')).toMatchObject({ canRead: true });
+
+    expect((await call(ctx, admin, 'PATCH', `/competitions/${id}`, { status: 'stangd' })).statusCode).toBe(200);
+    expect((await call(ctx, admin, 'PATCH', `/competitions/${id}`, { status: 'avslutad' })).statusCode).toBe(200);
+    expect(await channel(d.auth, 'Slutinfo')).toBeNull();
+    expect(await channel(p, 'Slutinfo')).toBeNull();
+    expect(await channel(admin, 'Slutinfo')).toMatchObject({ canRead: true, canWrite: true });
+    // Rollen FÖRARE finns kvar: den ges och tas bort av en administratör.
+    expect((await activeRoles(ctx, d.id))).toContain('forare');
   });
 });

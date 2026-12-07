@@ -86,7 +86,7 @@ export interface Auth { cookie: string; csrf: string; userId: string }
 
 /** Inloggad session (med genomförd MFA, eftersom MFA testas separat i auth.test.ts). */
 export async function sessionFor(ctx: Ctx, userId: string, mfaVerified = true): Promise<Auth> {
-  const { token } = await createSession(ctx.sql, userId, { mfaVerified, ip: null });
+  const { token } = await createSession(ctx.sql, userId, { mfaVerified, ip: null, remember: true });
   const [s] = await ctx.sql<{ csrfToken: string }[]>`SELECT csrf_token FROM sessions WHERE user_id = ${userId} ORDER BY created_at DESC LIMIT 1`;
   return { cookie: `${ctx.deps.config.cookieName}=${token}`, csrf: s!.csrfToken, userId };
 }

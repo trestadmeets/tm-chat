@@ -2,7 +2,7 @@ import fp from 'fastify-plugin';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Permission } from '@tm/shared';
 import { PERMISSIONS } from '@tm/shared';
-import { findSession, touchSession, type SessionRow } from '../services/sessions';
+import { findSession, sessionCookieOptions, touchSession, type SessionRow } from '../services/sessions';
 import { MFA_REQUIRED_RANK, type Effective } from '../services/permissions';
 import { forbidden, HttpError, unauthorized } from '../errors';
 import { ipPrefix, safeEqual } from '../crypto';
@@ -75,7 +75,9 @@ export default fp(async function authPlugin(app: FastifyInstance) {
       if (session && session.status === 'aktiv') {
         const eff = await permissionService.get(session.userId, session.permVersion);
         req.auth = { session, eff };
-        void touchSession(app.sql, session).catch(() => {});
+        // En ihågkommen session förlängs, och kakan med den.
+        const extended = await touchSession(app.sql, session).catch(() => false);
+        if (extended) reply.setCookie(cfg.cookieName, token, sessionCookieOptions(cfg.secureCookies, true));
       } else {
         reply.clearCookie(cfg.cookieName, { path: '/' });
       }

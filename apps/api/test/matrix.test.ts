@@ -189,17 +189,19 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     const send = await mx(driver.token, 'PUT', `/rooms/${encodeURIComponent(room)}/send/m.room.message/t1`, { msgtype: 'm.text', body: 'hej' });
     expect(send.status).toBe(403);
 
-    // En annan förare kommer in först när admin kryssar i "alla förare", och åker ut när det tas bort.
+    // Andra förare kommer aldrig in, inte ens när publiken får kanalen.
     const otherId = await makeUser(ctx, 'tavlingsforare2', { roles: ['forare'] });
     const other = await chatLogin(otherId);
-    expect((await joined(other.token)).has(room)).toBe(false);
-    expect((await call(ctx, crew, 'PATCH', `/competitions/${c.json().id}`, { infoToDrivers: true })).statusCode).toBe(200);
-    await ctx.deps.matrix!.reconcileUser(otherId);
-    expect((await joined(other.token)).has(room)).toBe(true);
-    expect((await call(ctx, crew, 'PATCH', `/competitions/${c.json().id}`, { infoToDrivers: false })).statusCode).toBe(200);
+    expect((await call(ctx, crew, 'PATCH', `/competitions/${c.json().id}`, { infoToPublic: true })).statusCode).toBe(200);
     await ctx.deps.matrix!.reconcileUser(otherId);
     expect((await joined(other.token)).has(room)).toBe(false);
     expect((await joined(driver.token)).has(room)).toBe(true);
+
+    // När tävlingen avslutas åker deltagaren ut ur rummet.
+    expect((await call(ctx, crew, 'PATCH', `/competitions/${c.json().id}`, { status: 'stangd' })).statusCode).toBe(200);
+    expect((await call(ctx, crew, 'PATCH', `/competitions/${c.json().id}`, { status: 'avslutad' })).statusCode).toBe(200);
+    await ctx.deps.matrix!.reconcileUser(id);
+    expect((await joined(driver.token)).has(room)).toBe(false);
   });
 
   it('läsrättighet utan skrivrätt: förare kan läsa men inte skriva i Intern information', async () => {

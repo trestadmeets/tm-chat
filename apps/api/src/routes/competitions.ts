@@ -16,7 +16,7 @@ import { issuePaymentCode, readPaymentCode } from '../services/idcode';
 interface CompetitionRow {
   id: string; name: string; description: string | null; buyInOre: number; serviceFeeBp: number;
   maxEntries: number | null; status: 'oppen' | 'stangd' | 'avslutad'; format: 'utslag' | 'lottning'; createdAt: Date;
-  infoToDrivers: boolean; infoToPublic: boolean;
+  infoToPublic: boolean;
 }
 interface Stats { paid: number; reserved: number; denied: number; expired: number; grossOre: string; feeOre: string; potOre: string }
 interface EntryRow {
@@ -31,7 +31,19 @@ interface EntryRow {
  */
 export default async function competitionRoutes(app: FastifyInstance) {
   const sql = app.sql;
-  const { cipher, config, events, matrix } = app.deps;
+  const { cipher, config, events, matrix, push } = app.deps;
+  /** Pushnotis om tävlingen. Bara till dem det gäller, och aldrig någon plats. */
+  const pushTo = async (userIds: string[] | 'betalda', competitionId: string, title: string, body: string) => {
+    if (!push.enabled) return;
+    try {
+      const ids = userIds === 'betalda'
+        ? (await sql<{ userId: string }[]>`SELECT user_id FROM competition_entries WHERE competition_id = ${competitionId} AND status = 'betald'`).map((r) => r.userId)
+        : userIds;
+      await push.send(ids, 'tavling', { kind: 'tavling', title, body, url: `/tavlingar/${competitionId}`, tag: `tavling-${competitionId}` });
+    } catch (err) {
+      app.log.error({ err }, 'Kunde inte skicka notis om tävlingen');
+    }
+  };
   const changed = (id: string) => events.competitionChanged(id).catch(() => {});
   const notify = async (userIds: string[]) => {
     for (const u of new Set(userIds)) await events.toUser(u, { type: 'permissions.changed' }).catch(() => {});
@@ -53,9 +65,11 @@ export default async function competitionRoutes(app: FastifyInstance) {
         app.log.error({ err, competitionId }, 'Kunde inte skapa tävlingens chattrum');
       }
     }
+    // Administratörerna, rollerna som fick eller tappade kanalen, och tävlingens deltagare.
     const people = await sql<{ userId: string }[]>`
-      SELECT DISTINCT ur.user_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id
-      WHERE r.key IN ${sql(['administrator', 'superadmin', ...roles])} AND ur.revoked_at IS NULL`;
+      SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+      WHERE r.key IN ${sql(['administrator', 'superadmin', ...roles])} AND ur.revoked_at IS NULL
+      UNION SELECT user_id FROM competition_entries WHERE competition_id = ${competitionId}`;
     await notify(people.map((p) => p.userId));
   }
   // På ett event sitter många på samma wifi (samma IP). Gränsen gäller därför per inloggning.
@@ -74,7 +88,7 @@ export default async function competitionRoutes(app: FastifyInstance) {
       spotsLeft: c.maxEntries === null ? null : Math.max(0, c.maxEntries - taken),
       // Alla ser potten och antal betalda. Bara crew ser reservationer, nekade och avgiften.
       stats: admin ? m : { paid: m.paid, potOre: m.potOre },
-      infoToDrivers: c.infoToDrivers, infoToPublic: c.infoToPublic,
+      infoToPublic: c.infoToPublic,
     };
   };
   async function load(id: string) {
@@ -168,15 +182,15 @@ export default async function competitionRoutes(app: FastifyInstance) {
     const b = parse(createCompetitionBody, req.body);
     const [c] = await withTx(sql, req.ipSealed, async (tx) => {
       const rows = await tx<CompetitionRow[]>`
-        INSERT INTO competitions (name, format, description, buy_in_ore, service_fee_bp, max_entries, info_to_drivers, info_to_public, created_by)
+        INSERT INTO competitions (name, format, description, buy_in_ore, service_fee_bp, max_entries, info_to_public, created_by)
         VALUES (${b.name}, ${b.format}, ${b.description ?? null}, ${b.buyIn * 100}, ${Math.round(b.serviceFeePercent * 100)}, ${b.maxEntries ?? null},
-                ${b.infoToDrivers}, ${b.infoToPublic}, ${session.userId})
+                ${b.infoToPublic}, ${session.userId})
         RETURNING *`;
       await audit(tx, { actorId: session.userId, action: 'tavling.skapad', targetType: 'competition', targetId: rows[0]!.id, after: b, ip: req.ipSealed });
       return rows;
     });
     void changed(c!.id);
-    await syncChannel(c!.id, [...(b.infoToDrivers ? ['forare'] : []), ...(b.infoToPublic ? ['kvallslista', 'sasongslista'] : [])]);
+    await syncChannel(c!.id, b.infoToPublic ? ['kvallslista', 'sasongslista'] : []);
     reply.status(201);
     return { id: c!.id };
   });
@@ -196,7 +210,6 @@ export default async function competitionRoutes(app: FastifyInstance) {
           max_entries = ${b.maxEntries === undefined ? before.maxEntries : b.maxEntries},
           status = ${b.status ?? before.status},
           format = ${b.format ?? before.format},
-          info_to_drivers = ${b.infoToDrivers ?? before.infoToDrivers},
           info_to_public = ${b.infoToPublic ?? before.infoToPublic}
         WHERE id = ${id}`;
       await audit(tx, { actorId: session.userId, action: 'tavling.andrad', targetType: 'competition', targetId: id, before, after: b, ip: req.ipSealed });
@@ -204,10 +217,14 @@ export default async function competitionRoutes(app: FastifyInstance) {
     });
     void changed(id);
     const roles = [
-      ...(b.infoToDrivers !== undefined && b.infoToDrivers !== before.infoToDrivers ? ['forare'] : []),
       ...(b.infoToPublic !== undefined && b.infoToPublic !== before.infoToPublic ? ['kvallslista', 'sasongslista'] : []),
     ];
-    if (roles.length || (b.name && b.name !== before.name)) await syncChannel(id, roles);
+    // När tävlingen avslutas förlorar deltagarna och publiken kanalen.
+    const ended = b.status === 'avslutad' && before.status !== 'avslutad';
+    if (ended && before.infoToPublic) roles.push('kvallslista', 'sasongslista');
+    // Deltagarna får veta det innan de förlorar kanalen (notisen räknar ut mottagarna nu, före synken).
+    if (ended) await pushTo('betalda', id, b.name ?? before.name, 'Tävlingen är avslutad.');
+    if (roles.length || ended || (b.name && b.name !== before.name)) await syncChannel(id, roles);
     return { ok: true };
   });
 
@@ -259,6 +276,9 @@ export default async function competitionRoutes(app: FastifyInstance) {
       });
       return { competitionId: e.competitionId, userId: e.userId };
     });
+    const [c] = await sql<{ name: string }[]>`SELECT name FROM competitions WHERE id = ${comp.competitionId}`;
+    await pushTo([comp.userId], comp.competitionId, c?.name ?? 'Tävlingen',
+      status === 'betald' ? 'Din betalning är godkänd. Du är med i tävlingen.' : 'Din betalning nekades. Kontakta administratörerna.');
     void changed(comp.competitionId);
     // Betald plats: föraren kommer in i tävlingens infokanal direkt.
     if (status === 'betald') await notify([comp.userId]);
@@ -359,10 +379,11 @@ export default async function competitionRoutes(app: FastifyInstance) {
           WHERE competition_id = $2 AND round = $3 AND position = $4`, [m.a, id, m.round + 1, Math.floor(m.position / 2)]);
       }
       await audit(tx, { actorId: session.userId, action: 'tavling.lottad', targetType: 'competition', targetId: id, after: { format: c.format, round: plan.round, drivers: paid.length }, ip: req.ipSealed });
-      return plan.round;
+      return { round: plan.round, name: c.name };
     });
     void changed(id);
-    return { ok: true, round };
+    await pushTo('betalda', id, round.name, round.round > 1 ? `Omgång ${round.round} är lottad.` : 'Lottningen är klar.');
+    return { ok: true, round: round.round };
   });
 
   // Gör om lottningen, så länge inga resultat har förts in.

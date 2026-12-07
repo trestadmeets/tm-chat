@@ -30,15 +30,16 @@ interface ReleaseRow { id: string; nameEnc: Buffer; mapsUrlEnc: Buffer; addressE
  * ser bara att en ny plats är på väg och när, aldrig platsen innan den är släppt till dem.
  * Platserna är krypterade i vila och hamnar aldrig i revisionsloggen.
  *
- * En plats kan också släppas från en tävling. Då visas den bara i tävlingens infokanal: för betalda
- * förare (och alla förare, om eventet har kryssat i det) direkt, och för publiken (om eventet har
- * kryssat i det) efter fördröjningen. Den visas aldrig i Förarlista, Kvällslista eller Säsongslista.
+ * En plats kan också släppas från en tävling. Den visas i tävlingens infokanal, för deltagarna som har
+ * betalat direkt. Har eventet kryssat i publiken visas den också för publiken, i tävlingskanalen och i
+ * Kvällslista och Säsongslista, efter fördröjningen. Förarlista får aldrig en tävlings utskick.
+ * En avslutad tävlings utskick visas inte längre någonstans utom för administratörerna.
  *
  * Här finns också jobbet som tar bort roller vars tid har gått ut (KVÄLLSLISTA efter 24 timmar).
  */
 export default async function raceRoutes(app: FastifyInstance) {
   const sql = app.sql;
-  const { cipher, events } = app.deps;
+  const { cipher, events, push } = app.deps;
   const isStaff = (req: FastifyRequest) => requireAuth(req).eff.permissions.includes('race.manage');
 
   function asActor<T>(req: FastifyRequest, fn: (tx: Tx, actor: string) => Promise<T>) {
@@ -126,6 +127,7 @@ export default async function raceRoutes(app: FastifyInstance) {
       return r!.id;
     });
     await changedAll();
+    await pushInsiders(id, b.competitionId ?? null);
     if (b.delayMinutes === 0) await notifyDue();
     return reply.status(201).send({ id });
   });
@@ -152,7 +154,10 @@ export default async function raceRoutes(app: FastifyInstance) {
     SELECT r.id, r.name_enc, r.maps_url_enc, r.address_enc, r.created_at, r.public_at, r.competition_id, p.display_name AS author
     FROM race_releases r JOIN user_profiles p ON p.user_id = r.created_by
     WHERE r.created_at > now() - make_interval(hours => ${VISIBLE_HOURS})
-      AND ${'competition' in scope ? sql`r.competition_id = ${scope.competition}` : sql`r.competition_id IS NULL`}
+      AND ${'competition' in scope ? sql`r.competition_id = ${scope.competition}`
+        : scope.list === 'forare' ? sql`r.competition_id IS NULL`
+        : sql`(r.competition_id IS NULL OR EXISTS (
+            SELECT 1 FROM competitions t WHERE t.id = r.competition_id AND t.status <> 'avslutad' AND t.info_to_public))`}
     ORDER BY r.created_at DESC LIMIT 1`;
 
   /** Kan personen läsa kanalen, och får hen platsen direkt (förare) eller först när publiken får den? */
@@ -163,14 +168,13 @@ export default async function raceRoutes(app: FastifyInstance) {
       if (!ch?.canRead) return null;
       return scope.list === 'forare' || staff ? 'insider' : 'publik';
     }
-    const [r] = await sql<{ canRead: boolean; paid: boolean; driver: boolean }[]>`
+    const [r] = await sql<{ canRead: boolean; paid: boolean }[]>`
       SELECT a.can_read,
-             EXISTS (SELECT 1 FROM competition_entries e WHERE e.competition_id = c.competition_id AND e.user_id = ${userId} AND e.status = 'betald') AS paid,
-             t.info_to_drivers AND EXISTS (SELECT 1 FROM effective_roles(${userId}) er WHERE er.key = 'forare') AS driver
-      FROM user_channel_access(${userId}) a JOIN channels c ON c.id = a.channel_id JOIN competitions t ON t.id = c.competition_id
+             EXISTS (SELECT 1 FROM competition_entries e WHERE e.competition_id = c.competition_id AND e.user_id = ${userId} AND e.status = 'betald') AS paid
+      FROM user_channel_access(${userId}) a JOIN channels c ON c.id = a.channel_id
       WHERE c.competition_id = ${scope.competition}`;
     if (!r?.canRead) return null;
-    return staff || r.paid || r.driver ? 'insider' : 'publik';
+    return staff || r.paid ? 'insider' : 'publik';
   }
 
   async function viewFor(userId: string, staff: boolean, scope: Scope) {
@@ -238,8 +242,90 @@ export default async function raceRoutes(app: FastifyInstance) {
   // ─────────── Bakgrundsjobb ───────────
   /** Publiken får en liveuppdatering när en fördröjd plats blir synlig. */
   async function notifyDue() {
-    const due = await sql`UPDATE race_releases SET notified_at = now() WHERE notified_at IS NULL AND public_at <= now() RETURNING id`;
-    if (due.length) await changedAll();
+    const due = await sql<{ id: string; competitionId: string | null }[]>`
+      UPDATE race_releases SET notified_at = now() WHERE notified_at IS NULL AND public_at <= now() RETURNING id, competition_id`;
+    if (!due.length) return;
+    await changedAll();
+    for (const r of due) await pushPublic(r.id, r.competitionId);
+  }
+
+  // ─────────── Pushnotiser om platser ───────────
+  // Notisen säger bara att en ny plats har släppts, aldrig var. Mottagarna är exakt de som får se
+  // platsen: förarna (och administratörerna) när den släpps, publiken först när den blir synlig för dem.
+  // Förarlistans platser går aldrig till publiken innan dess, och en tävlings platser aldrig till förarna.
+  const placeMsg = (url: string, competition: string | null, tag: string) => ({
+    kind: 'plats' as const, title: competition ? `Ny plats: ${competition}` : 'Ny plats släppt',
+    body: 'Öppna appen för att se platsen.', url, tag,
+  });
+  async function competitionChannel(competitionId: string) {
+    const [c] = await sql<{ id: string; name: string; public: boolean; active: boolean }[]>`
+      SELECT c.id, t.name, t.info_to_public AS public, t.status <> 'avslutad' AS active
+      FROM channels c JOIN competitions t ON t.id = c.competition_id WHERE c.competition_id = ${competitionId}`;
+    return c ?? null;
+  }
+  /** Administratörerna, och i en tävling de som betalat. De får platsen direkt. */
+  async function insiders(competitionId: string | null): Promise<Set<string>> {
+    const rows = await sql<{ id: string }[]>`
+      SELECT u.id FROM users u WHERE u.status = 'aktiv' AND (user_is_staff(u.id)
+        ${competitionId ? sql`OR EXISTS (SELECT 1 FROM competition_entries e WHERE e.competition_id = ${competitionId} AND e.user_id = u.id AND e.status = 'betald')` : sql``})`;
+    return new Set(rows.map((r) => r.id));
+  }
+
+  async function pushInsiders(releaseId: string, competitionId: string | null) {
+    if (!push.enabled) return;
+    try {
+      if (competitionId) {
+        const ch = await competitionChannel(competitionId);
+        if (!ch?.active) return;
+        const inside = await insiders(competitionId);
+        const to = (await push.readers(ch.id)).filter((u) => inside.has(u));
+        await push.send(to, 'platser', placeMsg(`/kanal/${ch.id}`, ch.name, `plats-${competitionId}`));
+        return;
+      }
+      const forare = await push.listChannel('forare');
+      if (!forare) return;
+      // Förarlistans läsare. Administratörerna läser den också.
+      await push.send(await push.readers(forare), 'platser', placeMsg(`/kanal/${forare}`, null, 'plats-hub'));
+    } catch (err) {
+      app.log.error({ err, releaseId }, 'Kunde inte skicka notis om platsen');
+    }
+  }
+
+  async function pushPublic(releaseId: string, competitionId: string | null) {
+    if (!push.enabled) return;
+    try {
+      // En plats som redan ersatts av en nyare, eller som är för gammal, ger ingen notis.
+      const [cur] = await sql<{ ok: boolean }[]>`
+        SELECT r.created_at > now() - make_interval(hours => ${VISIBLE_HOURS}) AND NOT EXISTS (
+          SELECT 1 FROM race_releases n WHERE n.competition_id IS NOT DISTINCT FROM r.competition_id AND n.created_at > r.created_at) AS ok
+        FROM race_releases r WHERE r.id = ${releaseId}`;
+      if (!cur?.ok) return;
+      const inside = await insiders(competitionId);
+      const sent = new Set<string>(inside);
+      const targets: { channel: string; name: string | null }[] = [];
+      if (competitionId) {
+        const ch = await competitionChannel(competitionId);
+        // Bara om administratören kryssat i publiken, och aldrig efter att tävlingen avslutats.
+        if (!ch?.active || !ch.public) return;
+        targets.push({ channel: ch.id, name: ch.name });
+      }
+      for (const list of ['kvall', 'sasong'] as const) {
+        const id = await push.listChannel(list);
+        if (id) targets.push({ channel: id, name: competitionId ? (targets[0]?.name ?? null) : null });
+      }
+      // Förarna har redan fått notisen när platsen släpptes.
+      if (!competitionId) {
+        const forare = await push.listChannel('forare');
+        if (forare) for (const u of await push.readers(forare)) sent.add(u);
+      }
+      for (const t of targets) {
+        const to = (await push.readers(t.channel)).filter((u) => !sent.has(u));
+        to.forEach((u) => sent.add(u));
+        await push.send(to, 'platser', placeMsg(`/kanal/${t.channel}`, t.name, `plats-${competitionId ?? 'hub'}`));
+      }
+    } catch (err) {
+      app.log.error({ err, releaseId }, 'Kunde inte skicka notis om platsen');
+    }
   }
   /** Alla hämtar om sin vy med sina egna behörigheter. Händelsen säger inte vilken plats. */
   async function changedAll() {

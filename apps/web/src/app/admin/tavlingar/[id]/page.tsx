@@ -50,7 +50,7 @@ export default function AdminCompetitionPage({ params }: { params: Promise<{ id:
 function Places({ c }: { c: Competition }) {
   const [step, setStep] = useState<'valj' | 'ny' | RaceLocation | null>(null);
   const [editing, setEditing] = useState<RaceLocation | null>(null);
-  const target = { id: c.id, name: c.name, infoToDrivers: c.infoToDrivers, infoToPublic: c.infoToPublic };
+  const target = { id: c.id, name: c.name, infoToPublic: c.infoToPublic };
   return (
     <section className="mt-8" aria-labelledby="platser-rubrik">
       <div className="flex flex-wrap items-center justify-between gap-2">
