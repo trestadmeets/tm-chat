@@ -1,7 +1,9 @@
 # Trestads tjänstekonto. Skapar Matrix-konton och rum och sköter medlemskap
 # när roller ändras. Tokens är hemliga och finns bara i API:t och Synapse.
 id: trestad
-url: null
+# API:t tar emot chattens händelser här och skickar pushnotiser (bara att något skrevs, aldrig texten).
+# Utan värde (null) skickar Synapse ingenting.
+url: ${MATRIX_APPSERVICE_URL}
 as_token: "${MATRIX_AS_TOKEN}"
 hs_token: "${MATRIX_HS_TOKEN}"
 sender_localpart: "${MATRIX_BOT_LOCALPART}"

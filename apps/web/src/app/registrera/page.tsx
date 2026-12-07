@@ -1,5 +1,6 @@
 'use client';
 import { RememberMe } from '@/components/RememberMe';
+import { requestInstallGuide } from '@/lib/pwa';
 import { Suspense, useEffect, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import Link from 'next/link';
@@ -47,6 +48,8 @@ function RegisterForm() {
         body: { ...(code ? { invite: code } : {}), username: f.username, displayName: f.displayName, password: f.password, remember, ...(f.email ? { email: f.email } : {}) },
       });
       await qc.fetchQuery({ queryKey: SESSION_KEY, queryFn: fetchSession });
+      // Guiden för hemskärmen visas när appen öppnas.
+      requestInstallGuide();
       router.replace('/');
     } catch (err) {
       setError(err instanceof ApiError && err.details && Array.isArray(err.details) ? new Error((err.details as { fel: string }[])[0]!.fel) : err);

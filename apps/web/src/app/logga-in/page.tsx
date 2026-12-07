@@ -1,5 +1,6 @@
 'use client';
 import { RememberMe } from '@/components/RememberMe';
+import { requestInstallGuide } from '@/lib/pwa';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -34,6 +35,8 @@ export default function LoginPage() {
       });
       if (r.mfaRequired) { setNeedsCode(true); return; }
       await qc.fetchQuery({ queryKey: SESSION_KEY, queryFn: fetchSession });
+      // Guiden för hemskärmen visas när appen öppnas.
+      requestInstallGuide();
       router.replace('/');
     } catch (err) {
       setError(err);

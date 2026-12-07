@@ -61,7 +61,8 @@ services:
       MATRIX_PUBLIC_BASEURL: http://localhost:8080/
       MATRIX_JWT_SECRET: &jwt demo-matrix-jwt-hemlighet-bara-for-lokal-demo
       MATRIX_AS_TOKEN: &as demo-matrix-as-token-bara-for-lokal-demo-0000
-      MATRIX_HS_TOKEN: demo-matrix-hs-token-bara-for-lokal-demo-0000
+      MATRIX_HS_TOKEN: &hs demo-matrix-hs-token-bara-for-lokal-demo-0000
+      MATRIX_APPSERVICE_URL: http://api:4000/matrix-as
       SYNAPSE_MACAROON_SECRET: demo-macaroon
       SYNAPSE_FORM_SECRET: demo-form
       SYNAPSE_RC_LOGIN_PER_SECOND: "50"
@@ -94,6 +95,11 @@ services:
       MATRIX_BOT_LOCALPART: trestad
       MATRIX_JWT_SECRET: *jwt
       MATRIX_AS_TOKEN: *as
+      MATRIX_HS_TOKEN: *hs
+      # Bara för den lokala demon. Skapa egna nycklar i produktion.
+      VAPID_PUBLIC_KEY: BLj3uYECX-a9ofqEql4gozSlG_IqwBOeq0WRCI8TDuaBt2_AgmV8q3u4i_Ix-WC0C0-Z5wSfYGY7eCKFKUYbVeA
+      VAPID_PRIVATE_KEY: SklhZVDv8n1Ui5AlAkMTo4Tl_df7A_pIiLLkdV_HbPs
+      VAPID_SUBJECT: mailto:demo@example.invalid
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_started }

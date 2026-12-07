@@ -21,6 +21,7 @@ env = {
     "SYNAPSE_DB_NAME": "synapse",
     "SYNAPSE_DB_USER": "synapse",
     "MATRIX_BOT_LOCALPART": "trestad",
+    "MATRIX_APPSERVICE_URL": "null",
     "SYNAPSE_RC_LOGIN_PER_SECOND": "0.17",
     "SYNAPSE_RC_LOGIN_BURST": "10",
     "SYNAPSE_RC_LOGIN_ADDRESS_PER_SECOND": "5",
