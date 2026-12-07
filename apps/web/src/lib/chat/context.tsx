@@ -4,6 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { ClientEvent, MatrixEventEvent, RoomEvent, RoomMemberEvent, NotificationCountType, type MatrixClient, type MatrixEvent, type Room } from 'matrix-js-sdk';
 import { CryptoEvent } from 'matrix-js-sdk/lib/crypto-api';
 import { api } from '@/lib/api';
+import { useSession } from '@/lib/session';
+import { pingsMe, type PingContext } from './mentions';
 import { ChatManager, type ChatStatus } from './manager';
 
 const Ctx = createContext<ChatManager | null>(null);
@@ -43,7 +45,7 @@ export function useChatClient(): MatrixClient | null {
 
 const askedFor = new Set<string>();
 
-export interface Member { matrixUserId: string; displayName: string; username: string; active: boolean }
+export interface Member { matrixUserId: string; displayName: string; username: string; active: boolean; canPingAll: boolean }
 
 /** Namn kommer från Trestad, inte från Matrix. */
 export function useMembers() {
@@ -68,6 +70,8 @@ export function useMembers() {
         return m?.displayName ?? 'Okänd användare';
       },
       get: (mxid: string) => byId.get(mxid),
+      /** Intygat av servern. Okända avsändare får aldrig pinga grupper. */
+      canPingAll: (mxid: string) => !!byId.get(mxid)?.canPingAll,
       refetch: q.refetch,
     };
   }, [q]);
@@ -108,15 +112,49 @@ export function useRoomVersion(room: Room | null) {
   return v;
 }
 
-/** Olästa meddelanden per rum, för kanallistan. */
+/** Vad som behövs för att avgöra om ett meddelande pingar mig. */
+export function usePingContext(): PingContext {
+  const s = useSession();
+  const client = useChatClient();
+  const members = useMembers();
+  return useMemo(() => ({
+    me: client?.getUserId() ?? '',
+    myAlias: s.user.displayName,
+    myRoles: s.roles,
+    canPingAll: members.canPingAll,
+  }), [client, s.user.displayName, s.roles, members]);
+}
+
+/**
+ * Olästa meddelanden per rum, för kanallistan. Pingar räknas här i appen och inte av servern:
+ * servern kan inte läsa de krypterade meddelandena, och den ska inte kunna avgöra vem som får pinga @alla.
+ */
 export function useUnread(roomId: string | null | undefined) {
   const room = useRoom(roomId);
+  const ctx = usePingContext();
   useRoomVersion(room);
   if (!room) return { count: 0, highlight: 0 };
   return {
     count: room.getUnreadNotificationCount(NotificationCountType.Total) ?? 0,
-    highlight: room.getUnreadNotificationCount(NotificationCountType.Highlight) ?? 0,
+    highlight: unreadPings(room, ctx),
   };
+}
+
+function unreadPings(room: Room, ctx: PingContext) {
+  if (!ctx.me) return 0;
+  const readUpTo = room.getEventReadUpTo(ctx.me);
+  const events = room.getLiveTimeline().getEvents();
+  let n = 0;
+  for (let i = events.length - 1; i >= 0; i--) {
+    const ev = events[i]!;
+    if (readUpTo && ev.getId() === readUpTo) break;
+    if (ev.getSender() === ctx.me) break;
+    if (ev.getType() !== 'm.room.message' || ev.isRedacted()) continue;
+    const rel = ev.getContent()['m.relates_to'] as { rel_type?: string } | undefined;
+    if (rel?.rel_type === 'm.replace') continue;
+    if (pingsMe(ev.getContent(), ev.getSender()!, ctx)) n++;
+  }
+  return n;
 }
 
 /**

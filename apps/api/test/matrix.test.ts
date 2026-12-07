@@ -177,6 +177,45 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     expect(send.status).toBe(403);
   });
 
+  it('Förarchatt, Kvällsplanering och Säsongsinformation: rollerna läser, bara administratörer skriver', async () => {
+    await ctx.deps.redis.flushdb(); // gränsen för chattinloggningar per minut gäller hela testfilen
+    const reader = await chatLogin(await makeUser(ctx, 'listlasare', { roles: ['forare', 'kvallslista', 'sasongslista'] }));
+    const adminId = await makeUser(ctx, 'listadmin', { roles: ['administrator'] });
+    const admin = await chatLogin(adminId);
+    for (const n of ['Förarchatt', 'Kvällsplanering', 'Säsongsinformation']) {
+      const room = rooms.get(n)!;
+      expect((await joined(reader.token)).has(room), n).toBe(true);
+      expect(await level(reader.token, room, reader.mxid), n).toBe(LEVEL.read);
+      // Krypterade händelser, precis som klienten skickar (inget i klartext hamnar på servern).
+      const cipher = { algorithm: 'm.megolm.v1.aes-sha2', ciphertext: 'AwgA', device_id: 'TEST', sender_key: 'x', session_id: 'y' };
+      const no = await mx(reader.token, 'PUT', `/rooms/${encodeURIComponent(room)}/send/m.room.encrypted/l-${n.length}`, cipher);
+      expect(no.status, n).toBe(403);
+      const yes = await mx(admin.token, 'PUT', `/rooms/${encodeURIComponent(room)}/send/m.room.encrypted/a-${n.length}`, cipher);
+      expect(yes.status, n).toBe(200);
+    }
+    // Kanalerna har kvar sina namn
+    const names = (await ctx.sql<{ name: string }[]>`SELECT name FROM channels WHERE kind = 'kanal'`).map((r) => r.name);
+    expect(names).toEqual(expect.arrayContaining(['Förarchatt', 'Kvällsplanering', 'Säsongsinformation']));
+  });
+
+  it('pingar: servern intygar att bara administratörer får pinga roller och @alla', async () => {
+    await ctx.deps.redis.flushdb(); // gränsen för chattinloggningar per minut gäller hela testfilen
+    const adminId = await makeUser(ctx, 'pingadmin', { roles: ['administrator'] });
+    const admin = await chatLogin(adminId);
+    const modId = await makeUser(ctx, 'pingmod', { roles: ['moderator'] });
+    const mod = await chatLogin(modId);
+    const basId = await makeUser(ctx, 'pingbas', { verified: true });
+    const bas = await chatLogin(basId);
+    const list = (await call(ctx, bas.auth, 'GET', '/matrix/members')).json().members as { matrixUserId: string; canPingAll: boolean }[];
+    const by = (mxid: string) => list.find((m) => m.matrixUserId === mxid)!.canPingAll;
+    expect(by(admin.mxid)).toBe(true);
+    expect(by(mod.mxid)).toBe(false);
+    expect(by(bas.mxid)).toBe(false);
+    // Behörigheten kan inte ges till sig själv eller av en moderator
+    expect((await call(ctx, mod.auth, 'POST', `/admin/users/${modId}/overrides`, { permission: 'mention.everyone', effect: 'allow' })).statusCode).toBe(403);
+    expect((await call(ctx, bas.auth, 'PATCH', '/me/profile', { displayName: 'Alla' })).statusCode).toBe(400);
+  });
+
   it('när admin tar bort FÖRARE åker personen ut ur Förarchatt direkt, och övriga rum finns kvar', async () => {
     const id = await makeUser(ctx, 'forare3', { roles: ['forare', 'kvallslista'] });
     const u = await chatLogin(id);

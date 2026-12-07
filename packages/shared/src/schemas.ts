@@ -12,9 +12,28 @@ export const password = z.string().min(12, 'Lösenordet måste vara minst 12 tec
  * Alias: det enda namn som visas för andra i hela appen (chatt, tävlingar, leaderboards).
  * Kolumnen heter display_name av historiska skäl. Unikt i plattformen (index i databasen).
  */
+/**
+ * Pingar som bara administratörer kan skicka: @alla och en roll. Mottagarens app godtar dem bara
+ * när servern intygar att avsändaren har behörigheten mention.everyone.
+ * `roles` är rollerna som pingas (Administratör pingar även superadmin).
+ */
+export const GROUP_MENTIONS = [
+  { key: 'alla', label: 'alla', roles: null },
+  { key: 'forare', label: 'Förare', roles: ['forare'] },
+  { key: 'kvallslista', label: 'Kvällslista', roles: ['kvallslista'] },
+  { key: 'sasongslista', label: 'Säsongslista', roles: ['sasongslista'] },
+  { key: 'moderator', label: 'Moderator', roles: ['moderator'] },
+  { key: 'administrator', label: 'Administratör', roles: ['administrator', 'superadmin'] },
+] as const;
+/** Alias som kan förväxlas med en roll eller @alla. */
+const RESERVED_ALIASES = new Set(['alla', 'everyone', 'here', 'room', 'admin', 'administrator', 'administratör', 'superadmin', 'moderator', 'mod',
+  'förare', 'forare', 'kvällslista', 'kvallslista', 'säsongslista', 'sasongslista', 'bas', 'trestad', 'system', 'crew']);
+export const aliasIsReserved = (v: string) => RESERVED_ALIASES.has(v.toLocaleLowerCase('sv').replace(/[\s_.\-]/g, ''));
+
 export const alias = z.string().transform((v) => v.trim().replace(/\s+/g, ' '))
   .pipe(z.string().min(2, 'Aliaset måste ha minst 2 tecken').max(24, 'Aliaset får ha högst 24 tecken')
-    .regex(/^[\p{L}\p{N} _.\-]+$/u, 'Aliaset får bara innehålla bokstäver, siffror, mellanslag, punkt, bindestreck och understreck'));
+    .regex(/^[\p{L}\p{N} _.\-]+$/u, 'Aliaset får bara innehålla bokstäver, siffror, mellanslag, punkt, bindestreck och understreck')
+    .refine((v) => !aliasIsReserved(v), 'Aliaset är reserverat. Välj ett annat.'));
 export const displayName = alias;
 /** Aliaset får inte vara samma som användarnamnet (som också syns för andra). */
 const flat = (v: string) => v.toLowerCase().replace(/[\s_.\-]/g, '');

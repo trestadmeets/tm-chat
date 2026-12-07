@@ -32,13 +32,16 @@ export default async function matrixRoutes(app: FastifyInstance) {
    */
   app.get('/members', { config: { access: 'verified' } }, async () => {
     if (!matrix) throw chatOff();
-    const rows = await app.sql<{ matrixUserId: string; displayName: string; username: string; status: string }[]>`
-      SELECT u.matrix_user_id, p.display_name, u.username, u.status
+    // canPingAll: servern intygar vem som får pinga roller och @alla. Meddelandena är krypterade,
+    // så det är mottagarens app som kontrollerar pingen mot detta.
+    const rows = await app.sql<{ matrixUserId: string; displayName: string; username: string; status: string; canPingAll: boolean }[]>`
+      SELECT u.matrix_user_id, p.display_name, u.username, u.status,
+        u.status = 'aktiv' AND EXISTS (SELECT 1 FROM effective_permissions(u.id) e WHERE e.key = 'mention.everyone') AS can_ping_all
       FROM users u JOIN user_profiles p ON p.user_id = u.id
       WHERE u.matrix_user_id IS NOT NULL AND u.status <> 'raderad'`;
     return {
       botUserId: matrix.botUserId,
-      members: rows.map((r) => ({ matrixUserId: r.matrixUserId, displayName: r.displayName, username: r.username, active: r.status === 'aktiv' })),
+      members: rows.map((r) => ({ matrixUserId: r.matrixUserId, displayName: r.displayName, username: r.username, active: r.status === 'aktiv', canPingAll: r.canPingAll })),
     };
   });
 

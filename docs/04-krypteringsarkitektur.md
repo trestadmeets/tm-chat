@@ -148,6 +148,7 @@ Inget av detta kan göras i det tysta, och inget av det ger tillgång till medde
 - Vilka meddelanden som är fästa ligger i rummets tillstånd `m.room.pinned_events`. Där finns bara händelse-id; texten dekrypteras hos var och en. Servern vet alltså *att* något är fäst men inte vad det står.
 - Vem som får fästa styrs av rummets behörighetsnivåer i Synapse: moderatorer och administratörer i kanaler, ägaren i grupper. Klienten visar bara knappen för dem, men det är servern som avgör (testat i `matrix.test.ts`).
 - Ett @omnämnande skrivs som `@Alias` och de omnämndas Matrix-id läggs i `m.mentions`. Båda ligger i det krypterade innehållet. Förslagen hämtas från rummets deltagare och visar bara alias.
+- Administratörer kan pinga @alla (`m.mentions.room`) och roller (`se.trestad.roles`), också det i det krypterade innehållet. Eftersom servern inte kan läsa innehållet kontrolleras pingen hos mottagaren mot API:ts intygande om vem som har behörigheten `mention.everyone`. Olästa pingar räknas i appen, inte av servern.
 
 **Sökning**
 - Servern kan inte söka i krypterade meddelanden, och ska inte kunna det. Sökningen sker i webbläsaren bland de meddelanden som redan är dekrypterade i minnet. "Sök längre bakåt" hämtar och dekrypterar äldre historik (bara den som användaren har rätt att läsa).

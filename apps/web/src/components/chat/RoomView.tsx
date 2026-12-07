@@ -10,7 +10,10 @@ import { Avatar, Button, Dialog, ErrorBox, cx } from '@/components/ui';
 import { AttachmentView } from './AttachmentView';
 import { SearchPanel } from './Search';
 import { PinnedBar, canPin, pinnedIds, setPinned, MAX_PINNED } from './Pinned';
-import { insertMention, mentionCandidates, mentionQuery, mentionedUserIds, mentionsName, splitMentions, type Mentionable } from '@/lib/chat/mentions';
+import { ROLES_FIELD, groupLabels, groupMentionables, insertMention, mentionCandidates, mentionContent, mentionQuery, pingsMe, splitMentions, type Mentionable, type PingContext } from '@/lib/chat/mentions';
+import { usePingContext } from '@/lib/chat/context';
+import { useCan } from '@/lib/session';
+import { AtSign } from 'lucide-react';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '🎉', '👀'];
 const GROUP_MS = 5 * 60_000;
@@ -43,6 +46,9 @@ export function RoomView({ room, canWrite, canModerate, emptyText, searchOpen = 
     .filter((mm) => mm.userId !== members.botUserId && members.get(mm.userId))
     .map((mm) => ({ userId: mm.userId, name: members.name(mm.userId) })), [version, members]);
   const names = useMemo(() => people.map((p) => p.name), [people]);
+  const ping = usePingContext();
+  const can = useCan();
+  const mayPingGroups = can('mention.everyone');
   const pinned = pinnedIds(room);
   const mayPin = canPin(room, me);
   const [flash, setFlash] = useState<string | null>(null);
@@ -129,7 +135,7 @@ export function RoomView({ room, canWrite, canModerate, emptyText, searchOpen = 
                 ) : (
                   <MessageRow
                     m={it} grouped={grouped} me={me} name={members.name} replied={it.replyTo ? byId.get(it.replyTo) ?? null : null}
-                    canWrite={canWrite} canRemove={it.sender === me || canModerate} client={client} names={names}
+                    canWrite={canWrite} canRemove={it.sender === me || canModerate} client={client} names={names} ping={ping}
                     pinned={pinned.includes(it.id)} flash={flash === it.id}
                     onPin={mayPin && (pinned.includes(it.id) || pinned.length < MAX_PINNED) ? () => void setPinned(client, room, it.id, !pinned.includes(it.id)) : null}
                     onReply={() => { setEditing(null); setReplyTo(it); }}
@@ -161,7 +167,7 @@ export function RoomView({ room, canWrite, canModerate, emptyText, searchOpen = 
         </div>
       ) : canWrite ? (
         <Composer
-          key={editing?.id ?? 'ny'} client={client} room={room} name={members.name} people={people.filter((p) => p.userId !== me)}
+          key={editing?.id ?? 'ny'} client={client} room={room} name={members.name} people={mayPingGroups ? [...groupMentionables, ...people.filter((p) => p.userId !== me)] : people.filter((p) => p.userId !== me)} mayPingGroups={mayPingGroups}
           replyTo={replyTo} editing={editing}
           onDone={() => { setReplyTo(null); setEditing(null); atBottom.current = true; }}
           onCancel={() => { setReplyTo(null); setEditing(null); }}
@@ -187,16 +193,18 @@ function DayDivider({ label }: { label: string }) {
   );
 }
 
-function MessageRow({ m, grouped, me, name, replied, canWrite, canRemove, client, names, pinned, flash, onPin, onReply, onEdit, onRemove, onReact }: {
+function MessageRow({ m, grouped, me, name, replied, canWrite, canRemove, client, names, ping, pinned, flash, onPin, onReply, onEdit, onRemove, onReact }: {
   m: Message; grouped: boolean; me: string; name: (id: string) => string; replied: Message | null;
-  canWrite: boolean; canRemove: boolean; client: MatrixClient; names: string[];
+  canWrite: boolean; canRemove: boolean; client: MatrixClient; names: string[]; ping: PingContext;
   pinned: boolean; flash: boolean; onPin: (() => void) | null;
   onReply: () => void; onEdit: () => void; onRemove: () => void; onReact: (key: string) => void;
 }) {
   const [picker, setPicker] = useState(false);
   const unverified = useUnverifiedSender(client, m);
   const mine = m.sender === me;
-  const mentionsMe = m.state === 'ok' && !mine && mentionsName(m.body, name(me));
+  // Pingar kontrolleras här: @alla och roller räknas bara om servern intygar att avsändaren får pinga dem.
+  const mentionsMe = m.state === 'ok' && !mine && pingsMe(m.event.getContent(), m.sender, ping);
+  const shown = ping.canPingAll(m.sender) ? [...names, ...groupLabels] : names;
   return (
     <div data-event-id={m.id} className={cx('group relative flex gap-3 rounded-md px-2 py-0.5 transition-colors hover:bg-panel focus-within:bg-panel', grouped ? '' : 'mt-2 pt-1.5', mentionsMe && 'bg-natrium/8 hover:bg-natrium/12', flash && 'bg-natrium/20')}>
       <div className="w-8 shrink-0">{grouped ? <span className="invisible block pt-0.5 text-[0.68rem] text-svag group-hover:visible">{time(m.ts)}</span> : <Avatar name={name(m.sender)} />}</div>
@@ -215,7 +223,7 @@ function MessageRow({ m, grouped, me, name, replied, canWrite, canRemove, client
           </p>
         ) : null}
         {grouped && pinned ? <span className="inline-flex items-center gap-0.5 text-xs text-natrium"><Pin size={11} className="rotate-45" aria-hidden />Fäst</span> : null}
-        <Body m={m} client={client} names={names} me={name(me)} />
+        <Body m={m} client={client} names={shown} me={name(me)} pinged={mentionsMe} />
         {unverified ? (
           <p className={cx('mt-0.5 flex items-center gap-1 text-xs', unverified.red ? 'text-brom' : unverified.grey ? 'text-svag' : 'text-varning')}>
             <ShieldAlert size={13} />{unverified.text}
@@ -264,7 +272,7 @@ function MessageRow({ m, grouped, me, name, replied, canWrite, canRemove, client
   );
 }
 
-function Body({ m, client, names, me }: { m: Message; client: MatrixClient; names: string[]; me: string }) {
+function Body({ m, client, names, me, pinged = false }: { m: Message; client: MatrixClient; names: string[]; me: string; pinged?: boolean }) {
   if (m.state === 'borttaget') return <p className="italic text-svag">Meddelandet togs bort</p>;
   if (m.state === 'dekrypterar') return <p className="italic text-svag">Dekrypterar …</p>;
   if (m.state === 'kan_inte_lasas') {
@@ -280,7 +288,7 @@ function Body({ m, client, names, me }: { m: Message; client: MatrixClient; name
   return (
     <p className={cx('whitespace-pre-wrap break-words', m.sending && 'text-dampad')}>
       {splitMentions(m.body, names).map((part, i) => part.mention
-        ? <span key={i} className={cx('rounded px-0.5 font-medium', part.text.slice(1).toLocaleLowerCase('sv') === me.toLocaleLowerCase('sv') ? 'bg-natrium/25 text-natrium' : 'bg-upphojd text-text')}>{part.text}</span>
+        ? <span key={i} className={cx('rounded px-0.5 font-medium', part.text.slice(1).toLocaleLowerCase('sv') === me.toLocaleLowerCase('sv') || (pinged && groupLabels.some((g) => part.text.slice(1).toLocaleLowerCase('sv') === g.toLocaleLowerCase('sv'))) ? 'bg-natrium/25 text-natrium' : 'bg-upphojd text-text')}>{part.text}</span>
         : part.text)}
       {m.edited ? <span className="ml-1.5 text-xs text-svag">(redigerat)</span> : null}
     </p>
@@ -321,8 +329,8 @@ function useUnverifiedSender(client: MatrixClient, m: Message) {
   return warn;
 }
 
-function Composer({ client, room, name, people, replyTo, editing, onDone, onCancel }: {
-  client: MatrixClient; room: Room; name: (id: string) => string; people: Mentionable[];
+function Composer({ client, room, name, people, mayPingGroups, replyTo, editing, onDone, onCancel }: {
+  client: MatrixClient; room: Room; name: (id: string) => string; people: Mentionable[]; mayPingGroups: boolean;
   replyTo: Message | null; editing: Message | null; onDone: () => void; onCancel: () => void;
 }) {
   const [text, setText] = useState(editing?.body ?? '');
@@ -372,10 +380,16 @@ function Composer({ client, room, name, people, replyTo, editing, onDone, onCanc
   function choose(p: Mentionable) {
     if (!query) return;
     const next = insertMention(text, query.start, caret, p.name);
+    pendingCaret.current = next.caret;
     onChange(next.text);
     setCaret(next.caret);
-    requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(next.caret, next.caret); } });
   }
+  // Markören flyttas direkt när den nya texten har ritats, så att det man skriver härnäst hamnar rätt.
+  const pendingCaret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && pendingCaret.current !== null) { el.focus(); el.setSelectionRange(pendingCaret.current, pendingCaret.current); pendingCaret.current = null; }
+  }, [text]);
 
   useEffect(() => { if (replyTo || editing) ref.current?.focus(); }, [replyTo, editing]);
   useEffect(() => {
@@ -405,17 +419,18 @@ function Composer({ client, room, name, people, replyTo, editing, onDone, onCanc
     typingSent.current = 0;
     void client.sendTyping(room.roomId, false, 0).catch(() => {});
     onDone();
-    const mentions = { user_ids: mentionedUserIds(body, people) };
+    const { mentions, roles } = mentionContent(body, people, mayPingGroups);
+    const roleField = roles.length ? { [ROLES_FIELD]: roles } : {};
     if (editing) {
       if (body === editing.body) return;
       await client.sendMessage(room.roomId, {
-        msgtype: 'm.text', body: `* ${body}`, 'm.mentions': mentions,
-        'm.new_content': { msgtype: 'm.text', body, 'm.mentions': mentions },
+        msgtype: 'm.text', body: `* ${body}`, 'm.mentions': mentions, ...roleField,
+        'm.new_content': { msgtype: 'm.text', body, 'm.mentions': mentions, ...roleField },
         'm.relates_to': { rel_type: 'm.replace', event_id: editing.id },
       } as never);
     } else {
       await client.sendMessage(room.roomId, {
-        msgtype: 'm.text', body, 'm.mentions': mentions,
+        msgtype: 'm.text', body, 'm.mentions': mentions, ...roleField,
         ...(replyTo ? { 'm.relates_to': { 'm.in_reply_to': { event_id: replyTo.id } } } : {}),
       } as never);
     }
@@ -468,7 +483,13 @@ function Composer({ client, room, name, people, replyTo, editing, onDone, onCanc
               <li key={p.userId} id={`omnamnande-${i}`} role="option" aria-selected={i === active}
                 onMouseDown={(e) => { e.preventDefault(); choose(p); }} onMouseEnter={() => setActive(i)}
                 className={cx('flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm', i === active && 'bg-linje')}>
-                <Avatar name={p.name} size={22} /><span className="truncate">{p.name}</span>
+                {p.group ? (
+                  <>
+                    <span className="grid size-[22px] shrink-0 place-items-center rounded-full bg-natrium/20 text-natrium" aria-hidden><AtSign size={13} /></span>
+                    <span className="truncate font-medium">{p.name}</span>
+                    <span className="ml-auto shrink-0 text-xs text-svag">{p.group === 'alla' ? 'Alla i rummet' : 'Roll'}</span>
+                  </>
+                ) : <><Avatar name={p.name} size={22} /><span className="truncate">{p.name}</span></>}
               </li>
             ))}
           </ul>

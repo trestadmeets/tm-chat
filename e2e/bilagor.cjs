@@ -1,4 +1,4 @@
-// Krypterade bilagor: en bild med platsdata och en textfil skickas i Förarchatt.
+// Krypterade bilagor: en bild med platsdata och en textfil skickas i Bilbyggen.
 // Mottagaren ser bilden och kan ladda ner filen; servern har bara chiffertext utan filnamn,
 // och platsdatan finns inte kvar i bilden som mottagaren får.
 const fs = require('node:fs');
@@ -22,8 +22,8 @@ async function login(browser, username) {
   await page.getByLabel('Lösenord').fill('utveckling-1234');
   await page.getByRole('button', { name: 'Logga in' }).click();
   await page.waitForURL(`${BASE}/`);
-  await page.getByRole('link', { name: /Förarchatt/ }).first().click();
-  await page.waitForSelector('h1:has-text("Förarchatt")');
+  await page.getByRole('link', { name: /Bilbyggen/ }).first().click();
+  await page.waitForSelector('h1:has-text("Bilbyggen")');
   await page.getByRole('button', { name: 'Skapa återställningsnyckel' }).click({ timeout: 60000 });
   await page.getByTestId('aterstallningsnyckel').waitFor({ timeout: 60000 });
   await page.getByText('Jag har sparat nyckeln på ett säkert ställe.').click();

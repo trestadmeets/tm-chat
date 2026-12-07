@@ -24,6 +24,7 @@ INSERT INTO permissions (key, label, category, grant_rank, requires_verification
   ('verification.manage', 'Hantera verifieringar', 'admin', 100, true),
   ('permission.override.manage', 'Hantera individuella behörigheter', 'admin', 100, true),
   ('channel.manage', 'Hantera kanaler', 'admin', 100, true),
+  ('mention.everyone', 'Pinga roller och @alla', 'admin', 100, true),
   ('group.manage', 'Hantera gruppchattar', 'admin', 100, true),
   ('evening.manage', 'Hantera kvällslistan', 'admin', 100, true),
   ('season.manage', 'Hantera säsongslistan', 'admin', 100, true),
@@ -82,6 +83,7 @@ SELECT r.id, p.id FROM (VALUES
   ('administrator', 'permission.override.manage'),
   ('administrator', 'channel.manage'),
   ('administrator', 'group.manage'),
+  ('administrator', 'mention.everyone'),
   ('administrator', 'evening.manage'),
   ('administrator', 'season.manage'),
   ('administrator', 'driver.registry.manage'),
@@ -113,6 +115,7 @@ SELECT r.id, p.id FROM (VALUES
   ('superadmin', 'permission.override.manage'),
   ('superadmin', 'channel.manage'),
   ('superadmin', 'group.manage'),
+  ('superadmin', 'mention.everyone'),
   ('superadmin', 'evening.manage'),
   ('superadmin', 'season.manage'),
   ('superadmin', 'driver.registry.manage'),
@@ -205,7 +208,7 @@ WITH ch AS (INSERT INTO channels (kind, category_id, name, description, sort_ord
   SELECT 'kanal', id, 'Förarchatt', 'Intern chatt för verifierade förare.', 1 FROM channel_categories WHERE name = 'INTERNT' RETURNING id)
 INSERT INTO channel_role_access (channel_id, role_id, can_view, can_read, can_write, can_moderate)
 SELECT ch.id, r.id, v.cv, v.cr, v.cw, v.cm FROM ch, (VALUES
-  ('forare', true, true, true, false),
+  ('forare', true, true, false, false),
   ('administrator', true, true, true, true),
   ('superadmin', true, true, true, true)
 ) AS v(role_key, cv, cr, cw, cm) JOIN roles r ON r.key = v.role_key;
@@ -223,7 +226,7 @@ WITH ch AS (INSERT INTO channels (kind, category_id, name, description, sort_ord
   SELECT 'kanal', id, 'Kvällsplanering', 'Planering av kvällar för kvällslistan.', 3 FROM channel_categories WHERE name = 'INTERNT' RETURNING id)
 INSERT INTO channel_role_access (channel_id, role_id, can_view, can_read, can_write, can_moderate)
 SELECT ch.id, r.id, v.cv, v.cr, v.cw, v.cm FROM ch, (VALUES
-  ('kvallslista', true, true, true, false),
+  ('kvallslista', true, true, false, false),
   ('administrator', true, true, true, true),
   ('superadmin', true, true, true, true)
 ) AS v(role_key, cv, cr, cw, cm) JOIN roles r ON r.key = v.role_key;
@@ -232,7 +235,7 @@ WITH ch AS (INSERT INTO channels (kind, category_id, name, description, sort_ord
   SELECT 'kanal', id, 'Säsongsinformation', 'Information om säsongen för säsongslistan.', 4 FROM channel_categories WHERE name = 'INTERNT' RETURNING id)
 INSERT INTO channel_role_access (channel_id, role_id, can_view, can_read, can_write, can_moderate)
 SELECT ch.id, r.id, v.cv, v.cr, v.cw, v.cm FROM ch, (VALUES
-  ('sasongslista', true, true, true, false),
+  ('sasongslista', true, true, false, false),
   ('administrator', true, true, true, true),
   ('superadmin', true, true, true, true)
 ) AS v(role_key, cv, cr, cw, cm) JOIN roles r ON r.key = v.role_key;

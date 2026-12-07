@@ -40,12 +40,13 @@
 | `dm.send` | ✓ | | | | | | |
 | `group.create_private` | ✓ | | | | | | |
 | `group.create_public` (skapa offentliga grupper, göra en grupp offentlig) | | | | | ✓ | ✓ | ✓ |
-| `channel.driver.read` / `.write` (Förarchatt, Intern information) | | ✓ | | | | ✓ | ✓ |
+| Läsa Förarchatt och Intern information (bara administratörer skriver) | | ✓ | | | | ✓ | ✓ |
 | `driver.self.view` (egen förarprofil) | | ✓ | | | | | |
 | `competition.view` / `competition.join` (se tävlingar, anmäla sig) | | ✓ | | | | ✓ (view) | ✓ (view) |
 | `driver.registry.view` (lista förare, utan reg.nr och kontaktuppgifter) | | ✓ | | | | ✓ | ✓ |
-| `evening.view` + kanalen Kvällsplanering | | | ✓ | | | ✓ | ✓ |
-| `season.view` + kanalen Säsongsinformation | | | | ✓ | | ✓ | ✓ |
+| `evening.view` + läsa kanalen Kvällsplanering (bara administratörer skriver) | | | ✓ | | | ✓ | ✓ |
+| `season.view` + läsa kanalen Säsongsinformation (bara administratörer skriver) | | | | ✓ | | ✓ | ✓ |
+| `mention.everyone` (pinga @alla och roller, t.ex. @Förare) | | | | | | ✓ | ✓ |
 | `moderation.reports.handle` | | | | | ✓ | ✓ | ✓ |
 | `moderation.messages.redact` (i tilldelade kanaler) | | | | | ✓ | ✓ | ✓ |
 | `moderation.warnings.manage` | | | | | ✓ | ✓ | ✓ |
@@ -154,6 +155,13 @@ Reglerna ligger i databasen (triggern `competition_entry_rules`), inte bara i AP
 - Betalkoden är signerad av servern och gäller bara under reservationen. Skanning, godkännande, nekande, nya event, ändringar, lottningar och varje resultat (med värdet före och efter) loggas i revisionsloggen.
 
 Det finns ingen ansökan om förarrollen här: den som inte är förare ser inga tävlingar alls.
+
+### Skrivskyddade kanaler och pingar
+
+- I **Förarchatt**, **Intern information**, **Kvällsplanering** och **Säsongsinformation** skriver bara administratörer. Förare, kvällslistan och säsongslistan läser. Kanalerna heter som tidigare. Skrivrätten styrs av rummens behörighetsnivåer i Synapse, så ett skrivförsök från någon annan nekas av servern, oavsett app.
+- Alla kan nämna en person med `@Alias`. Bara administratörer (`mention.everyone`) kan pinga **@alla** och roller: **@Förare**, **@Kvällslista**, **@Säsongslista**, **@Moderator** och **@Administratör**. Det fungerar i alla kanaler och samtal där administratören kan skriva.
+- Meddelandena är krypterade, så servern kan inte se vad som pingas. Kontrollen görs därför hos mottagaren: API:t intygar vilka som har `mention.everyone` (`/matrix/members`), och mottagarens app räknar bara en grupp-ping som ping om avsändaren har den. Skriver någon annan "@alla" blir det vanlig text som inte pingar någon. Serverns egna räkning av omnämnanden används inte.
+- Alias som kan förväxlas med en roll eller @alla (t.ex. "alla", "Förare", "admin") går inte att välja.
 
 ### Grupper
 

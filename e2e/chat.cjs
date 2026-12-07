@@ -29,11 +29,12 @@ async function openChannel(page, name) {
 (async () => {
   const browser = await chromium.launch();
   const sdb = postgres(SYNAPSE_DB_URL, { max: 1, onnotice: () => {} });
-  const secret = `Hemlig plan ${Date.now()}`;
+  const started = Date.now();
+  const secret = `Hemlig plan ${started}`;
 
   // ── Erik: första inloggningen, skapar återställningsnyckel ──
   const erik = await login(browser, 'erik');
-  await openChannel(erik.page, 'Förarchatt');
+  await openChannel(erik.page, 'Bilbyggen');
   await erik.page.waitForSelector('text=Skapa din återställningsnyckel', { timeout: 60000 });
   await erik.page.screenshot({ path: S + '01-skapa-nyckel.png' });
   await erik.page.getByRole('button', { name: 'Skapa återställningsnyckel' }).click();
@@ -48,7 +49,7 @@ async function openChannel(page, name) {
 
   // ── Sara ──
   const sara = await login(browser, 'sara');
-  await openChannel(sara.page, 'Förarchatt');
+  await openChannel(sara.page, 'Bilbyggen');
   await sara.page.getByRole('button', { name: 'Skapa återställningsnyckel' }).click({ timeout: 60000 });
   await sara.page.getByTestId('aterstallningsnyckel').waitFor({ timeout: 60000 });
   await sara.page.getByText('Jag har sparat nyckeln på ett säkert ställe.').click();
@@ -92,7 +93,8 @@ async function openChannel(page, name) {
   await new Promise((r) => setTimeout(r, 1500));
   const plain = await sdb`SELECT count(*)::int AS n FROM event_json WHERE json LIKE ${'%' + secret.split(' ')[2] + '%'}`;
   const enc = await sdb`SELECT count(*)::int AS n FROM events WHERE type = 'm.room.encrypted'`;
-  const plainMsgs = await sdb`SELECT count(*)::int AS n FROM events e JOIN rooms r USING (room_id) WHERE e.type = 'm.room.message'`;
+  // Bara händelser från den här körningen (API-testerna delar Synapse med utvecklingsmiljön).
+  const plainMsgs = await sdb`SELECT count(*)::int AS n FROM events e JOIN rooms r USING (room_id) WHERE e.type = 'm.room.message' AND e.origin_server_ts >= ${started}`;
   log(`Synapse-databasen: klartext med hemligheten=${plain[0].n}, krypterade händelser=${enc[0].n}, okrypterade meddelanden=${plainMsgs[0].n}`);
   if (plain[0].n !== 0 || plainMsgs[0].n !== 0) throw new Error('KLARTEXT HITTAD PÅ SERVERN');
 

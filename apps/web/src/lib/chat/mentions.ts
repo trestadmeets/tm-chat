@@ -1,9 +1,20 @@
+import { GROUP_MENTIONS, type RoleKey } from '@tm/shared';
+
 /**
  * @omnämnanden med alias. Texten skrivs som "@Alias" i meddelandet, och de omnämndas
  * Matrix-id läggs i `m.mentions` – båda ligger i det krypterade innehållet.
+ *
+ * Administratörer kan också pinga @alla och roller (t.ex. @Förare). Servern kan inte läsa
+ * krypterade meddelanden, så mottagarens app avgör: en sådan ping räknas bara om servern intygar
+ * att avsändaren har behörigheten `mention.everyone`. Andra som skriver "@alla" pingar ingen.
  */
 
-export interface Mentionable { userId: string; name: string }
+/** En person (userId) eller en grupp (@alla eller en roll). */
+export interface Mentionable { userId: string; name: string; group?: GroupMentionKey }
+export type GroupMentionKey = (typeof GROUP_MENTIONS)[number]['key'];
+export const ROLES_FIELD = 'se.trestad.roles';
+
+export const groupMentionables: Mentionable[] = GROUP_MENTIONS.map((g) => ({ userId: `grupp:${g.key}`, name: g.label, group: g.key }));
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // \b fungerar bara för a–z; alias kan sluta på å, ä, ö.
@@ -42,8 +53,43 @@ export function mentionsName(body: string, name: string) {
 
 /** Vilka i rummet som nämns i texten. */
 export function mentionedUserIds(body: string, people: Mentionable[]): string[] {
-  return people.filter((p) => mentionsName(body, p.name)).map((p) => p.userId);
+  return people.filter((p) => !p.group && mentionsName(body, p.name)).map((p) => p.userId);
 }
+
+/** Innehållet för `m.mentions` och rollpingar. Grupper tas bara med för den som får pinga dem. */
+export function mentionContent(body: string, people: Mentionable[], mayPingGroups: boolean) {
+  const user_ids = mentionedUserIds(body, people);
+  if (!mayPingGroups) return { mentions: { user_ids }, roles: [] as string[] };
+  const groups = GROUP_MENTIONS.filter((g) => mentionsName(body, g.label));
+  const room = groups.some((g) => g.key === 'alla');
+  const roles = groups.filter((g) => g.key !== 'alla').map((g) => g.key);
+  return { mentions: room ? { user_ids, room: true } : { user_ids }, roles };
+}
+
+export interface PingContext {
+  me: string;
+  myAlias: string;
+  myRoles: readonly RoleKey[];
+  /** Intygat av servern: får avsändaren pinga roller och @alla? */
+  canPingAll: (mxid: string) => boolean;
+}
+
+/** Pingar meddelandet mig? Personliga omnämnanden kan alla göra; @alla och roller bara de med behörighet. */
+export function pingsMe(content: Record<string, unknown>, sender: string, ctx: PingContext): boolean {
+  if (sender === ctx.me) return false;
+  const m = (content['m.mentions'] ?? {}) as { user_ids?: unknown; room?: unknown };
+  if (Array.isArray(m.user_ids) && m.user_ids.includes(ctx.me)) return true;
+  const body = typeof content.body === 'string' ? content.body : '';
+  if (ctx.myAlias && mentionsName(body, ctx.myAlias)) return true;
+  if (!ctx.canPingAll(sender)) return false;
+  if (m.room === true) return true;
+  const roles = content[ROLES_FIELD];
+  if (!Array.isArray(roles)) return false;
+  return GROUP_MENTIONS.some((g) => g.roles && roles.includes(g.key) && g.roles.some((r) => ctx.myRoles.includes(r as RoleKey)));
+}
+
+/** Gruppnamn som ska markeras i ett meddelande: bara om avsändaren får pinga grupper. */
+export const groupLabels = GROUP_MENTIONS.map((g) => g.label);
 
 /** Delar upp texten i vanlig text och omnämnanden, för att kunna markera dem. */
 export function splitMentions(body: string, names: string[]): { text: string; mention: boolean }[] {
