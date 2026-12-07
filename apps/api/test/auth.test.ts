@@ -228,3 +228,15 @@ describe('Registrering utan inbjudan', () => {
     }
   });
 });
+
+describe('Lösenordets längd', () => {
+  it('minst 8 tecken', async () => {
+    await ctx.deps.redis.flushdb(); // gränsen för registreringar per minut gäller hela testfilen
+    const { password } = await import('@tm/shared');
+    expect(password.safeParse('1234567').success).toBe(false);
+    expect(password.safeParse('12345678').success).toBe(true);
+    const r = await call(ctx, null, 'POST', '/auth/register', { username: 'atta_tecken', displayName: 'Åttan', password: 'kortare' });
+    expect(r.statusCode).toBe(400);
+    expect((await call(ctx, null, 'POST', '/auth/register', { username: 'atta_tecken', displayName: 'Åttan', password: 'langre12' })).statusCode).toBe(201);
+  });
+});

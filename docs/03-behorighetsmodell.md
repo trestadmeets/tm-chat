@@ -179,6 +179,31 @@ Varje tävling får en egen kanal under kategorin TÄVLINGAR. Den skapas av data
 - Kanalen kan inte flyttas till en annan tävling (triggern `channel_competition_immutable`).
 - När en betalning godkänns eller en kryssruta ändras synkas chattrummet direkt: nya läsare bjuds in, och de som inte längre får läsa tas bort ur rummet.
 
+### Platser i tävlingens kanal
+
+Administratören släpper platser från tävlingen (Adminpanelen → Tävlingar → tävlingen → **Ny plats**). Ett sådant utskick hör till tävlingen (`race_releases.competition_id`) och visas bara i tävlingens kanal, aldrig i Förarlista, Kvällslista eller Säsongslista. Det kan inte flyttas till en annan tävling eller till race hubben (triggern `race_release_competition_immutable`).
+
+| Vem ser platsen | När |
+|---|---|
+| Betalda förare, administratörer | Direkt |
+| Alla med rollen FÖRARE, om **Skicka även till alla förare** är ikryssad | Direkt |
+| KVÄLLSLISTA och SÄSONGSLISTA, om **Skicka även till publiken** är ikryssad | Efter den fördröjning administratören väljer |
+| Alla andra | Aldrig |
+
+API:t kontrollerar läsrätten till tävlingens kanal vid varje hämtning, så det räcker inte att känna till tävlingens id. Kryssas publiken ur efteråt ser publiken inte längre platsen. Utskick loggas som `race.slappt` med tävlingen.
+
+### Läckskydd för platser
+
+Platser ska bara delas i Förarlista, Kvällslista, Säsongslista och tävlingarnas kanaler. I allmänna kanaler, grupper och direktmeddelanden stoppar appen ett meddelande innan det krypteras och skickas om det innehåller:
+
+- en kartlänk (Google Maps, Apple Kartor, Waze, OpenStreetMap, Bing, HERE, hitta.se, Eniro, what3words, `geo:`),
+- koordinater (decimalgrader med minst tre decimaler, grader/minuter) eller en plus-kod,
+- namnet, adressen eller gatan för en plats som har släppts de senaste 24 timmarna och som personen själv kan se (`GET /race/guard`).
+
+Texten ligger kvar i rutan och personen får veta varför. Varje stoppat försök loggas i revisionsloggen som `plats.lackforsok` med typ (kartlänk, koordinater, plats) och var (kanal, grupp, DM), aldrig med texten. API:t tar inte emot någon text i loggningen.
+
+**Begränsningar.** Meddelandena är krypterade hela vägen, så servern kan inte läsa dem och kontrollen måste göras i appen. Den stoppar misstag och vanliga försök, men inte den som avsiktligt kringgår den: en ändrad app, en skärmdump eller bild, eller omskriven text ("gé ka enn"). Det som skyddar platsen är därför också att den bara visas för dem som får se den, och att läckförsök syns i loggen.
+
 ### Skrivskyddade kanaler och pingar
 
 - I **Förarlista**, **Intern information**, **Kvällslista** och **Säsongslista** skriver bara administratörer. Förare, kvällslistan och säsongslistan läser. Kanalerna heter som listorna: Förarlista, Kvällslista och Säsongslista. Skrivrätten styrs av rummens behörighetsnivåer i Synapse, så ett skrivförsök från någon annan nekas av servern, oavsett app.

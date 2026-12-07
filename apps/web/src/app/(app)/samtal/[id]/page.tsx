@@ -43,7 +43,7 @@ export default function ConversationPage({ params }: { params: Promise<{ id: str
       <ChatState waitingForRoom={!room} roomLabel="samtalet">
         {room ? (
           <RoomView
-            room={room} channelId={c.id} canWrite={!c.request} canModerate={isGroup(c) && c.isOwner} searchOpen={search} onSearchClose={() => setSearch(false)}
+            room={room} channelId={c.id} leakGuard={c.kind === 'dm' ? 'dm' : 'grupp'} canWrite={!c.request} canModerate={isGroup(c) && c.isOwner} searchOpen={search} onSearchClose={() => setSearch(false)}
             readReceipts={!c.request}
             dmTo={dmPartner(c, me, client?.getDomain() ?? null)}
             footer={c.request ? <RequestBar c={c} /> : undefined}

@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { raceListQuery, raceLocationBody, raceReleaseBody } from '@tm/shared';
+import { leakAttemptBody, raceHistoryQuery, raceListQuery, raceLocationBody, raceReleaseBody } from '@tm/shared';
 import { parse } from '../validate';
 import { withTx, type Tx } from '../db';
 import { forbidden, HttpError, notFound } from '../errors';
@@ -20,7 +20,7 @@ declare module 'fastify' {
 }
 
 interface LocationRow { id: string; nameEnc: Buffer; mapsUrlEnc: Buffer; addressEnc: Buffer; updatedAt: Date; archivedAt: Date | null }
-interface ReleaseRow { id: string; nameEnc: Buffer; mapsUrlEnc: Buffer; addressEnc: Buffer; createdAt: Date; publicAt: Date; author: string }
+interface ReleaseRow { id: string; nameEnc: Buffer; mapsUrlEnc: Buffer; addressEnc: Buffer; createdAt: Date; publicAt: Date; author: string; competitionId: string | null }
 
 /**
  * Race hub: förvalda platser som en administratör släpper med ett klick.
@@ -29,6 +29,10 @@ interface ReleaseRow { id: string; nameEnc: Buffer; mapsUrlEnc: Buffer; addressE
  * fördröjning. En ny plats ersätter den förra. Servern avgör vem som får se vad och när – publiken
  * ser bara att en ny plats är på väg och när, aldrig platsen innan den är släppt till dem.
  * Platserna är krypterade i vila och hamnar aldrig i revisionsloggen.
+ *
+ * En plats kan också släppas från en tävling. Då visas den bara i tävlingens infokanal: för betalda
+ * förare (och alla förare, om eventet har kryssat i det) direkt, och för publiken (om eventet har
+ * kryssat i det) efter fördröjningen. Den visas aldrig i Förarlista, Kvällslista eller Säsongslista.
  *
  * Här finns också jobbet som tar bort roller vars tid har gått ut (KVÄLLSLISTA efter 24 timmar).
  */
@@ -104,19 +108,24 @@ export default async function raceRoutes(app: FastifyInstance) {
   app.post('/releases', { config: { access: { permission: 'race.manage' } } }, async (req, reply) => {
     const b = parse(raceReleaseBody, req.body);
     const id = await asActor(req, async (tx, actor) => {
+      if (b.competitionId) {
+        const [c] = await tx<{ status: string }[]>`SELECT status FROM competitions WHERE id = ${b.competitionId}`;
+        if (!c) throw notFound('Tävlingen finns inte.');
+        if (c.status === 'avslutad') throw new HttpError(409, 'avslutad', 'Tävlingen är avslutad.');
+      }
       const [loc] = await tx<LocationRow[]>`
         SELECT id, name_enc, maps_url_enc, address_enc, updated_at, archived_at FROM race_locations WHERE id = ${b.locationId} FOR SHARE`;
       if (!loc) throw notFound('Platsen finns inte.');
       if (loc.archivedAt) throw new HttpError(409, 'arkiverad', 'Platsen är arkiverad. Återställ den först.');
       const [r] = await tx<{ id: string }[]>`
-        INSERT INTO race_releases (location_id, name_enc, maps_url_enc, address_enc, created_by, public_at)
-        VALUES (${loc.id}, ${loc.nameEnc}, ${loc.mapsUrlEnc}, ${loc.addressEnc}, ${actor}, now() + make_interval(mins => ${b.delayMinutes}))
+        INSERT INTO race_releases (location_id, name_enc, maps_url_enc, address_enc, created_by, public_at, competition_id)
+        VALUES (${loc.id}, ${loc.nameEnc}, ${loc.mapsUrlEnc}, ${loc.addressEnc}, ${actor}, now() + make_interval(mins => ${b.delayMinutes}), ${b.competitionId ?? null})
         RETURNING id`;
       // Bara vilken plats och fördröjningen loggas, aldrig adressen.
-      await audit(tx, { actorId: actor, action: 'race.slappt', targetType: 'race_plats', targetId: loc.id, after: { utskick: r!.id, fordrojningMinuter: b.delayMinutes }, ip: req.ipPrefix });
+      await audit(tx, { actorId: actor, action: 'race.slappt', targetType: 'race_plats', targetId: loc.id, after: { utskick: r!.id, fordrojningMinuter: b.delayMinutes, ...(b.competitionId ? { tavling: b.competitionId } : {}) }, ip: req.ipPrefix });
       return r!.id;
     });
-    for (const l of LISTS) await events.raceChanged(l).catch(() => {});
+    await changedAll();
     if (b.delayMinutes === 0) await notifyDue();
     return reply.status(201).send({ id });
   });
@@ -133,34 +142,93 @@ export default async function raceRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // ─────────── Det som visas i Förarlista, Kvällslista och Säsongslista ───────────
+  // ─────────── Det som visas i Förarlista, Kvällslista, Säsongslista och tävlingarnas kanaler ───────────
   // Bara den senaste platsen gäller: en ny plats ersätter den förra.
   // Förarna (och administratörer) ser den senaste direkt. Publiken ser den när den släpps till dem;
   // fram till dess ser de bara att en ny plats är på väg och när den kommer – inte den gamla platsen,
   // som inte längre gäller.
-  app.get('/releases', { config: { access: 'verified' } }, async (req) => {
-    const { session } = requireAuth(req);
-    const { list } = parse(raceListQuery, req.query);
-    const [ch] = await sql<{ canRead: boolean }[]>`
-      SELECT a.can_read FROM user_channel_access(${session.userId}) a JOIN channels c ON c.id = a.channel_id WHERE c.info_list = ${list}`;
-    if (!ch?.canRead) throw forbidden('Du har inte tillgång till den här listan.');
-    const insider = list === 'forare' || isStaff(req);
-    const [latest] = await sql<ReleaseRow[]>`
-      SELECT r.id, r.name_enc, r.maps_url_enc, r.address_enc, r.created_at, r.public_at, p.display_name AS author
-      FROM race_releases r JOIN user_profiles p ON p.user_id = r.created_by
-      WHERE r.created_at > now() - make_interval(hours => ${VISIBLE_HOURS})
-      ORDER BY r.created_at DESC LIMIT 1`;
+  type Scope = { list: InfoList } | { competition: string };
+  const latestSelect = (scope: Scope) => sql<ReleaseRow[]>`
+    SELECT r.id, r.name_enc, r.maps_url_enc, r.address_enc, r.created_at, r.public_at, r.competition_id, p.display_name AS author
+    FROM race_releases r JOIN user_profiles p ON p.user_id = r.created_by
+    WHERE r.created_at > now() - make_interval(hours => ${VISIBLE_HOURS})
+      AND ${'competition' in scope ? sql`r.competition_id = ${scope.competition}` : sql`r.competition_id IS NULL`}
+    ORDER BY r.created_at DESC LIMIT 1`;
+
+  /** Kan personen läsa kanalen, och får hen platsen direkt (förare) eller först när publiken får den? */
+  async function access(userId: string, staff: boolean, scope: Scope): Promise<'insider' | 'publik' | null> {
+    if ('list' in scope) {
+      const [ch] = await sql<{ canRead: boolean }[]>`
+        SELECT a.can_read FROM user_channel_access(${userId}) a JOIN channels c ON c.id = a.channel_id WHERE c.info_list = ${scope.list}`;
+      if (!ch?.canRead) return null;
+      return scope.list === 'forare' || staff ? 'insider' : 'publik';
+    }
+    const [r] = await sql<{ canRead: boolean; paid: boolean; driver: boolean }[]>`
+      SELECT a.can_read,
+             EXISTS (SELECT 1 FROM competition_entries e WHERE e.competition_id = c.competition_id AND e.user_id = ${userId} AND e.status = 'betald') AS paid,
+             t.info_to_drivers AND EXISTS (SELECT 1 FROM effective_roles(${userId}) er WHERE er.key = 'forare') AS driver
+      FROM user_channel_access(${userId}) a JOIN channels c ON c.id = a.channel_id JOIN competitions t ON t.id = c.competition_id
+      WHERE c.competition_id = ${scope.competition}`;
+    if (!r?.canRead) return null;
+    return staff || r.paid || r.driver ? 'insider' : 'publik';
+  }
+
+  async function viewFor(userId: string, staff: boolean, scope: Scope) {
+    const who = await access(userId, staff, scope);
+    if (!who) return null;
+    const [latest] = await latestSelect(scope);
     if (!latest) return { current: null, upcoming: null };
-    if (insider) return { current: releaseView(latest, true), upcoming: null };
+    if (who === 'insider') return { current: releaseView(latest, true), upcoming: null };
     if (latest.publicAt.getTime() <= Date.now()) return { current: releaseView(latest, false), upcoming: null };
     return { current: null, upcoming: { publicAt: latest.publicAt } };
+  }
+
+  app.get('/releases', { config: { access: 'verified' } }, async (req) => {
+    const { session } = requireAuth(req);
+    const scope = parse(raceListQuery, req.query) as Scope;
+    const v = await viewFor(session.userId, isStaff(req), scope);
+    if (!v) throw forbidden('Du har inte tillgång till den här listan.');
+    return v;
   });
 
-  // Administratörens historik i race hubben.
-  app.get('/history', { config: { access: { permission: 'race.manage' } } }, async () => {
+  /**
+   * Läckskyddet: platserna som gäller just nu och som personen själv kan se. Appen stoppar ett
+   * meddelande som innehåller någon av dem i en allmän kanal, en grupp eller ett direktmeddelande.
+   * Personen får aldrig veta något hen inte redan ser.
+   */
+  app.get('/guard', { config: { access: 'verified' } }, async (req) => {
+    const { session } = requireAuth(req);
+    const staff = isStaff(req);
+    const comps = await sql<{ id: string }[]>`
+      SELECT DISTINCT r.competition_id AS id FROM race_releases r
+      WHERE r.competition_id IS NOT NULL AND r.created_at > now() - make_interval(hours => ${VISIBLE_HOURS})`;
+    const scopes: Scope[] = [...LISTS.map((list) => ({ list })), ...comps.map((c) => ({ competition: c.id }))];
+    const places = new Map<string, { name: string; address: string; mapsUrl: string }>();
+    for (const scope of scopes) {
+      const v = await viewFor(session.userId, staff, scope);
+      if (v?.current) places.set(v.current.id, { name: v.current.name, address: v.current.address, mapsUrl: v.current.mapsUrl });
+    }
+    return { places: [...places.values()] };
+  });
+
+  /** Ett stoppat läckförsök loggas, utan texten, så att administratörerna ser vem som försökte. */
+  app.post('/leak-attempt', { config: { access: 'verified', rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req) => {
+    const { session } = requireAuth(req);
+    const b = parse(leakAttemptBody, req.body);
+    await audit(sql, {
+      actorId: session.userId, action: 'plats.lackforsok', targetUserId: session.userId,
+      targetType: b.channelId ? 'kanal' : null, targetId: b.channelId ?? null, after: { typ: b.kind, var: b.where }, ip: req.ipPrefix,
+    });
+    return { ok: true };
+  });
+
+  // Administratörens historik: race hubbens egna utskick, eller en tävlings.
+  app.get('/history', { config: { access: { permission: 'race.manage' } } }, async (req) => {
+    const q = parse(raceHistoryQuery, req.query);
     const rows = await sql<ReleaseRow[]>`
-      SELECT r.id, r.name_enc, r.maps_url_enc, r.address_enc, r.created_at, r.public_at, p.display_name AS author
+      SELECT r.id, r.name_enc, r.maps_url_enc, r.address_enc, r.created_at, r.public_at, r.competition_id, p.display_name AS author
       FROM race_releases r JOIN user_profiles p ON p.user_id = r.created_by
+      WHERE ${q.competition ? sql`r.competition_id = ${q.competition}` : sql`r.competition_id IS NULL`}
       ORDER BY r.created_at DESC LIMIT 30`;
     return { releases: rows.map((r, i) => ({ ...releaseView(r, true), superseded: i > 0 })) };
   });
@@ -169,7 +237,11 @@ export default async function raceRoutes(app: FastifyInstance) {
   /** Publiken får en liveuppdatering när en fördröjd plats blir synlig. */
   async function notifyDue() {
     const due = await sql`UPDATE race_releases SET notified_at = now() WHERE notified_at IS NULL AND public_at <= now() RETURNING id`;
-    if (due.length) for (const l of LISTS) await events.raceChanged(l).catch(() => {});
+    if (due.length) await changedAll();
+  }
+  /** Alla hämtar om sin vy med sina egna behörigheter. Händelsen säger inte vilken plats. */
+  async function changedAll() {
+    for (const l of LISTS) await events.raceChanged(l).catch(() => {});
   }
 
   /** Tar bort roller vars tid har gått ut. Var och en loggas, och chattrummen synkas direkt. */

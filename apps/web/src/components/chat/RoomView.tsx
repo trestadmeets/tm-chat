@@ -13,6 +13,7 @@ import { SearchPanel } from './Search';
 import { PinnedBar, canPin, pinnedIds, setPinned, MAX_PINNED } from './Pinned';
 import { ROLES_FIELD, groupLabels, groupMentionables, insertMention, mentionCandidates, mentionContent, mentionQuery, pingsMe, splitMentions, type Mentionable, type PingContext } from '@/lib/chat/mentions';
 import { usePingContext } from '@/lib/chat/context';
+import { LEAK_TEXT, useLeakGuard, type LeakKind, type LeakWhere } from '@/lib/chat/leakGuard';
 import { useCan } from '@/lib/session';
 import { AtSign, BarChart3 } from 'lucide-react';
 
@@ -29,7 +30,7 @@ function dayLabel(ts: number) {
   return d.toLocaleDateString('sv-SE', { weekday: 'long', day: 'numeric', month: 'long', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
 }
 
-export function RoomView({ room, channelId, canWrite, canModerate, emptyText, searchOpen = false, onSearchClose, readReceipts = true, footer, notice, dmTo = null }: {
+export function RoomView({ room, channelId, canWrite, canModerate, emptyText, searchOpen = false, onSearchClose, readReceipts = true, footer, notice, dmTo = null, leakGuard = null }: {
   room: Room; channelId: string; canWrite: boolean; canModerate: boolean; emptyText: string; searchOpen?: boolean; onSearchClose?: () => void;
   /** Av för en obesvarad meddelandeförfrågan: avsändaren ska inte se att den har lästs. */
   readReceipts?: boolean;
@@ -39,6 +40,8 @@ export function RoomView({ room, channelId, canWrite, canModerate, emptyText, se
   notice?: ReactNode;
   /** Direktmeddelande: den andra personen. Det man skriver väntar tills hen kan läsa det. */
   dmTo?: { mxid: string; name: string } | null;
+  /** Läckskydd för platser: allmänna kanaler, grupper och direktmeddelanden. Null i infokanalerna. */
+  leakGuard?: LeakWhere | null;
 }) {
   const client = useChatClient()!;
   const members = useMembers();
@@ -205,7 +208,7 @@ export function RoomView({ room, channelId, canWrite, canModerate, emptyText, se
             <span>{hold.name} har inte aktiverat krypterad chatt än. Det du skriver sparas på den här enheten och skickas automatiskt när hen har gjort det, nästa gång du har Trestad Meets öppet.</span>
           </p>
         ) : null}
-        <Composer hold={hold}
+        <Composer hold={hold} leakGuard={leakGuard} channelId={channelId}
           key={editing?.id ?? 'ny'} client={client} room={room} name={members.name} people={mayPingGroups ? [...groupMentionables, ...people.filter((p) => p.userId !== me)] : people.filter((p) => p.userId !== me)} mayPingGroups={mayPingGroups}
           replyTo={replyTo} editing={editing} pollChannelId={can('poll.create') ? channelId : null}
           onDone={() => { setReplyTo(null); setEditing(null); atBottom.current = true; }}
@@ -370,9 +373,9 @@ function useUnverifiedSender(client: MatrixClient, m: Message) {
   return warn;
 }
 
-function Composer({ client, room, name, people, mayPingGroups, pollChannelId, replyTo, editing, onDone, onCancel, hold }: {
+function Composer({ client, room, name, people, mayPingGroups, pollChannelId, replyTo, editing, onDone, onCancel, hold, leakGuard, channelId }: {
   client: MatrixClient; room: Room; name: (id: string) => string; people: Mentionable[]; mayPingGroups: boolean; pollChannelId: string | null;
-  hold: { mxid: string; name: string } | null;
+  hold: { mxid: string; name: string } | null; leakGuard: LeakWhere | null; channelId: string;
   replyTo: Message | null; editing: Message | null; onDone: () => void; onCancel: () => void;
 }) {
   const [text, setText] = useState(editing?.body ?? '');
@@ -384,6 +387,8 @@ function Composer({ client, room, name, people, mayPingGroups, pollChannelId, re
   const [progress, setProgress] = useState<number | null>(null);
   const [fileError, setFileError] = useState<unknown>(null);
   const [pollOpen, setPollOpen] = useState(false);
+  const checkLeak = useLeakGuard(leakGuard);
+  const [leak, setLeak] = useState<LeakKind | null>(null);
 
   function pick(f: File | null | undefined) {
     if (!f || editing) return;
@@ -459,6 +464,10 @@ function Composer({ client, room, name, people, mayPingGroups, pollChannelId, re
   async function send() {
     const body = text.trim();
     if (!body) return;
+    // Platser delas bara i infokanalerna. Meddelandet stannar i rutan så att det kan skrivas om.
+    const found = checkLeak(body, channelId);
+    if (found) { setLeak(found); return; }
+    setLeak(null);
     setText('');
     typingSent.current = 0;
     void client.sendTyping(room.roomId, false, 0).catch(() => {});
@@ -503,6 +512,16 @@ function Composer({ client, room, name, people, mayPingGroups, pollChannelId, re
         </div>
       ) : null}
       {fileError ? <div className="mb-2"><ErrorBox error={fileError} /></div> : null}
+      {leak ? (
+        <div role="alert" data-testid="platslacka" className="mb-2 flex items-start gap-2 rounded-md border border-brom/60 bg-brom/10 px-3 py-2 text-sm">
+          <ShieldAlert size={16} className="mt-0.5 shrink-0 text-brom" aria-hidden />
+          <p className="flex-1">
+            <strong>Skickades inte.</strong> {LEAK_TEXT[leak]} Platser delas bara i Förarlista, Kvällslista, Säsongslista och tävlingarnas kanaler.
+            Ta bort platsuppgiften och skicka igen. Försöket har loggats.
+          </p>
+          <button type="button" className="rounded p-0.5 hover:bg-upphojd" aria-label="Stäng" onClick={() => setLeak(null)}><X size={15} /></button>
+        </div>
+      ) : null}
       <form
         method="post"
         onSubmit={(e) => { e.preventDefault(); void send(); }}

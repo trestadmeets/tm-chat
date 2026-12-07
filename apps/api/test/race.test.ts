@@ -281,3 +281,75 @@ describe('Wipe', () => {
     expect((await readable(member.auth)).map((c) => c.name)).toContain('Bilbyggen');
   });
 });
+
+describe('Platsutskick från en tävling', () => {
+  const PLACE = { name: 'Bryggan', mapsUrl: 'https://maps.app.goo.gl/tavling999', address: 'Hamngatan 7, Uddevalla' };
+  type V = View | number;
+  const compView = async (a: Auth, id: string): Promise<V> => {
+    const r = await call(ctx, a, 'GET', `/race/releases?competition=${id}`);
+    return r.statusCode === 200 ? (r.json() as View) : r.statusCode;
+  };
+
+  it('visas bara i tävlingens kanal: betalda direkt, publiken efter fördröjningen och bara om eventet har kryssat i den', async () => {
+    const loc = (await call(ctx, admin, 'POST', '/race/locations', PLACE)).json().id as string;
+    const comp = (await call(ctx, admin, 'POST', '/competitions', { name: 'Platstävling', buyIn: 100, serviceFeePercent: 0 })).json().id as string;
+    const paid = await person(['forare']);
+    const entry = (await call(ctx, paid.auth, 'POST', `/competitions/${comp}/entries`, { carMake: 'Volvo', carModel: '740', regPlate: 'AAA111' })).json().entry.id;
+    expect((await call(ctx, admin, 'POST', `/competitions/entries/${entry}/decision`, { decision: 'godkann' })).statusCode).toBe(200);
+    const otherDriver = await person(['forare']);
+    const publik = await person(['kvallslista']);
+
+    // Förare kan inte släppa platser.
+    expect((await call(ctx, paid.auth, 'POST', '/race/releases', { locationId: loc, delayMinutes: 0, competitionId: comp })).statusCode).toBe(403);
+    const r = await call(ctx, admin, 'POST', '/race/releases', { locationId: loc, delayMinutes: 10, competitionId: comp });
+    expect(r.statusCode, r.body).toBe(201);
+
+    expect(await compView(paid.auth, comp)).toMatchObject({ current: { name: 'Bryggan', address: PLACE.address } });
+    expect(await compView(admin, comp)).toMatchObject({ current: { name: 'Bryggan' } });
+    // De som inte ser kanalen får inget.
+    expect(await compView(otherDriver.auth, comp)).toBe(403);
+    expect(await compView(publik.auth, comp)).toBe(403);
+    // Inte heller i Förarlista, Kvällslista eller Säsongslista.
+    for (const list of ['forare', 'kvall', 'sasong']) {
+      const v = await view(admin, list) as View;
+      expect(v.current?.name, list).not.toBe('Bryggan');
+    }
+    const hub = (await call(ctx, admin, 'GET', '/race/history')).json().releases as Release[];
+    expect(hub.some((x) => x.name === 'Bryggan')).toBe(false);
+    const hist = (await call(ctx, admin, 'GET', `/race/history?competition=${comp}`)).json().releases as Release[];
+    expect(hist.map((x) => x.name)).toEqual(['Bryggan']);
+
+    // Eventet kryssar i alla förare och publiken: förare direkt, publiken efter fördröjningen.
+    expect((await call(ctx, admin, 'PATCH', `/competitions/${comp}`, { infoToDrivers: true, infoToPublic: true })).statusCode).toBe(200);
+    expect(await compView(otherDriver.auth, comp)).toMatchObject({ current: { name: 'Bryggan' } });
+    const waiting = await compView(publik.auth, comp) as View;
+    expect(waiting.current).toBeNull();
+    expect(waiting.upcoming).not.toBeNull();
+    expect(JSON.stringify(waiting)).not.toContain('Bryggan');
+    const id = r.json().id as string;
+    expect((await call(ctx, admin, 'POST', `/race/releases/${id}/release-now`, {})).statusCode).toBe(200);
+    expect(await compView(publik.auth, comp)).toMatchObject({ current: { name: 'Bryggan' } });
+
+    // Ett utskick kan inte flyttas mellan tävlingar eller till race hubben.
+    await expect(ctx.sql`UPDATE race_releases SET competition_id = NULL WHERE id = ${id}`).rejects.toThrow(/tävling/);
+  });
+
+  it('läckskyddet får bara de platser personen själv ser, och ett stoppat försök loggas utan texten', async () => {
+    const outsider = await person([]);
+    const guard = async (a: Auth) => (await call(ctx, a, 'GET', '/race/guard')).json().places as { name: string }[];
+    expect((await guard(outsider.auth)).some((p) => p.name === 'Bryggan')).toBe(false);
+    expect((await guard(admin)).some((p) => p.name === 'Bryggan')).toBe(true);
+
+    const cid = await channelId('Fordonsfrågor');
+    const r = await call(ctx, outsider.auth, 'POST', '/race/leak-attempt', { kind: 'kartlank', where: 'kanal', channelId: cid });
+    expect(r.statusCode).toBe(200);
+    // Ingen text kan skickas med.
+    expect((await call(ctx, outsider.auth, 'POST', '/race/leak-attempt', { kind: 'plats', where: 'dm', text: 'Hamngatan 7' })).statusCode).toBe(400);
+    const [log] = await ctx.sql<{ after: { typ: string; var: string }; targetId: string }[]>`
+      SELECT after, target_id FROM audit_log WHERE action = 'plats.lackforsok' AND actor_id = ${outsider.id}`;
+    expect(log).toMatchObject({ after: { typ: 'kartlank', var: 'kanal' }, targetId: cid });
+    // Overifierade kan inte anropa det.
+    const unverified = await sessionFor(ctx, await makeUser(ctx, `ov${++n}`));
+    expect((await call(ctx, unverified, 'POST', '/race/leak-attempt', { kind: 'plats', where: 'dm' })).statusCode).toBe(403);
+  });
+});

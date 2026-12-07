@@ -238,6 +238,55 @@ async function join(page, carMake, carModel, regPlate) {
   await kalle.screenshot({ path: S + '09-publik-ser-kanalen.png' });
   log('Med "Skicka även till publiken" ser Kvällslista kanalen: OK');
 
+  // ── Platsutskick från eventet: hamnar bara i tävlingskanalen ──
+  await admin.goto(compAdminUrl);
+  await admin.getByRole('button', { name: 'Ny plats' }).click();
+  await admin.getByRole('dialog').getByRole('button', { name: /^GKN/ }).click();
+  await admin.getByTestId('vem-far-platsen').getByText('publiken (Kvällslista och Säsongslista)', { exact: false }).waitFor();
+  await admin.screenshot({ path: S + '10-ny-plats.png' });
+  await admin.getByRole('button', { name: 'Släpp för förare och publik direkt' }).click();
+  await admin.getByText('Gäller nu. Publiken ser den.').waitFor({ timeout: 15000 });
+  await erik.goto(`${BASE}${channelHref}`);
+  const panel = erik.getByRole('region', { name: 'Var racet är' });
+  await panel.getByText('Exempelvägen 1, Trestad').waitFor({ timeout: 15000 });
+  await erik.screenshot({ path: S + '11-plats-i-kanalen.png' });
+  // Inte i Förarlista.
+  const forarlista = await erik.evaluate(async () => (await (await fetch('/api/race/releases?list=forare')).json()).current);
+  if (forarlista && forarlista.name === 'GKN') fail('Tävlingens plats syns i Förarlista');
+  log('Ny plats från eventet visas i tävlingskanalen, inte i Förarlista: OK');
+
+  // ── Läckskyddet: platsen kan inte skrivas i en allmän kanal eller ett direktmeddelande ──
+  await erik.getByRole('link', { name: /Fordonsfrågor/ }).first().click();
+  await erik.waitForSelector('textarea#meddelande', { timeout: 60000 });
+  for (const [text, why] of [
+    ['Vi kör på GKN ikväll', 'Meddelandet nämner en plats som har släppts.'],
+    ['Adressen är exempelvägen 1', 'Meddelandet nämner en plats som har släppts.'],
+    ['kolla https://maps.app.goo.gl/annan123', 'Meddelandet innehåller en kartlänk.'],
+    ['vi ses på 57.7089, 11.9746', 'Meddelandet innehåller koordinater.'],
+  ]) {
+    await erik.locator('textarea#meddelande').fill(text);
+    await erik.keyboard.press('Enter');
+    await erik.getByTestId('platslacka').getByText(why).waitFor();
+    if ((await erik.locator('textarea#meddelande').inputValue()) !== text) fail('Texten försvann ur rutan');
+    if (await erik.locator('[data-event-id^="$"]', { hasText: text }).count()) fail(`Skickades ändå: ${text}`);
+  }
+  await erik.screenshot({ path: S + '12-lackskydd.png' });
+  const okText = `Vem kommer ikväll ${Date.now()}?`;
+  await erik.locator('textarea#meddelande').fill(okText);
+  await erik.keyboard.press('Enter');
+  await erik.locator('[data-event-id^="$"]', { hasText: okText }).waitFor({ timeout: 30000 });
+  log('Läckskyddet stoppar platsnamn, adress, kartlänk och koordinater i allmänna kanaler, vanliga meddelanden går fram: OK');
+
+  await erik.getByRole('button', { name: 'Nytt meddelande' }).click();
+  await erik.getByPlaceholder('Sök på namn eller användarnamn').fill('Säsongaren');
+  await erik.getByRole('button', { name: /Säsongaren/ }).click();
+  await erik.waitForURL(/\/samtal\//);
+  await erik.locator('textarea#meddelande').fill('Hamnen eller GKN?');
+  await erik.keyboard.press('Enter');
+  await erik.getByTestId('platslacka').waitFor();
+  if (await erik.getByTestId('vantande').count()) fail('Platsen lades i kö för att skickas');
+  log('Läckskyddet gäller också direktmeddelanden: OK');
+
   // ── Johan: verifierad men inte förare – ser inga tävlingar ──
   const johan = await login(browser, 'johan');
   if (await johan.getByRole('link', { name: 'Tävlingar' }).count()) fail('Johan ser Tävlingar utan förarroll');

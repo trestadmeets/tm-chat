@@ -7,7 +7,7 @@ import { ASSIGNABLE_ROLE_KEYS, PERMISSION_KEYS, VERIFICATION_ACTIONS, type Verif
  */
 export const username = z.string().trim().toLowerCase()
   .regex(/^[a-z0-9_.-]{3,32}$/, 'Användarnamnet får bara innehålla a–z, 0–9, _ . - och vara 3–32 tecken');
-export const password = z.string().min(12, 'Lösenordet måste vara minst 12 tecken').max(256);
+export const password = z.string().min(8, 'Lösenordet måste vara minst 8 tecken').max(256);
 /**
  * Alias: det enda namn som visas för andra i hela appen (chatt, tävlingar, leaderboards).
  * Kolumnen heter display_name av historiska skäl. Unikt i plattformen (index i databasen).
@@ -332,8 +332,20 @@ export const RACE_DELAY_MAX = 240;
 export const raceReleaseBody = z.object({
   locationId: z.string().uuid(),
   delayMinutes: z.number().int().min(0).max(RACE_DELAY_MAX, `Högst ${RACE_DELAY_MAX} minuter`),
+  /** Utskick från en tävling: visas bara i tävlingens infokanal. */
+  competitionId: z.string().uuid().optional(),
 }).strict();
-export const raceListQuery = z.object({ list: z.enum(['forare', 'kvall', 'sasong']) }).strict();
+export const raceListQuery = z.union([
+  z.object({ list: z.enum(['forare', 'kvall', 'sasong']) }).strict(),
+  z.object({ competition: z.string().uuid() }).strict(),
+]);
+export const raceHistoryQuery = z.object({ competition: z.string().uuid().optional() }).strict();
+/** Ett stoppat läckförsök. Bara vad för slags platsuppgift och var – aldrig texten. */
+export const leakAttemptBody = z.object({
+  kind: z.enum(['kartlank', 'koordinater', 'plats']),
+  where: z.enum(['kanal', 'grupp', 'dm']),
+  channelId: z.string().uuid().optional(),
+}).strict();
 
 // ─────────── Wipe ───────────
 export const wipeBody = z.object({

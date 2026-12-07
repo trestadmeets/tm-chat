@@ -98,6 +98,21 @@ Varje tävling har en egen kanal under **TÄVLINGAR** i chatten, med samma namn 
 - [ ] `chef`: Adminpanelen → Tävlingar → tävlingen → **Ändra**. Kryssa i **Skicka även till alla förare**: nu ser `sara` kanalen. Kryssa i **Skicka även till publiken**: nu ser `kalle` och `stina` den. Kryssa ur igen så försvinner den för dem.
 - [ ] `ali` (moderator) ser aldrig tävlingskanalerna.
 
+### Platser i tävlingen
+
+- [ ] `chef`: Adminpanelen → Tävlingar → tävlingen. Under **Platsutskick** klickar du **Ny plats**. De sparade platserna visas, och **Lägg till en ny plats** skapar en ny.
+- [ ] Välj en plats. Rutan säger vilka som får den. Är publiken inte ikryssad står det **Släpp i tävlingskanalen**, och platsen går bara till tävlingens kanal.
+- [ ] `erik` (betald) ser platsen överst i tävlingens kanal direkt. Den syns inte i Förarlista, Kvällslista eller Säsongslista.
+- [ ] Med **Skicka även till alla förare** ser `sara` platsen direkt. Med **Skicka även till publiken** ser `kalle` den efter fördröjningen du valde, eller direkt med **Släpp för förare och publik direkt**.
+
+### Läckskydd för platser
+
+- [ ] Släpp en plats (t.ex. GKN). Som `erik`, skriv "Vi kör på GKN ikväll" i Fordonsfrågor. Meddelandet skickas inte, texten ligger kvar och en röd ruta förklarar varför.
+- [ ] Samma sak med adressen ("Exempelvägen 1"), en kartlänk (Google Maps, Apple Kartor, Waze …) och koordinater ("57.7089, 11.9746").
+- [ ] Samma sak i ett direktmeddelande och i en grupp.
+- [ ] Vanliga meddelanden går fram som vanligt.
+- [ ] `chef`: Revisionsloggen visar **Försökte dela en plats utanför infokanalerna (stoppat)** med vem och var, men aldrig texten.
+
 På plats skannar crew förarens skärm med mobilens kamera. Inklistringen finns för när kameran inte fungerar. Den personliga QR-koden för verifiering (`maja`, `nils`) har också **Visa koden som text**.
 
 ### Race hub

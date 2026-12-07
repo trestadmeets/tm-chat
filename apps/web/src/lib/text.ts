@@ -37,5 +37,6 @@ export const AUDIT_LABELS: Record<string, string> = {
   'kanal.oppnad': 'Kanal öppnad igen',
   'dm.forfragan_godkand': 'Meddelandeförfrågan godkänd',
   'dm.forfragan_avbojd': 'Meddelandeförfrågan avböjd',
+  'plats.lackforsok': 'Försökte dela en plats utanför infokanalerna (stoppat)',
 };
 export const auditLabel = (a: string) => AUDIT_LABELS[a] ?? a;
