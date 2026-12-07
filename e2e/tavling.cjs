@@ -254,8 +254,8 @@ async function join(page, carMake, carModel, regPlate) {
   const forarlista = await erik.evaluate(async () => (await (await fetch('/api/race/releases?list=forare')).json()).current);
   if (forarlista && forarlista.name === 'GKN') fail('Tävlingens plats syns i Förarlista');
   // Publiken (Kvällslista) ser den, eftersom rutan för publiken är ikryssad.
-  const kvall = await kalle.evaluate(async () => (await (await fetch('/api/race/releases?list=kvall')).json()).current);
-  if (!kvall || kvall.name !== 'GKN') fail('Tävlingens plats syns inte i Kvällslista fast publiken är ikryssad');
+  const kvallPlats = await kalle.evaluate(async () => (await (await fetch('/api/race/releases?list=kvall')).json()).current);
+  if (!kvallPlats || kvallPlats.name !== 'GKN') fail('Tävlingens plats syns inte i Kvällslista fast publiken är ikryssad');
   log('Ny plats från eventet: tävlingskanalen och Kvällslista, aldrig Förarlista: OK');
 
   // ── Läckskyddet: platsen kan inte skrivas i en allmän kanal eller ett direktmeddelande ──
