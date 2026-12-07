@@ -88,7 +88,7 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean } = {}): Pro
   await app.register(cookie);
   await app.register(rateLimit, {
     global: true,
-    max: 300,
+    max: deps.config.ANROP_PER_MINUT,
     timeWindow: '1 minute',
     redis: deps.redis,
     nameSpace: 'rl:',

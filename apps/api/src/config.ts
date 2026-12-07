@@ -22,6 +22,8 @@ const schema = z.object({
   // Vem som helst kan skapa ett konto utan inbjudan. Kontot ser ingenting förrän en administratör
   // har verifierat personen fysiskt. Sätt till av för att bara tillåta inbjudningar.
   OPPEN_REGISTRERING: z.enum(['på', 'av']).default('på'),
+  /** Anrop per minut och IP-adress. I utvecklingsmiljön delar alla testwebbläsare samma adress. */
+  ANROP_PER_MINUT: z.coerce.number().int().min(10).max(100000).default(300),
 });
 
 export type Config = z.infer<typeof schema> & { isProd: boolean; cookieName: string; secureCookies: boolean };
