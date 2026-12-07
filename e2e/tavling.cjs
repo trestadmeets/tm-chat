@@ -256,7 +256,9 @@ async function join(page, carMake, carModel, regPlate) {
   log('Ny plats från eventet visas i tävlingskanalen, inte i Förarlista: OK');
 
   // ── Läckskyddet: platsen kan inte skrivas i en allmän kanal eller ett direktmeddelande ──
-  await erik.getByRole('link', { name: /Fordonsfrågor/ }).first().click();
+  // Erik har mobilstorlek här, så kanallistan är dold. Gå direkt till kanalen.
+  const fordon = await erik.evaluate(async () => (await (await fetch('/api/channels')).json()).categories.flatMap((c) => c.channels).find((c) => c.name === 'Fordonsfrågor').id);
+  await erik.goto(`${BASE}/kanal/${fordon}`);
   await erik.waitForSelector('textarea#meddelande', { timeout: 60000 });
   for (const [text, why] of [
     ['Vi kör på GKN ikväll', 'Meddelandet nämner en plats som har släppts.'],
@@ -277,6 +279,7 @@ async function join(page, carMake, carModel, regPlate) {
   await erik.locator('[data-event-id^="$"]', { hasText: okText }).waitFor({ timeout: 30000 });
   log('Läckskyddet stoppar platsnamn, adress, kartlänk och koordinater i allmänna kanaler, vanliga meddelanden går fram: OK');
 
+  await erik.getByRole('button', { name: 'Öppna menyn' }).click();
   await erik.getByRole('button', { name: 'Nytt meddelande' }).click();
   await erik.getByPlaceholder('Sök på namn eller användarnamn').fill('Säsongaren');
   await erik.getByRole('button', { name: /Säsongaren/ }).click();
