@@ -206,6 +206,8 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     expect((await mx(bas.token, 'PUT', `/rooms/${pub}/state/m.room.power_levels/`, { ...pl, users: { ...pl.users, [bas.mxid]: 100 } })).status).toBe(403);
     expect((await mx(bas.token, 'PUT', `/rooms/${pub}/state/m.room.join_rules/`, { join_rule: 'public' })).status).toBe(403);
     expect((await mx(bas.token, 'PUT', `/rooms/${pub}/state/m.room.history_visibility/`, { history_visibility: 'shared' })).status).toBe(403);
+    // Fästa meddelanden i en kanal man inte modererar
+    expect((await mx(bas.token, 'PUT', `/rooms/${pub}/state/m.room.pinned_events/`, { pinned: ['$x'] })).status).toBe(403);
     // Byta visningsnamn för att utge sig för att vara någon annan
     expect((await mx(bas.token, 'PUT', `/profile/${encodeURIComponent(bas.mxid)}/displayname`, { displayname: 'Admin' })).status).toBe(403);
     // Adminvägarna i Synapse
@@ -337,6 +339,9 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     expect((await call(ctx, member.auth, 'DELETE', `/conversations/${id}/members/${ownerId}`)).statusCode).toBe(403);
     // Och kan inte ändra namnet direkt i Matrix heller
     expect((await mx(member.token, 'PUT', `/rooms/${encodeURIComponent(room)}/state/m.room.name/`, { name: 'Kapad' })).status).toBe(403);
+    // Bara ägaren kan fästa meddelanden
+    expect((await mx(member.token, 'PUT', `/rooms/${encodeURIComponent(room)}/state/m.room.pinned_events/`, { pinned: ['$x'] })).status).toBe(403);
+    expect((await mx(owner.token, 'PUT', `/rooms/${encodeURIComponent(room)}/state/m.room.pinned_events/`, { pinned: [] })).status).toBe(200);
 
     // Ägaren byter namn och lägger till
     expect((await call(ctx, owner.auth, 'PATCH', `/conversations/${id}`, { name: 'Bilresa till Göteborg' })).statusCode).toBe(200);

@@ -9,7 +9,7 @@ kvällslista, säsongslista, förarregister och adminpanel.
 |---|---|---|
 | 1 | Analys, arkitektur, datamodell, behörighets- och krypteringsmodell | Klar |
 | 2 | Inloggning, sessioner, tvåstegsverifiering, roller, fysisk verifiering, adminpanel (användare, verifieringar, inbjudningar, revisionslogg) | **Klar** |
-| 3 | Krypterad chatt (Matrix/E2EE), kanaler, gruppchattar, DM | **Pågår** – chatt, DM, grupper och enhetsverifiering och krypterade bilagor klara; fästa meddelanden och sökning återstår |
+| 3 | Krypterad chatt (Matrix/E2EE), kanaler, gruppchattar, DM | **Pågår** – chatt, DM, grupper och enhetsverifiering, krypterade bilagor, fästa meddelanden och @-förslag klara; sökning återstår |
 | 4 | Kvällslista, säsongslista, förarregister | Planerad |
 | 5 | Kanalhantering, moderering, notifikationer, sök, GDPR-export | Planerad |
 | 6 | Sluttest, säkerhetsgranskning, backup | Planerad |

@@ -27,7 +27,7 @@ Varje fas avslutas med fungerande, testad kod. Inga attrappknappar eller låtsas
 7. Lokal krypterad sökning i meddelandeinnehåll.
 8. Tester: två och tre klienter i Playwright verifierar att servern bara ser chiffertext, att en borttagen medlem inte kan läsa nya meddelanden och att en ny enhet kräver verifiering.
 
-**Status:** Punkt 1–3 och 8 är klara (QR-verifiering återstår; emoji och återställningsnyckel fungerar). Punkt 4: kanaler, privata grupper och DM klara; offentliga grupper återstår. Punkt 5: svar, reaktioner, redigera, radera, "skriver …", tidsstämplar och olästa klara; krypterade bilagor klara; fästa meddelanden och förslag vid @omnämnanden återstår. Punkt 6: namn, beskrivning och deltagare klara; gruppbild återstår. Punkt 7 återstår.
+**Status:** Punkt 1–3 och 8 är klara (QR-verifiering återstår; emoji och återställningsnyckel fungerar). Punkt 4: kanaler, privata grupper och DM klara; offentliga grupper återstår. Punkt 5: svar, reaktioner, redigera, radera, "skriver …", tidsstämplar och olästa klara; krypterade bilagor, fästa meddelanden och förslag vid @omnämnanden klara. Punkt 6: namn, beskrivning och deltagare klara; gruppbild återstår. Punkt 7 återstår.
 
 ## Fas 4 – Listsystem
 1. Kvällslistan: skapa kvällar, datum, beskrivning, deltagare och förare, status, interna anteckningar, filtrera på datum och status.

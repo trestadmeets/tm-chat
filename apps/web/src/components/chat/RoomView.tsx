@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { CornerUpLeft, Pencil, SmilePlus, Trash2, X, Lock, ShieldAlert, SendHorizontal, AlertCircle, Paperclip, FileText } from 'lucide-react';
+import { CornerUpLeft, Pencil, SmilePlus, Trash2, X, Lock, ShieldAlert, SendHorizontal, AlertCircle, Paperclip, FileText, Pin, PinOff } from 'lucide-react';
 import { Direction, type MatrixClient, type Room } from 'matrix-js-sdk';
 import { EventShieldColour, EventShieldReason } from 'matrix-js-sdk/lib/crypto-api';
 import { useChatClient, useIdentityChanges, useMembers, useRoomVersion } from '@/lib/chat/context';
@@ -8,6 +8,8 @@ import { buildTimeline, myReactionEventId, summary, type Item, type Message } fr
 import { MAX_UPLOAD_BYTES, formatSize, sendAttachment } from '@/lib/chat/attachments';
 import { Avatar, Button, Dialog, ErrorBox, cx } from '@/components/ui';
 import { AttachmentView } from './AttachmentView';
+import { PinnedBar, canPin, pinnedIds, setPinned, MAX_PINNED } from './Pinned';
+import { insertMention, mentionCandidates, mentionQuery, mentionedUserIds, mentionsName, splitMentions, type Mentionable } from '@/lib/chat/mentions';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '🎉', '👀'];
 const GROUP_MS = 5 * 60_000;
@@ -31,6 +33,24 @@ export function RoomView({ room, canWrite, canModerate, emptyText }: { room: Roo
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const items = useMemo(() => buildTimeline(events, { botUserId: members.botUserId, name: members.name }), [version, events.length, members]);
   const byId = useMemo(() => new Map(items.filter((i): i is Message => i.kind === 'meddelande').map((m) => [m.id, m])), [items]);
+
+  // Rummets deltagare med alias, för @-förslag och för att markera omnämnanden.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const people = useMemo<Mentionable[]>(() => room.getJoinedMembers()
+    .filter((mm) => mm.userId !== members.botUserId && members.get(mm.userId))
+    .map((mm) => ({ userId: mm.userId, name: members.name(mm.userId) })), [version, members]);
+  const names = useMemo(() => people.map((p) => p.name), [people]);
+  const pinned = pinnedIds(room);
+  const mayPin = canPin(room, me);
+  const [flash, setFlash] = useState<string | null>(null);
+  function jumpTo(id: string): boolean {
+    const el = scroller.current?.querySelector(`[data-event-id="${CSS.escape(id)}"]`);
+    if (!el) return false;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setFlash(id);
+    setTimeout(() => setFlash((f) => (f === id ? null : f)), 1600);
+    return true;
+  }
 
   const identity = useIdentityChanges(room);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
@@ -80,6 +100,7 @@ export function RoomView({ room, canWrite, canModerate, emptyText }: { room: Roo
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <PinnedBar client={client} room={room} ids={pinned} byId={byId} name={members.name} mayPin={mayPin} onJump={jumpTo} />
       <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-3 pb-2 pt-4 sm:px-5" role="log" aria-live="polite" aria-label="Meddelanden">
         {canLoadOlder ? (
           <div className="mb-3 text-center"><Button size="sm" variant="spok" busy={loadingOlder} onClick={loadOlder}>Visa äldre meddelanden</Button></div>
@@ -98,7 +119,9 @@ export function RoomView({ room, canWrite, canModerate, emptyText }: { room: Roo
                 ) : (
                   <MessageRow
                     m={it} grouped={grouped} me={me} name={members.name} replied={it.replyTo ? byId.get(it.replyTo) ?? null : null}
-                    canWrite={canWrite} canRemove={it.sender === me || canModerate} client={client}
+                    canWrite={canWrite} canRemove={it.sender === me || canModerate} client={client} names={names}
+                    pinned={pinned.includes(it.id)} flash={flash === it.id}
+                    onPin={mayPin && (pinned.includes(it.id) || pinned.length < MAX_PINNED) ? () => void setPinned(client, room, it.id, !pinned.includes(it.id)) : null}
                     onReply={() => { setEditing(null); setReplyTo(it); }}
                     onEdit={() => { setReplyTo(null); setEditing(it); }}
                     onRemove={() => setRemoving(it)}
@@ -128,7 +151,7 @@ export function RoomView({ room, canWrite, canModerate, emptyText }: { room: Roo
         </div>
       ) : canWrite ? (
         <Composer
-          key={editing?.id ?? 'ny'} client={client} room={room} name={members.name}
+          key={editing?.id ?? 'ny'} client={client} room={room} name={members.name} people={people.filter((p) => p.userId !== me)}
           replyTo={replyTo} editing={editing}
           onDone={() => { setReplyTo(null); setEditing(null); atBottom.current = true; }}
           onCancel={() => { setReplyTo(null); setEditing(null); }}
@@ -154,23 +177,25 @@ function DayDivider({ label }: { label: string }) {
   );
 }
 
-function MessageRow({ m, grouped, me, name, replied, canWrite, canRemove, client, onReply, onEdit, onRemove, onReact }: {
+function MessageRow({ m, grouped, me, name, replied, canWrite, canRemove, client, names, pinned, flash, onPin, onReply, onEdit, onRemove, onReact }: {
   m: Message; grouped: boolean; me: string; name: (id: string) => string; replied: Message | null;
-  canWrite: boolean; canRemove: boolean; client: MatrixClient;
+  canWrite: boolean; canRemove: boolean; client: MatrixClient; names: string[];
+  pinned: boolean; flash: boolean; onPin: (() => void) | null;
   onReply: () => void; onEdit: () => void; onRemove: () => void; onReact: (key: string) => void;
 }) {
   const [picker, setPicker] = useState(false);
   const unverified = useUnverifiedSender(client, m);
   const mine = m.sender === me;
-  const mentionsMe = m.state === 'ok' && !mine && new RegExp(`@${escapeRe(name(me))}\\b`, 'i').test(m.body);
+  const mentionsMe = m.state === 'ok' && !mine && mentionsName(m.body, name(me));
   return (
-    <div className={cx('group relative flex gap-3 rounded-md px-2 py-0.5 hover:bg-panel focus-within:bg-panel', grouped ? '' : 'mt-2 pt-1.5', mentionsMe && 'bg-natrium/8 hover:bg-natrium/12')}>
+    <div data-event-id={m.id} className={cx('group relative flex gap-3 rounded-md px-2 py-0.5 transition-colors hover:bg-panel focus-within:bg-panel', grouped ? '' : 'mt-2 pt-1.5', mentionsMe && 'bg-natrium/8 hover:bg-natrium/12', flash && 'bg-natrium/20')}>
       <div className="w-8 shrink-0">{grouped ? <span className="invisible block pt-0.5 text-[0.68rem] text-svag group-hover:visible">{time(m.ts)}</span> : <Avatar name={name(m.sender)} />}</div>
       <div className="min-w-0 flex-1">
         {!grouped ? (
           <p className="flex items-baseline gap-2">
             <span className="font-semibold">{name(m.sender)}</span>
             <time className="text-xs text-svag" dateTime={new Date(m.ts).toISOString()}>{time(m.ts)}</time>
+            {pinned ? <span className="inline-flex items-center gap-0.5 text-xs text-natrium"><Pin size={11} className="rotate-45" aria-hidden />Fäst</span> : null}
           </p>
         ) : null}
         {replied || m.replyTo ? (
@@ -179,7 +204,8 @@ function MessageRow({ m, grouped, me, name, replied, canWrite, canRemove, client
             {replied ? <><span className="font-medium">{name(replied.sender)}</span><span className="truncate">{replied.state === 'ok' ? summary(replied) : 'Meddelandet kan inte visas'}</span></> : 'Svar på ett äldre meddelande'}
           </p>
         ) : null}
-        <Body m={m} client={client} />
+        {grouped && pinned ? <span className="inline-flex items-center gap-0.5 text-xs text-natrium"><Pin size={11} className="rotate-45" aria-hidden />Fäst</span> : null}
+        <Body m={m} client={client} names={names} me={name(me)} />
         {unverified ? (
           <p className={cx('mt-0.5 flex items-center gap-1 text-xs', unverified.red ? 'text-brom' : unverified.grey ? 'text-svag' : 'text-varning')}>
             <ShieldAlert size={13} />{unverified.text}
@@ -214,6 +240,7 @@ function MessageRow({ m, grouped, me, name, replied, canWrite, canRemove, client
         <div className="absolute -top-3 right-2 hidden items-center gap-0.5 rounded-md border border-linje bg-upphojd p-0.5 shadow-lg group-hover:flex group-focus-within:flex">
           {canWrite ? <IconButton label="Reagera" onClick={() => setPicker((v) => !v)}><SmilePlus size={16} /></IconButton> : null}
           {canWrite ? <IconButton label="Svara" onClick={onReply}><CornerUpLeft size={16} /></IconButton> : null}
+          {onPin ? <IconButton label={pinned ? 'Lossa' : 'Fäst'} onClick={onPin}>{pinned ? <PinOff size={15} /> : <Pin size={15} />}</IconButton> : null}
           {mine && canWrite && !m.attachment ? <IconButton label="Redigera" onClick={onEdit}><Pencil size={15} /></IconButton> : null}
           {canRemove ? <IconButton label="Ta bort" onClick={onRemove}><Trash2 size={15} /></IconButton> : null}
           {picker ? (
@@ -227,7 +254,7 @@ function MessageRow({ m, grouped, me, name, replied, canWrite, canRemove, client
   );
 }
 
-function Body({ m, client }: { m: Message; client: MatrixClient }) {
+function Body({ m, client, names, me }: { m: Message; client: MatrixClient; names: string[]; me: string }) {
   if (m.state === 'borttaget') return <p className="italic text-svag">Meddelandet togs bort</p>;
   if (m.state === 'dekrypterar') return <p className="italic text-svag">Dekrypterar …</p>;
   if (m.state === 'kan_inte_lasas') {
@@ -242,7 +269,9 @@ function Body({ m, client }: { m: Message; client: MatrixClient }) {
   }
   return (
     <p className={cx('whitespace-pre-wrap break-words', m.sending && 'text-dampad')}>
-      {m.body}
+      {splitMentions(m.body, names).map((part, i) => part.mention
+        ? <span key={i} className={cx('rounded px-0.5 font-medium', part.text.slice(1).toLocaleLowerCase('sv') === me.toLocaleLowerCase('sv') ? 'bg-natrium/25 text-natrium' : 'bg-upphojd text-text')}>{part.text}</span>
+        : part.text)}
       {m.edited ? <span className="ml-1.5 text-xs text-svag">(redigerat)</span> : null}
     </p>
   );
@@ -282,10 +311,8 @@ function useUnverifiedSender(client: MatrixClient, m: Message) {
   return warn;
 }
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-function Composer({ client, room, name, replyTo, editing, onDone, onCancel }: {
-  client: MatrixClient; room: Room; name: (id: string) => string;
+function Composer({ client, room, name, people, replyTo, editing, onDone, onCancel }: {
+  client: MatrixClient; room: Room; name: (id: string) => string; people: Mentionable[];
   replyTo: Message | null; editing: Message | null; onDone: () => void; onCancel: () => void;
 }) {
   const [text, setText] = useState(editing?.body ?? '');
@@ -324,6 +351,22 @@ function Composer({ client, room, name, replyTo, editing, onDone, onCancel }: {
   }
   const typingSent = useRef(0);
 
+  // @-förslag: visas när markören står efter ett @.
+  const [caret, setCaret] = useState(0);
+  const [active, setActive] = useState(0);
+  const [mentionClosed, setMentionClosed] = useState<number | null>(null);
+  const query = mentionQuery(text, caret);
+  const suggestions = query && mentionClosed !== query.start ? mentionCandidates(people, query.query) : [];
+  const showSuggestions = suggestions.length > 0;
+  useEffect(() => { setActive(0); }, [query?.query, query?.start]);
+  function choose(p: Mentionable) {
+    if (!query) return;
+    const next = insertMention(text, query.start, caret, p.name);
+    onChange(next.text);
+    setCaret(next.caret);
+    requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(next.caret, next.caret); } });
+  }
+
   useEffect(() => { if (replyTo || editing) ref.current?.focus(); }, [replyTo, editing]);
   useEffect(() => {
     const el = ref.current;
@@ -352,16 +395,17 @@ function Composer({ client, room, name, replyTo, editing, onDone, onCancel }: {
     typingSent.current = 0;
     void client.sendTyping(room.roomId, false, 0).catch(() => {});
     onDone();
+    const mentions = { user_ids: mentionedUserIds(body, people) };
     if (editing) {
       if (body === editing.body) return;
       await client.sendMessage(room.roomId, {
-        msgtype: 'm.text', body: `* ${body}`,
-        'm.new_content': { msgtype: 'm.text', body },
+        msgtype: 'm.text', body: `* ${body}`, 'm.mentions': mentions,
+        'm.new_content': { msgtype: 'm.text', body, 'm.mentions': mentions },
         'm.relates_to': { rel_type: 'm.replace', event_id: editing.id },
       } as never);
     } else {
       await client.sendMessage(room.roomId, {
-        msgtype: 'm.text', body,
+        msgtype: 'm.text', body, 'm.mentions': mentions,
         ...(replyTo ? { 'm.relates_to': { 'm.in_reply_to': { event_id: replyTo.id } } } : {}),
       } as never);
     }
@@ -407,22 +451,44 @@ function Composer({ client, room, name, replyTo, editing, onDone, onCancel }: {
           </>
         ) : null}
         <label htmlFor="meddelande" className="sr-only">Meddelande</label>
+        <div className="relative flex min-w-0 flex-1">
+        {showSuggestions ? (
+          <ul id="omnamnanden" role="listbox" aria-label="Nämn någon" className="absolute bottom-full left-0 z-20 mb-2 w-64 max-w-[80vw] rounded-md border border-linje bg-upphojd p-1 shadow-xl">
+            {suggestions.map((p, i) => (
+              <li key={p.userId} id={`omnamnande-${i}`} role="option" aria-selected={i === active}
+                onMouseDown={(e) => { e.preventDefault(); choose(p); }} onMouseEnter={() => setActive(i)}
+                className={cx('flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm', i === active && 'bg-linje')}>
+                <Avatar name={p.name} size={22} /><span className="truncate">{p.name}</span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <textarea
           id="meddelande" ref={ref} rows={1} value={text} maxLength={8000}
-          onChange={(e) => onChange(e.target.value)}
+          role="combobox" aria-autocomplete="list" aria-expanded={showSuggestions} aria-controls={showSuggestions ? 'omnamnanden' : undefined}
+          aria-activedescendant={showSuggestions ? `omnamnande-${active}` : undefined}
+          onChange={(e) => { onChange(e.target.value); setCaret(e.target.selectionStart); }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onPaste={onPaste}
           onKeyDown={(e) => {
+            if (showSuggestions) {
+              if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => (a + 1) % suggestions.length); return; }
+              if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => (a - 1 + suggestions.length) % suggestions.length); return; }
+              if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); choose(suggestions[active] ?? suggestions[0]!); return; }
+              if (e.key === 'Escape') { e.preventDefault(); setMentionClosed(query!.start); return; }
+            }
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); }
             if (e.key === 'Escape' && (replyTo || editing)) { setText(''); onCancel(); }
           }}
           placeholder={editing ? 'Redigera meddelandet' : `Skriv ett meddelande`}
           className="max-h-[200px] min-h-9 flex-1 resize-none bg-transparent px-2 py-1.5 text-text placeholder:text-svag focus:outline-none"
         />
+        </div>
         <Button type="submit" variant="primar" size="md" disabled={!text.trim()} aria-label={editing ? 'Spara' : 'Skicka'}>
           <SendHorizontal size={17} />
         </Button>
       </form>
-      <p className="mt-1 hidden px-1 text-xs text-svag sm:block">Krypterat från din enhet. Enter skickar, Shift+Enter ger ny rad.</p>
+      <p className="mt-1 hidden px-1 text-xs text-svag sm:block">Krypterat från din enhet. Enter skickar, Shift+Enter ger ny rad, @ nämner någon.</p>
     </div>
   );
 }

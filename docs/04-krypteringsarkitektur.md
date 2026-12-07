@@ -144,5 +144,10 @@ Inget av detta kan göras i det tysta, och inget av det ger tillgång till medde
 - Dekrypterade filer finns bara i minnet medan chatten är öppen och rensas vid utloggning. Högst 50 MB per fil.
 - Tas ett meddelande med bilaga bort ligger chiffertexten kvar på servern tills media rensas, men utan nyckeln går den inte att läsa.
 
-**Inte klart än:** fästa meddelanden, förslag vid @omnämnanden, lokal sökning i meddelanden, gruppbild, verifiering av andra användare (bara egna enheter verifieras i dag) och QR-verifiering.
+**Fästa meddelanden och @omnämnanden**
+- Vilka meddelanden som är fästa ligger i rummets tillstånd `m.room.pinned_events`. Där finns bara händelse-id; texten dekrypteras hos var och en. Servern vet alltså *att* något är fäst men inte vad det står.
+- Vem som får fästa styrs av rummets behörighetsnivåer i Synapse: moderatorer och administratörer i kanaler, ägaren i grupper. Klienten visar bara knappen för dem, men det är servern som avgör (testat i `matrix.test.ts`).
+- Ett @omnämnande skrivs som `@Alias` och de omnämndas Matrix-id läggs i `m.mentions`. Båda ligger i det krypterade innehållet. Förslagen hämtas från rummets deltagare och visar bara alias.
+
+**Inte klart än:** lokal sökning i meddelanden, gruppbild, verifiering av andra användare (bara egna enheter verifieras i dag) och QR-verifiering.
 
