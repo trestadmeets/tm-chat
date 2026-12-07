@@ -58,13 +58,19 @@ export default async function conversationRoutes(app: FastifyInstance) {
   // ─────────── Mina samtal ───────────
   app.get('/', { config: { access: 'verified' } }, async (req) => {
     const { session } = requireAuth(req);
-    const rows = await sql<{ id: string; kind: string; name: string; description: string | null; matrixRoomId: string | null; isOwner: boolean; members: MemberRow[] }[]>`
+    const rows = await sql<{ id: string; kind: string; name: string; description: string | null; matrixRoomId: string | null; isOwner: boolean; members: MemberRow[]; request: boolean; awaitingReply: boolean }[]>`
       SELECT c.id, c.kind, c.name, c.description, c.matrix_room_id, c.avatar_emoji, c.avatar_color, m.is_owner,
+        -- En förfrågan som jag har fått och inte svarat på.
+        (me.accepted_at IS NULL) AS request,
+        -- Ett direktmeddelande där den andra inte har godkänt min förfrågan än.
+        (c.kind = 'dm' AND EXISTS (SELECT 1 FROM conversation_members o WHERE o.channel_id = c.id AND o.user_id <> ${session.userId}
+                                    AND o.left_at IS NULL AND o.accepted_at IS NULL)) AS awaiting_reply,
         coalesce((SELECT json_agg(json_build_object('userId', u.id, 'displayName', p.display_name, 'username', u.username,
                                                     'matrixUserId', u.matrix_user_id, 'isOwner', cm.is_owner) ORDER BY p.display_name)
                   FROM conversation_members cm JOIN users u ON u.id = cm.user_id JOIN user_profiles p ON p.user_id = u.id
                   WHERE cm.channel_id = c.id AND cm.left_at IS NULL AND u.status = 'aktiv'), '[]') AS members
       FROM user_conversations(${session.userId}) m JOIN channels c ON c.id = m.channel_id
+      JOIN conversation_members me ON me.channel_id = c.id AND me.user_id = ${session.userId}
       ORDER BY c.created_at DESC`;
     return {
       conversations: rows.map((r) => ({
@@ -130,14 +136,55 @@ export default async function conversationRoutes(app: FastifyInstance) {
       await activeUsers(tx, [b.userId]);
       await tx`SELECT pg_advisory_xact_lock(hashtext(${`dm:${dmKey}`}))`;
       const [existing] = await tx<{ id: string }[]>`SELECT id FROM channels WHERE dm_key = ${dmKey} AND NOT is_archived`;
-      if (existing) return existing.id;
+      if (existing) {
+        // Den som har fått en förfrågan och själv väljer att skriva till avsändaren godkänner den.
+        const [accepted] = await tx`UPDATE conversation_members SET accepted_at = now()
+          WHERE channel_id = ${existing.id} AND user_id = ${session.userId} AND accepted_at IS NULL RETURNING user_id`;
+        if (accepted) await audit(tx, { actorId: session.userId, action: 'dm.forfragan_godkand', targetUserId: b.userId, targetType: 'kanal', targetId: existing.id, ip: req.ipPrefix });
+        return existing.id;
+      }
       const [c] = await tx<{ id: string }[]>`INSERT INTO channels (kind, name, dm_key, created_by) VALUES ('dm', 'Direktmeddelande', ${dmKey}, ${session.userId}) RETURNING id`;
-      await tx`INSERT INTO conversation_members (channel_id, user_id, added_by) VALUES (${c!.id}, ${session.userId}, ${session.userId}), (${c!.id}, ${b.userId}, ${session.userId})`;
+      // Mottagaren får en förfrågan: hen ser meddelandena men har inte godkänt samtalet än.
+      await tx`INSERT INTO conversation_members (channel_id, user_id, added_by, accepted_at)
+        VALUES (${c!.id}, ${session.userId}, ${session.userId}, now()), (${c!.id}, ${b.userId}, ${session.userId}, NULL)`;
       return c!.id;
     });
     await matrix.ensureChannelRoom(id);
     await sync([session.userId, b.userId]);
     return { id };
+  });
+
+  // ─────────── Svara på en meddelandeförfrågan ───────────
+  /** Godkänn: samtalet fortsätter som vanligt, och det som redan skrivits finns kvar. */
+  app.post<{ Params: { id: string } }>('/:id/accept', { config: { access: 'verified' } }, async (req) => {
+    const { session } = requireAuth(req);
+    const others = await withTx(sql, req.ipPrefix, async (tx) => {
+      const c = await loadGroup(tx, req.params.id);
+      const [row] = await tx`UPDATE conversation_members SET accepted_at = now()
+        WHERE channel_id = ${c.id} AND user_id = ${session.userId} AND left_at IS NULL AND accepted_at IS NULL RETURNING user_id`;
+      if (!row) throw notFound('Det finns ingen obesvarad förfrågan här.');
+      await audit(tx, { actorId: session.userId, action: 'dm.forfragan_godkand', targetType: 'kanal', targetId: c.id, ip: req.ipPrefix });
+      return tx<{ userId: string }[]>`SELECT user_id FROM conversation_members WHERE channel_id = ${c.id} AND left_at IS NULL`;
+    });
+    for (const o of others) await events.toUser(o.userId, { type: 'permissions.changed' }).catch(() => {});
+    return { ok: true };
+  });
+
+  /** Avböj: hela samtalet försvinner för båda. Avsändaren kan skicka en ny förfrågan senare. */
+  app.post<{ Params: { id: string } }>('/:id/decline', { config: { access: 'verified' } }, async (req) => {
+    const { session } = requireAuth(req);
+    if (!matrix) throw chatOff();
+    const people = await withTx(sql, req.ipPrefix, async (tx) => {
+      const c = await loadGroup(tx, req.params.id);
+      const [m] = await tx<{ acceptedAt: Date | null }[]>`SELECT accepted_at FROM conversation_members WHERE channel_id = ${c.id} AND user_id = ${session.userId} AND left_at IS NULL`;
+      if (!m || m.acceptedAt !== null) throw notFound('Det finns ingen obesvarad förfrågan här.');
+      const members = await tx<{ userId: string }[]>`SELECT user_id FROM conversation_members WHERE channel_id = ${c.id} AND left_at IS NULL`;
+      await tx`UPDATE channels SET is_archived = true WHERE id = ${c.id}`;
+      await audit(tx, { actorId: session.userId, action: 'dm.forfragan_avbojd', targetType: 'kanal', targetId: c.id, ip: req.ipPrefix });
+      return members.map((r) => r.userId);
+    });
+    await sync(people);
+    return { ok: true };
   });
 
   // ─────────── Skapa gruppchatt ───────────

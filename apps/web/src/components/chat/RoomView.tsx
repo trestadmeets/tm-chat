@@ -1,9 +1,9 @@
 'use client';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { CornerUpLeft, Pencil, SmilePlus, Trash2, X, Lock, ShieldAlert, SendHorizontal, AlertCircle, Paperclip, FileText, Pin, PinOff } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { CornerUpLeft, Pencil, SmilePlus, Trash2, X, Lock, ShieldAlert, SendHorizontal, AlertCircle, Paperclip, FileText, Pin, PinOff, Clock } from 'lucide-react';
 import { Direction, type MatrixClient, type Room } from 'matrix-js-sdk';
 import { EventShieldColour, EventShieldReason } from 'matrix-js-sdk/lib/crypto-api';
-import { useChatClient, useIdentityChanges, useMembers, useRoomVersion } from '@/lib/chat/context';
+import { useChatClient, useChatManager, useIdentityChanges, useMembers, useOutbox, useRecipientReady, useRoomVersion } from '@/lib/chat/context';
 import { buildTimeline, myReactionEventId, summary, type Item, type Message } from '@/lib/chat/timeline';
 import { MAX_UPLOAD_BYTES, formatSize, sendAttachment } from '@/lib/chat/attachments';
 import { Avatar, Button, Dialog, ErrorBox, cx } from '@/components/ui';
@@ -29,8 +29,16 @@ function dayLabel(ts: number) {
   return d.toLocaleDateString('sv-SE', { weekday: 'long', day: 'numeric', month: 'long', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
 }
 
-export function RoomView({ room, channelId, canWrite, canModerate, emptyText, searchOpen = false, onSearchClose }: {
+export function RoomView({ room, channelId, canWrite, canModerate, emptyText, searchOpen = false, onSearchClose, readReceipts = true, footer, notice, dmTo = null }: {
   room: Room; channelId: string; canWrite: boolean; canModerate: boolean; emptyText: string; searchOpen?: boolean; onSearchClose?: () => void;
+  /** Av för en obesvarad meddelandeförfrågan: avsändaren ska inte se att den har lästs. */
+  readReceipts?: boolean;
+  /** Ersätter skrivfältet, t.ex. godkänn/avböj för en förfrågan. */
+  footer?: ReactNode;
+  /** Visas ovanför skrivfältet. */
+  notice?: ReactNode;
+  /** Direktmeddelande: den andra personen. Det man skriver väntar tills hen kan läsa det. */
+  dmTo?: { mxid: string; name: string } | null;
 }) {
   const client = useChatClient()!;
   const members = useMembers();
@@ -87,10 +95,10 @@ export function RoomView({ room, channelId, canWrite, canModerate, emptyText, se
   // Läskvitto: markerar rummet som läst när man ser det.
   const last = events[events.length - 1];
   useEffect(() => {
-    if (!last || last.getSender() === me || !last.getId() || last.getId()!.startsWith('~')) return;
+    if (!readReceipts || !last || last.getSender() === me || !last.getId() || last.getId()!.startsWith('~')) return;
     if (document.visibilityState !== 'visible') return;
     void client.sendReadReceipt(last).catch(() => {});
-  }, [client, last, me]);
+  }, [client, last, me, readReceipts]);
 
   async function loadOlder() {
     setLoadingOlder(true);
@@ -105,6 +113,14 @@ export function RoomView({ room, channelId, canWrite, canModerate, emptyText, se
     if (mine) await client.redactEvent(room.roomId, mine);
     else await client.sendEvent(room.roomId, 'm.reaction' as never, { 'm.relates_to': { rel_type: 'm.annotation', event_id: m.id, key } } as never);
   }
+
+  // Ett meddelande kan bara läsas av enheter som fanns när det skickades. Har mottagaren ingen
+  // verifierad enhet än väntar det här (och skickas av chatten) tills hen har det.
+  const manager = useChatManager();
+  const recipientReady = useRecipientReady(dmTo?.mxid);
+  const hold = dmTo && recipientReady !== true ? dmTo : null;
+  const queued = useOutbox(room.roomId);
+  useEffect(() => { if (recipientReady) void manager?.flushOutbox(); }, [recipientReady, manager]);
 
   const typing = room.getMembers().filter((mm) => mm.typing && mm.userId !== me).map((mm) => members.name(mm.userId));
 
@@ -149,6 +165,20 @@ export function RoomView({ room, channelId, canWrite, canModerate, emptyText, se
             );
           })}
         </ol>
+        {queued.length ? (
+          <ol className="mt-1 grid gap-1" aria-label="Väntar på att skickas">
+            {queued.map((q) => (
+              <li key={q.id} data-testid="vantande" className="ml-12 flex items-start gap-2 rounded-md border border-dashed border-linje px-3 py-2">
+                <Clock size={15} className="mt-1 shrink-0 text-svag" aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <p className="whitespace-pre-wrap break-words text-dampad">{q.body}</p>
+                  <p className="text-xs text-svag">Väntar. Skickas när {dmTo?.name ?? 'mottagaren'} kan läsa det.</p>
+                </div>
+                <button className="text-xs text-svag underline-offset-2 hover:underline" onClick={() => manager?.removeQueued(q.id)}>Ta bort</button>
+              </li>
+            ))}
+          </ol>
+        ) : null}
       </div>
       <p className="h-5 px-5 text-xs text-dampad" aria-live="polite">
         {typing.length === 1 ? `${typing[0]} skriver …` : typing.length > 1 ? `${typing.slice(0, 2).join(' och ')}${typing.length > 2 ? ' med flera' : ''} skriver …` : ''}
@@ -166,13 +196,22 @@ export function RoomView({ room, channelId, canWrite, canModerate, emptyText, se
             </div>
           ))}
         </div>
-      ) : canWrite ? (
-        <Composer
+      ) : footer ? footer : canWrite ? (
+        <>
+        {notice}
+        {hold && recipientReady === false ? (
+          <p className="mx-3 mb-2 flex items-start gap-2 rounded-md border border-linje bg-panel px-3 py-2 text-sm text-dampad sm:mx-5" data-testid="vantar-pa-mottagaren">
+            <Clock size={15} className="mt-0.5 shrink-0 text-natrium" aria-hidden />
+            <span>{hold.name} har inte aktiverat krypterad chatt än. Det du skriver sparas på den här enheten och skickas automatiskt när hen har gjort det, nästa gång du har Trestad Meets öppet.</span>
+          </p>
+        ) : null}
+        <Composer hold={hold}
           key={editing?.id ?? 'ny'} client={client} room={room} name={members.name} people={mayPingGroups ? [...groupMentionables, ...people.filter((p) => p.userId !== me)] : people.filter((p) => p.userId !== me)} mayPingGroups={mayPingGroups}
           replyTo={replyTo} editing={editing} pollChannelId={can('poll.create') ? channelId : null}
           onDone={() => { setReplyTo(null); setEditing(null); atBottom.current = true; }}
           onCancel={() => { setReplyTo(null); setEditing(null); }}
         />
+        </>
       ) : (
         <p className="mx-3 mb-3 flex items-center gap-2 rounded-md border border-linje bg-panel px-4 py-3 text-sm text-dampad sm:mx-5"><Lock size={15} />Du kan läsa men inte skriva här.</p>
       )}
@@ -331,11 +370,13 @@ function useUnverifiedSender(client: MatrixClient, m: Message) {
   return warn;
 }
 
-function Composer({ client, room, name, people, mayPingGroups, pollChannelId, replyTo, editing, onDone, onCancel }: {
+function Composer({ client, room, name, people, mayPingGroups, pollChannelId, replyTo, editing, onDone, onCancel, hold }: {
   client: MatrixClient; room: Room; name: (id: string) => string; people: Mentionable[]; mayPingGroups: boolean; pollChannelId: string | null;
+  hold: { mxid: string; name: string } | null;
   replyTo: Message | null; editing: Message | null; onDone: () => void; onCancel: () => void;
 }) {
   const [text, setText] = useState(editing?.body ?? '');
+  const manager = useChatManager();
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<File | null>(null);
@@ -422,6 +463,7 @@ function Composer({ client, room, name, people, mayPingGroups, pollChannelId, re
     typingSent.current = 0;
     void client.sendTyping(room.roomId, false, 0).catch(() => {});
     onDone();
+    if (hold && !editing) { manager?.queueMessage(room.roomId, hold.mxid, body); return; }
     const { mentions, roles } = mentionContent(body, people, mayPingGroups);
     const roleField = roles.length ? { [ROLES_FIELD]: roles } : {};
     if (editing) {
@@ -468,7 +510,7 @@ function Composer({ client, room, name, people, mayPingGroups, pollChannelId, re
         onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); pick(e.dataTransfer.files[0]); } }}
         className={cx('flex items-end gap-2 border border-linje bg-panel p-1.5 focus-within:border-natrium', replyTo || editing ? 'rounded-b-md' : 'rounded-md')}
       >
-        {!editing ? (
+        {!editing && !hold ? (
           <>
             <input ref={fileInput} type="file" className="sr-only" tabIndex={-1} aria-hidden data-testid="filval"
               onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />

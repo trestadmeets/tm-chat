@@ -357,6 +357,51 @@ describe.skipIf(!MATRIX_TEST_ENV)('Krypterad chatt (Matrix)', () => {
     expect((await call(ctx, a.auth, 'POST', `/conversations/${id}/members`, { userIds: [outsiderId] })).statusCode).toBe(403);
   });
 
+  it('meddelandeförfrågan: mottagaren godkänner eller avböjer, och avböjt samtal försvinner för båda', async () => {
+    const a = await chatLogin(await makeUser(ctx, 'fr-a', { verified: true }));
+    const bId = await makeUser(ctx, 'fr-b', { verified: true });
+    const b = await chatLogin(bId);
+    const id = (await call(ctx, a.auth, 'POST', '/conversations/dm', { userId: bId })).json().id;
+    const room = (await ctx.sql<{ matrixRoomId: string }[]>`SELECT matrix_room_id FROM channels WHERE id = ${id}`)[0]!.matrixRoomId;
+    const view = async (auth: typeof a.auth) => (await call(ctx, auth, 'GET', '/conversations')).json().conversations.find((c: { id: string }) => c.id === id);
+    // B har en förfrågan och kan redan läsa (rummet), A väntar på svar.
+    expect(await view(b.auth)).toMatchObject({ request: true, awaitingReply: false });
+    expect(await view(a.auth)).toMatchObject({ request: false, awaitingReply: true });
+    expect((await joined(b.token)).has(room)).toBe(true);
+    // Avsändaren kan inte svara på sin egen förfrågan, och inga andra heller.
+    expect((await call(ctx, a.auth, 'POST', `/conversations/${id}/accept`)).statusCode).toBe(404);
+    expect((await call(ctx, a.auth, 'POST', `/conversations/${id}/decline`)).statusCode).toBe(404);
+    const c = await chatLogin(await makeUser(ctx, 'fr-c', { verified: true }));
+    expect((await call(ctx, c.auth, 'POST', `/conversations/${id}/accept`)).statusCode).toBe(404);
+    // Ett godkännande kan inte tas tillbaka, inte ens direkt i databasen.
+    expect((await call(ctx, b.auth, 'POST', `/conversations/${id}/accept`)).statusCode).toBe(200);
+    expect(await view(b.auth)).toMatchObject({ request: false });
+    expect(await view(a.auth)).toMatchObject({ awaitingReply: false });
+    await expect(ctx.sql`UPDATE conversation_members SET accepted_at = NULL WHERE channel_id = ${id} AND user_id = ${bId}`).rejects.toThrow(/redan godkänd/);
+    expect((await call(ctx, b.auth, 'POST', `/conversations/${id}/decline`)).statusCode).toBe(404);
+
+    // Ny förfrågan från C till B, som avböjs: samtalet försvinner för båda, även i Matrix.
+    const id2 = (await call(ctx, c.auth, 'POST', '/conversations/dm', { userId: bId })).json().id;
+    const room2 = (await ctx.sql<{ matrixRoomId: string }[]>`SELECT matrix_room_id FROM channels WHERE id = ${id2}`)[0]!.matrixRoomId;
+    expect((await call(ctx, b.auth, 'POST', `/conversations/${id2}/decline`)).statusCode).toBe(200);
+    expect(await view(b.auth)).toBeDefined(); // det första samtalet finns kvar
+    for (const who of [b, c]) {
+      const list = (await call(ctx, who.auth, 'GET', '/conversations')).json().conversations;
+      expect(list.some((x: { id: string }) => x.id === id2)).toBe(false);
+      expect((await joined(who.token)).has(room2)).toBe(false);
+    }
+    // C kan skicka en ny förfrågan senare, och den är ett nytt samtal.
+    const id3 = (await call(ctx, c.auth, 'POST', '/conversations/dm', { userId: bId })).json().id;
+    expect(id3).not.toBe(id2);
+    // Skriver B själv till C godkänns förfrågan.
+    expect((await call(ctx, b.auth, 'POST', '/conversations/dm', { userId: c.auth.userId })).json().id).toBe(id3);
+    const list = (await call(ctx, b.auth, 'GET', '/conversations')).json().conversations;
+    expect(list.find((x: { id: string }) => x.id === id3).request).toBe(false);
+    // Bara mottagaren av ett DM kan vara obekräftad.
+    const [g] = await ctx.sql<{ id: string }[]>`INSERT INTO channels (kind, name, created_by) VALUES ('privat_grupp', 'Test', ${ctx.superadminId}) RETURNING id`;
+    await expect(ctx.sql`INSERT INTO conversation_members (channel_id, user_id, added_by, accepted_at) VALUES (${g!.id}, ${bId}, ${ctx.superadminId}, NULL)`).rejects.toThrow(/obesvarad förfrågan/);
+  });
+
   it('grupper: bara administratörer skapar, alla verifierade kan gå med i offentliga själva men blir aldrig ägare', async () => {
     const basId = await makeUser(ctx, 'off-bas', { verified: true });
     const bas = await sessionFor(ctx, basId);

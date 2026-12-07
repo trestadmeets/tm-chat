@@ -2,6 +2,7 @@
 import { use, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import QRCode from 'qrcode';
+import { CodeText } from '@/components/CodeText';
 import { useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowLeft, CheckCircle2, XCircle } from 'lucide-react';
 import { normalizePlate } from '@tm/shared';
@@ -204,6 +205,7 @@ function Reserved({ c, entry }: { c: Competition; entry: Entry }) {
       <div className="mx-auto w-full max-w-[18rem] rounded-lg bg-white p-2">
         {qr ? <img src={qr} alt="QR-kod för betalning" className="block w-full" data-testid="betal-qr" data-code={entry.paymentCode ?? ''} /> : <div className="aspect-square" />}
       </div>
+      <div className="mx-auto w-full max-w-[18rem]"><CodeText code={entry.paymentCode} /></div>
       <ReservationNotice />
       <p className="text-sm text-dampad">Alias: {entry.alias}. Bil: {entry.carMake} {entry.carModel}, {entry.regPlate}</p>
       <ErrorBox error={error} />

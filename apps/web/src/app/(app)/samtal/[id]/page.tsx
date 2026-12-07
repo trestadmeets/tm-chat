@@ -2,11 +2,11 @@
 import { use, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { Settings, LogOut, UserMinus, Crown, Search, Globe } from 'lucide-react';
+import { Settings, LogOut, UserMinus, Crown, Search, Globe, Check, X, Hourglass } from 'lucide-react';
 import { GROUP_EMOJIS, GROUP_COLORS } from '@tm/shared';
 import { api } from '@/lib/api';
 import { useCan, useSession } from '@/lib/session';
-import { useRoom } from '@/lib/chat/context';
+import { useChatClient, useRoom } from '@/lib/chat/context';
 import { ChatState } from '@/components/chat/ChatState';
 import { RoomView } from '@/components/chat/RoomView';
 import { PersonSearch, VisibilityChoice, isGroup, useConversations, type Conversation, type Person } from '@/components/chat/Conversations';
@@ -18,6 +18,8 @@ export default function ConversationPage({ params }: { params: Promise<{ id: str
   const { data, isLoading } = useConversations();
   const c = data?.conversations.find((x) => x.id === id);
   const room = useRoom(c?.matrixRoomId);
+  const me = useSession().user.id;
+  const client = useChatClient();
   const [settings, setSettings] = useState(false);
   const [search, setSearch] = useState(false);
 
@@ -41,13 +43,63 @@ export default function ConversationPage({ params }: { params: Promise<{ id: str
       <ChatState waitingForRoom={!room} roomLabel="samtalet">
         {room ? (
           <RoomView
-            room={room} channelId={c.id} canWrite canModerate={isGroup(c) && c.isOwner} searchOpen={search} onSearchClose={() => setSearch(false)}
+            room={room} channelId={c.id} canWrite={!c.request} canModerate={isGroup(c) && c.isOwner} searchOpen={search} onSearchClose={() => setSearch(false)}
+            readReceipts={!c.request}
+            dmTo={dmPartner(c, me, client?.getDomain() ?? null)}
+            footer={c.request ? <RequestBar c={c} /> : undefined}
+            notice={c.awaitingReply ? (
+              <p className="mx-3 mb-2 flex items-start gap-2 rounded-md border border-linje bg-panel px-3 py-2 text-sm text-dampad sm:mx-5">
+                <Hourglass size={15} className="mt-0.5 shrink-0 text-natrium" aria-hidden />
+                {c.title} har inte svarat på din meddelandeförfrågan än. Hen ser det du skriver och kan godkänna eller avböja.
+              </p>
+            ) : undefined}
             emptyText={c.kind === 'dm' ? `Skriv något till ${c.title}. Bara ni två kan läsa det.` : 'Inga meddelanden än. Bara gruppens medlemmar kan läsa det som skrivs här.'}
           />
         ) : null}
       </ChatState>
+      {c.request && !room ? <RequestBar c={c} /> : null}
       {isGroup(c) ? <GroupSettings c={c} open={settings} onOpenChange={setSettings} /> : null}
     </div>
+  );
+}
+
+/** Den andra i ett DM. Har hen aldrig loggat in i chatten har hen inget Matrix-id än; det blir då tm-<id>. */
+function dmPartner(c: Conversation, me: string, domain: string | null) {
+  if (c.kind !== 'dm') return null;
+  const other = c.members.find((m) => m.userId !== me);
+  const mxid = other?.matrixUserId ?? (other && domain ? `@tm-${other.userId}:${domain}` : null);
+  return mxid ? { mxid, name: c.title } : null;
+}
+
+/** Mottagaren av en ny meddelandeförfrågan: godkänn eller avböj. */
+function RequestBar({ c }: { c: Conversation }) {
+  const qc = useQueryClient();
+  const router = useRouter();
+  const [busy, setBusy] = useState<'ja' | 'nej' | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  async function answer(yes: boolean) {
+    setBusy(yes ? 'ja' : 'nej'); setError(null);
+    try {
+      await api(`/conversations/${c.id}/${yes ? 'accept' : 'decline'}`, { method: 'POST' });
+      await qc.invalidateQueries({ queryKey: ['samtal'] });
+      if (!yes) router.replace('/');
+    } catch (e) { setError(e); } finally { setBusy(null); }
+  }
+  return (
+    <section aria-label="Meddelandeförfrågan" className="mx-3 mb-3 grid gap-3 rounded-lg border border-natrium/50 bg-panel px-4 py-3.5 sm:mx-5">
+      <div>
+        <p className="font-semibold">{c.title} vill skriva till dig</p>
+        <p className="text-sm text-dampad">
+          Godkänner du kan ni skriva till varandra, och det som redan skrivits finns kvar. Avböjer du försvinner samtalet för er båda.{' '}
+          {c.title} ser inte att du har läst förfrågan.
+        </p>
+      </div>
+      <ErrorBox error={error} />
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primar" busy={busy === 'ja'} disabled={busy !== null} onClick={() => void answer(true)}><Check size={16} />Godkänn</Button>
+        <Button variant="spok" busy={busy === 'nej'} disabled={busy !== null} onClick={() => void answer(false)}><X size={16} />Avböj</Button>
+      </div>
+    </section>
   );
 }
 

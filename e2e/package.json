@@ -14,7 +14,8 @@
     "pingar": "node pingar.cjs",
     "omrostning": "node omrostning.cjs",
     "listor": "node listor.cjs",
-    "racehub": "node racehub.cjs"
+    "racehub": "node racehub.cjs",
+    "forfragan": "node forfragan.cjs"
   },
   "dependencies": {
     "playwright": "1.63.0",

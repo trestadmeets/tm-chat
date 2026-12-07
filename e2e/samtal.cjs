@@ -80,6 +80,10 @@ async function send(page, text) {
   await sara.page.getByRole('link', { name: /Avgasröret/ }).click({ timeout: 30000 });
   await sara.page.waitForSelector(`text=Hej Sara ${t}`, { timeout: 30000 });
   log('DM: Sara läser Johans meddelande: OK');
+  // Ett nytt DM är en förfrågan: Sara kan läsa men inte skriva förrän hon godkänt.
+  if (await sara.page.locator('textarea#meddelande').count()) throw new Error('Kan skriva innan förfrågan är godkänd');
+  await sara.page.getByRole('button', { name: 'Godkänn' }).click();
+  await sara.page.waitForSelector('textarea#meddelande', { timeout: 30000 });
   await sara.page.screenshot({ path: S + '01-dm.png' });
 
   // ── Grupp: administratören skapar med Sara och Johan (bara administratörer skapar grupper) ──

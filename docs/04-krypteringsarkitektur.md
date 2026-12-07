@@ -69,6 +69,8 @@ Säker lagring (SSSS) på servern
 - Megolm-sessionen roteras automatiskt: när någon lämnar rummet eller tas bort, när en enhet tas bort, och efter ett visst antal meddelanden eller en viss tid. Standardvärdet är 100 meddelanden eller 7 dagar. Vi sätter 100 meddelanden eller 1 vecka för DM och 500 meddelanden eller 1 vecka för större kanaler.
 - När en roll tilldelas bjuder backend in användaren till rätt rum. När en roll tas bort sparkas användaren ut. Megolm-rotationen sköts av klienterna.
 - Rum skapas med kryptering påslagen (`m.room.encryption`). Krypteringen kan inte stängas av i efterhand.
+- **Direktmeddelanden till någon utan krypterad chatt.** Ett meddelande krypteras bara till de enheter som finns när det skickas, och bara till enheter som ägaren har verifierat. Har mottagaren ingen sådan enhet än (hen har aldrig öppnat chatten eller inte skapat sin återställningsnyckel) skulle meddelandet aldrig gå att läsa. Webbappen skickar det därför inte. Det sparas i stället i avsändarens webbläsare (`localStorage`, raderas vid utloggning) och skickas automatiskt när mottagaren har en verifierad enhet, så länge avsändaren har appen öppen. Filer kan inte skickas förrän dess. Det som väntar finns okrypterat i avsändarens webbläsare, som allt annat man själv har skrivit och läst där. Det lämnar aldrig enheten okrypterat.
+- **Meddelanden som kom medan man var borta.** Kommer ett meddelande från någon vars identitet ännu inte är hämtad nekas det först, eftersom bara verifierade enheter litas på. Appen försöker igen när identiteten har hämtats, så meddelandet blir läsbart utan att sidan behöver laddas om.
 
 ## 7. Verifiering av kontakter
 

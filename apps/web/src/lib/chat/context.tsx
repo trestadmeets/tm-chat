@@ -6,7 +6,7 @@ import { CryptoEvent } from 'matrix-js-sdk/lib/crypto-api';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { pingsMe, type PingContext } from './mentions';
-import { ChatManager, type ChatStatus } from './manager';
+import { ChatManager, type ChatStatus, type QueuedMessage } from './manager';
 
 const Ctx = createContext<ChatManager | null>(null);
 
@@ -222,4 +222,37 @@ export function useIdentityChanges(room: Room | null): { userIds: string[]; acce
     userIds,
     accept: async (userId) => { await client?.getCrypto()?.pinCurrentUserIdentity(userId); bump(); },
   };
+}
+
+const noQueue: QueuedMessage[] = [];
+/** Direktmeddelanden i rummet som väntar på att mottagaren ska kunna läsa dem. */
+export function useOutbox(roomId: string | null | undefined): QueuedMessage[] {
+  const m = useChatManager();
+  const all = useSyncExternalStore(
+    (fn) => m?.subscribe(fn) ?? (() => {}),
+    () => m?.outbox ?? noQueue,
+    () => noQueue,
+  );
+  return useMemo(() => all.filter((q) => q.roomId === roomId), [all, roomId]);
+}
+
+/**
+ * Kan personen läsa det vi skickar (har hen en verifierad enhet)? null medan det kontrolleras.
+ * Kontrolleras igen när enheter ändras, och med jämna mellanrum så länge svaret är nej.
+ */
+export function useRecipientReady(mxid: string | null | undefined): boolean | null {
+  const m = useChatManager();
+  const client = useChatClient();
+  const [ready, setReady] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!client || !m || !mxid) return;
+    let alive = true;
+    const check = () => void m.recipientReady(mxid).then((r) => { if (alive) setReady(r); }).catch(() => {});
+    check();
+    const t = setInterval(check, 15_000);
+    client.on(CryptoEvent.DevicesUpdated, check);
+    client.on(CryptoEvent.UserTrustStatusChanged, check);
+    return () => { alive = false; clearInterval(t); client.off(CryptoEvent.DevicesUpdated, check); client.off(CryptoEvent.UserTrustStatusChanged, check); };
+  }, [client, m, mxid]);
+  return ready;
 }
