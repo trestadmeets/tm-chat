@@ -50,7 +50,7 @@ export function ReleaseDialog({ location: l, onClose, onEdit, competition }: { l
         {competition ? <ReachNote c={competition} /> : null}
         <div className="grid gap-2">
           <Button variant="primar" className="h-11 justify-start" busy={busy === 0} disabled={busy !== null} onClick={() => void release(0)}>
-            <Zap size={17} />{competition && !competition.infoToPublic ? 'Släpp i tävlingskanalen' : 'Släpp för förare och publik direkt'}
+            <Zap size={17} />{competition ? (competition.infoToPublic ? 'Släpp för deltagare och publik direkt' : 'Släpp i tävlingskanalen') : 'Släpp för förare och publik direkt'}
           </Button>
           {competition && !competition.infoToPublic ? null : <>
           <p className="mt-2 text-sm font-medium text-dampad">Förare först, publiken efter</p>

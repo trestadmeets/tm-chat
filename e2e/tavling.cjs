@@ -242,9 +242,9 @@ async function join(page, carMake, carModel, regPlate) {
   await admin.goto(compAdminUrl);
   await admin.getByRole('button', { name: 'Ny plats' }).click();
   await admin.getByRole('dialog').getByRole('button', { name: /^GKN/ }).click();
-  await admin.getByTestId('vem-far-platsen').getByText('publiken (Kvällslista och Säsongslista)', { exact: false }).waitFor();
+  await admin.getByTestId('vem-far-platsen').getByText('i Kvällslista och i Säsongslista', { exact: false }).waitFor();
   await admin.screenshot({ path: S + '10-ny-plats.png' });
-  await admin.getByRole('button', { name: 'Släpp för förare och publik direkt' }).click();
+  await admin.getByRole('button', { name: 'Släpp för deltagare och publik direkt' }).click();
   await admin.getByText('Gäller nu. Publiken ser den.').waitFor({ timeout: 15000 });
   await erik.goto(`${BASE}${channelHref}`);
   const panel = erik.getByRole('region', { name: 'Var racet är' });
@@ -253,7 +253,10 @@ async function join(page, carMake, carModel, regPlate) {
   // Inte i Förarlista.
   const forarlista = await erik.evaluate(async () => (await (await fetch('/api/race/releases?list=forare')).json()).current);
   if (forarlista && forarlista.name === 'GKN') fail('Tävlingens plats syns i Förarlista');
-  log('Ny plats från eventet visas i tävlingskanalen, inte i Förarlista: OK');
+  // Publiken (Kvällslista) ser den, eftersom rutan för publiken är ikryssad.
+  const kvall = await kalle.evaluate(async () => (await (await fetch('/api/race/releases?list=kvall')).json()).current);
+  if (!kvall || kvall.name !== 'GKN') fail('Tävlingens plats syns inte i Kvällslista fast publiken är ikryssad');
+  log('Ny plats från eventet: tävlingskanalen och Kvällslista, aldrig Förarlista: OK');
 
   // ── Läckskyddet: platsen kan inte skrivas i en allmän kanal eller ett direktmeddelande ──
   // Erik har mobilstorlek här, så kanallistan är dold. Gå direkt till kanalen.
