@@ -95,15 +95,26 @@ Varje tävling har en egen kanal under **TÄVLINGAR** i chatten, med samma namn 
 - [ ] När `chef` har godkänt Eriks betalning finns knappen **Tävlingens infokanal** på tävlingssidan hos `erik`, och kanalen syns i hans kanallista.
 - [ ] `chef` skriver i kanalen. `erik` läser, men kan inte skriva.
 - [ ] `sara` (förare utan betald plats) och `kalle` (publik) ser inte kanalen.
-- [ ] `chef`: Adminpanelen → Tävlingar → tävlingen → **Ändra**. Kryssa i **Skicka även till alla förare**: nu ser `sara` kanalen. Kryssa i **Skicka även till publiken**: nu ser `kalle` och `stina` den. Kryssa ur igen så försvinner den för dem.
+- [ ] `chef`: Adminpanelen → Tävlingar → tävlingen → **Ändra**. Det finns ingen ruta för förarna. Kryssa i **Skicka även till publiken**: nu ser `kalle` och `stina` den. `sara` ser den aldrig. Kryssa ur igen så försvinner den för publiken.
+- [ ] Sätt tävlingen till **Avslutad**. Nu ser varken `erik` eller publiken kanalen. `chef` ser den kvar med historiken, och `erik` har fortfarande rollen FÖRARE.
 - [ ] `ali` (moderator) ser aldrig tävlingskanalerna.
 
 ### Platser i tävlingen
 
 - [ ] `chef`: Adminpanelen → Tävlingar → tävlingen. Under **Platsutskick** klickar du **Ny plats**. De sparade platserna visas, och **Lägg till en ny plats** skapar en ny.
 - [ ] Välj en plats. Rutan säger vilka som får den. Är publiken inte ikryssad står det **Släpp i tävlingskanalen**, och platsen går bara till tävlingens kanal.
-- [ ] `erik` (betald) ser platsen överst i tävlingens kanal direkt. Den syns inte i Förarlista, Kvällslista eller Säsongslista.
-- [ ] Med **Skicka även till alla förare** ser `sara` platsen direkt. Med **Skicka även till publiken** ser `kalle` den efter fördröjningen du valde, eller direkt med **Släpp för förare och publik direkt**.
+- [ ] `erik` (betald) ser platsen överst i tävlingens kanal direkt. Den syns aldrig i Förarlista, och `sara` ser den inte.
+- [ ] Med **Skicka även till publiken** ser `kalle` och `stina` den i tävlingens kanal och i Kvällslista/Säsongslista, efter fördröjningen du valde eller direkt med **Skicka nu**.
+
+### Appen på hemskärmen, kom ihåg mig och notiser
+
+- [ ] Logga in på en mobil (eller med mobilvy i webbläsaren). En ruta visar hur man lägger appen på hemskärmen. iPhone eller Android är förvalt efter telefonen, och du kan byta. Stegen ändras efter valet.
+- [ ] **Inte nu** stänger rutan; den kommer tillbaka nästa inloggning. **Visa inte igen** stänger den för gott på enheten. På en dator visas den inte.
+- [ ] Logga in utan **Kom ihåg mig** och stäng webbläsaren: du är utloggad. Med **Kom ihåg mig** är du inloggad i 30 dagar efter senaste besöket. Samma ruta finns när man skapar konto.
+- [ ] På Android (Chrome) eller iPhone (appen på hemskärmen, iOS 16.4+): Inställningar → **Notiser** → **Slå på notiser**, och **Skicka en testnotis**. Tryck på notisen: appen öppnas.
+- [ ] Som `erik` med notiser på: `chef` släpper en plats med fördröjning. `erik` får en notis direkt, `kalle` först när den släpps till publiken. Notisen säger aldrig var.
+- [ ] En tävlingsplats utan publiken ikryssad: bara betalda förare får notis, inte `sara` eller `kalle`.
+- [ ] Stäng av **Nya platser** under Notiser: nästa plats ger ingen notis. Logga ut: enheten får inga fler notiser.
 
 ### Läckskydd för platser
 

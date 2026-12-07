@@ -63,7 +63,8 @@ const GUIDE_HIDDEN = 'tm:installguide-dold';
 export function requestInstallGuide() { try { sessionStorage.setItem(GUIDE_AFTER_LOGIN, '1'); } catch { /* privat läge */ } }
 export function shouldShowInstallGuide() {
   try {
-    if (isStandalone() || navigator.webdriver) return false;
+    // Bara på mobilen, och inte om appen redan är öppnad från hemskärmen.
+    if (isStandalone() || navigator.webdriver || !guessPlatform()) return false;
     return sessionStorage.getItem(GUIDE_AFTER_LOGIN) === '1' && localStorage.getItem(GUIDE_HIDDEN) !== '1';
   } catch { return false; }
 }

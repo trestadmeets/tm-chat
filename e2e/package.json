@@ -16,7 +16,8 @@
     "listor": "node listor.cjs",
     "racehub": "node racehub.cjs",
     "forfragan": "node forfragan.cjs",
-    "registrering": "node registrering.cjs"
+    "registrering": "node registrering.cjs",
+    "appen": "node appen.cjs"
   },
   "dependencies": {
     "playwright": "1.63.0",

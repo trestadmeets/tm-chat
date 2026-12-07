@@ -91,7 +91,7 @@ services:
       MATRIX_JWT_SECRET: ${MATRIX_JWT_SECRET:?MATRIX_JWT_SECRET saknas}
       MATRIX_AS_TOKEN: ${MATRIX_AS_TOKEN:?MATRIX_AS_TOKEN saknas}
       MATRIX_HS_TOKEN: ${MATRIX_HS_TOKEN:?MATRIX_HS_TOKEN saknas}
-      # Pushnotiser. Skapa nycklarna en gång med: docker compose run --rm api node dist/cli/vapid.js
+      # Pushnotiser. Skapa nycklarna en gång med: docker compose run --rm --no-deps api node apps/api/dist/cli/vapid.js
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}

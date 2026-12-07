@@ -168,29 +168,31 @@ Varje tävling får en egen kanal under kategorin TÄVLINGAR. Den skapas av data
 
 | Vem läser | När |
 |---|---|
-| Förare som har betalat sin plats | Alltid, från det att betalningen godkänns |
-| Alla med rollen FÖRARE | Om administratören kryssar i **Skicka även till alla förare** |
-| KVÄLLSLISTA och SÄSONGSLISTA (publiken) | Om administratören kryssar i **Skicka även till publiken** |
+| Förare som har betalat sin plats | Från det att betalningen godkänns, tills tävlingen avslutas |
+| KVÄLLSLISTA och SÄSONGSLISTA (publiken) | Om administratören kryssar i **Skicka även till publiken**, tills tävlingen avslutas |
+| Övriga med rollen FÖRARE | Aldrig. Tävlingens info går aldrig till förarna. |
 | ADMINISTRATÖR och SUPERADMIN | Alltid, och de skriver |
 | MODERATOR | Aldrig. Moderatorer sköter de allmänna kanalerna. |
 
-- Vilka roller som får läsa räknas fram av triggern `competition_channel_sync` ur tävlingens två kryssrutor. Rollåtkomsten ändras alltså bara genom tävlingen, och ändringen loggas som `tavling.andrad`.
+- Det enda valet administratören har är publiken. Det finns ingen ruta för förarna (kolumnen `info_to_drivers` togs bort i migrering 0018).
+- När tävlingen avslutas försvinner kanalen för de betalda förarna och för publiken. Den finns kvar, med historiken, för administratörerna. Rollen FÖRARE påverkas inte: den tilldelas bara av en administratör.
+- Vilka roller som får läsa räknas fram av triggern `competition_channel_sync` ur tävlingens kryssruta och status. Rollåtkomsten ändras alltså bara genom tävlingen, och ändringen loggas som `tavling.andrad`.
 - Betalda förare får läsrätt i `user_channel_access`, samma funktion som styr kanallistan och medlemskapet i det krypterade rummet. En reservation räcker inte.
 - Kanalen kan inte flyttas till en annan tävling (triggern `channel_competition_immutable`).
 - När en betalning godkänns eller en kryssruta ändras synkas chattrummet direkt: nya läsare bjuds in, och de som inte längre får läsa tas bort ur rummet.
 
 ### Platser i tävlingens kanal
 
-Administratören släpper platser från tävlingen (Adminpanelen → Tävlingar → tävlingen → **Ny plats**). Ett sådant utskick hör till tävlingen (`race_releases.competition_id`) och visas bara i tävlingens kanal, aldrig i Förarlista, Kvällslista eller Säsongslista. Det kan inte flyttas till en annan tävling eller till race hubben (triggern `race_release_competition_immutable`).
+Administratören släpper platser från tävlingen (Adminpanelen → Tävlingar → tävlingen → **Ny plats**). Ett sådant utskick hör till tävlingen (`race_releases.competition_id`) och visas i tävlingens kanal. Är publiken ikryssad visas det också i Kvällslista och Säsongslista. Det visas aldrig i Förarlista. Det kan inte flyttas till en annan tävling eller till race hubben (triggern `race_release_competition_immutable`).
 
 | Vem ser platsen | När |
 |---|---|
 | Betalda förare, administratörer | Direkt |
-| Alla med rollen FÖRARE, om **Skicka även till alla förare** är ikryssad | Direkt |
-| KVÄLLSLISTA och SÄSONGSLISTA, om **Skicka även till publiken** är ikryssad | Efter den fördröjning administratören väljer |
+| KVÄLLSLISTA och SÄSONGSLISTA, om **Skicka även till publiken** är ikryssad, i tävlingens kanal och i sina listor | Efter den fördröjning administratören väljer, eller direkt med **Skicka nu** |
+| Övriga förare | Aldrig |
 | Alla andra | Aldrig |
 
-API:t kontrollerar läsrätten till tävlingens kanal vid varje hämtning, så det räcker inte att känna till tävlingens id. Kryssas publiken ur efteråt ser publiken inte längre platsen. Utskick loggas som `race.slappt` med tävlingen.
+API:t kontrollerar läsrätten till tävlingens kanal vid varje hämtning, så det räcker inte att känna till tävlingens id. Kryssas publiken ur efteråt, eller avslutas tävlingen, ser publiken inte längre platsen. Utskick loggas som `race.slappt` med tävlingen.
 
 ### Läckskydd för platser
 
@@ -302,3 +304,23 @@ Varje test körs mot det riktiga API:t och den riktiga databasen.
 9. **Anti-ansökningstest:** Route-registret, OpenAPI-specifikationen och de svenska översättningssträngarna söks igenom efter mönster som `apply`, `request-role`, `ansök` och `begär behörighet`. Ett fynd gör att CI fallerar.
 10. Revisionsloggen: `UPDATE` och `DELETE` som applikationsrollen misslyckas, och hashkedjan valideras.
 11. En inbjudningslänk kan inte ge någon annan roll än BAS, inte ens om parametrar läggs till.
+
+## Pushnotiser
+
+Servern räknar alltid fram vem som får en notis, ur samma behörigheter som styr vad var och en ser. Appen bestämmer ingenting.
+
+| Händelse | Vem får notisen | När |
+|---|---|---|
+| Plats i race hubben | De som läser Förarlista (förare och administratörer) | När den släpps |
+| | De som läser Kvällslista eller Säsongslista och inte redan fått den | När publiken får se den |
+| Plats i en tävling | Betalda förare och administratörer | När den släpps |
+| | Publiken, bara om **Skicka även till publiken** är ikryssad och tävlingen inte är avslutad | När publiken får se den |
+| POLIS-larm | Alla som läser någon av kanalerna larmet går till, utom den som larmade | Direkt |
+| Betalning godkänd eller nekad | Föraren det gäller | Direkt |
+| Lottning, tävlingen avslutad | Betalda förare i tävlingen | Direkt |
+| Meddelande i en kanal | De som får läsa kanalen, utom den som skrev | Högst en notis per person och rum var 30:e sekund |
+| Direktmeddelande, grupp | De som är med i samtalet, utom den som skrev | Samma |
+
+- En notis säger aldrig var en plats är, och aldrig vad någon skrev. Bara att något har hänt, och vem som skrev.
+- Kontot måste vara aktivt och verifierat, och inloggningen som prenumerationen hör till måste gälla. Loggar man ut slutar enheten få notiser.
+- Var och en väljer själv vilka sorters notiser hen vill ha (Inställningar → Notiser). Det kan bara begränsa, aldrig ge fler notiser än behörigheterna tillåter.
