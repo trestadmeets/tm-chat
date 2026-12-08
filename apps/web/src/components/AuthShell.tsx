@@ -11,7 +11,7 @@ export function AuthShell({ title, lead, children }: { title: string; lead: stri
       />
       <div className="relative w-full max-w-[24rem]">
         <div className="mb-8 flex items-center gap-3">
-          <img src="/icon.svg" alt="" className="size-10" />
+          <img src="/mark.png" alt="" className="size-10 rounded-lg bg-black p-1" />
           <span className="rubrik text-lg">Trestad Meets</span>
         </div>
         <h1 className="rubrik text-[1.75rem] leading-tight">{title}</h1>

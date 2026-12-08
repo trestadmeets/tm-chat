@@ -36,7 +36,7 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [{
-    source: '/((?!api|_matrix|_next/static|_next/image|favicon.ico|icon.svg|manifest.webmanifest|sw.js|icon-192.png|icon-512.png|icon-maskable-512.png|apple-touch-icon.png|badge-96.png|larm).*)',
+    source: '/((?!api|_matrix|_next/static|_next/image|favicon.ico|favicon-64.png|mark.png|manifest.webmanifest|sw.js|icon-192.png|icon-512.png|icon-maskable-512.png|apple-touch-icon.png|badge-96.png|larm).*)',
     missing: [{ type: 'header', key: 'next-router-prefetch' }, { type: 'header', key: 'purpose', value: 'prefetch' }],
   }],
 };

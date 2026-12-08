@@ -32,7 +32,7 @@ function AdminShell({ children }: { children: ReactNode }) {
     <div className="flex min-h-dvh flex-col md:flex-row">
       <aside className="shrink-0 border-b border-linje bg-panel md:sticky md:top-0 md:h-dvh md:w-[232px] md:border-b-0 md:border-r">
         <div className="flex h-14 items-center gap-2.5 px-4">
-          <img src="/icon.svg" alt="" className="size-7" />
+          <img src="/mark.png" alt="" className="size-7 rounded-md bg-black p-0.5" />
           <span className="rubrik">Adminpanel</span>
         </div>
         <nav aria-label="Adminmeny" className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-col md:pb-0">
