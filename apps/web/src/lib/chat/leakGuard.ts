@@ -3,6 +3,7 @@ import { useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { RACE_KEYS } from '@/lib/race';
+import { guardHashInput, messageCandidates } from '@tm/shared';
 
 /**
  * Läckskydd för platser.
@@ -11,7 +12,8 @@ import { RACE_KEYS } from '@/lib/race';
  * kanaler, grupper och direktmeddelanden stoppas ett meddelande innan det krypteras om det innehåller
  *  - en kartlänk (Google Maps, Apple Kartor, Waze, OpenStreetMap, hitta.se, what3words …),
  *  - koordinater eller en plus-kod,
- *  - namnet eller adressen på en plats som har släppts och som personen själv kan se.
+ *  - namnet eller adressen på en plats i registret. Alla platser skyddas, inte bara den som gäller nu,
+ *    så att ett stoppat meddelande inte avslöjar vilken plats som gäller. Appen får bara hashar.
  *
  * Administratörer och superadmin (de som får släppa platser) är undantagna. De måste kunna dela
  * kartlänkar, koordinater och namn för hand om något system krånglar. Servern avgör det (`exempt`).
@@ -40,27 +42,21 @@ const PLUS_CODE = /\b[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}\b/
 /** what3words: ///ord.ord.ord */
 const W3W = /\/\/\/[\p{L}]+\.[\p{L}]+\.[\p{L}]+/u;
 
-/** Gemener, och allt som inte är bokstäver eller siffror blir ett mellanslag. */
-const norm = (s: string) => ` ${s.toLocaleLowerCase('sv').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+export interface GuardData { exempt: boolean; salt: string; hashes: string[] }
 
-export interface GuardPlace { name: string; address: string; mapsUrl: string }
+async function sha256(text: string) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 /** Vad i texten som avslöjar en plats, eller null. */
-export function findLeak(text: string, places: GuardPlace[]): LeakKind | null {
+export async function findLeak(text: string, guard: Pick<GuardData, 'salt' | 'hashes'>): Promise<LeakKind | null> {
   if (MAP_LINK.test(text) || W3W.test(text)) return 'kartlank';
   if (COORDS.test(text) || DMS.test(text) || PLUS_CODE.test(text)) return 'koordinater';
-  const t = norm(text);
-  const squashed = t.replace(/ /g, '');
-  for (const p of places) {
-    if (text.includes(p.mapsUrl)) return 'kartlank';
-    const name = norm(p.name);
-    // Namnet som eget ord (GKN, Hamnen). Mycket korta namn kontrolleras inte, de ger för många falsklarm.
-    if (name.trim().length >= 3 && t.includes(name)) return 'plats';
-    // Adressen, eller gatan (det som står före första kommatecknet), även ihopskriven.
-    for (const part of [p.address, p.address.split(',')[0] ?? '']) {
-      const a = norm(part);
-      if (a.trim().length >= 5 && (t.includes(a) || squashed.includes(a.replace(/ /g, '')))) return 'plats';
-    }
+  if (!guard.hashes.length) return null;
+  const protectedSet = new Set(guard.hashes);
+  for (const c of messageCandidates(text)) {
+    if (protectedSet.has(await sha256(guardHashInput(guard.salt, c)))) return /[/:]/.test(c) ? 'kartlank' : 'plats';
   }
   return null;
 }
@@ -68,20 +64,20 @@ export function findLeak(text: string, places: GuardPlace[]): LeakKind | null {
 export const LEAK_TEXT: Record<LeakKind, string> = {
   kartlank: 'Meddelandet innehåller en kartlänk.',
   koordinater: 'Meddelandet innehåller koordinater.',
-  plats: 'Meddelandet nämner en plats som har släppts.',
+  plats: 'Meddelandet nämner en plats.',
 };
 
 /** Kontrollen för en kanal, grupp eller ett samtal. Null där platser får delas (infokanalerna). */
 export function useLeakGuard(where: LeakWhere | null) {
   const { data } = useQuery({
     queryKey: RACE_KEYS.guard,
-    queryFn: () => api<{ exempt: boolean; places: GuardPlace[] }>('/race/guard'),
+    queryFn: () => api<GuardData>('/race/guard'),
     enabled: where !== null,
     refetchInterval: 60_000,
   });
-  return useCallback((text: string, channelId: string): LeakKind | null => {
+  return useCallback(async (text: string, channelId: string): Promise<LeakKind | null> => {
     if (!where || data?.exempt) return null;
-    const kind = findLeak(text, data?.places ?? []);
+    const kind = await findLeak(text, data ?? { salt: '', hashes: [] });
     if (kind) void api('/race/leak-attempt', { method: 'POST', body: { kind, where, channelId } }).catch(() => {});
     return kind;
   }, [where, data]);

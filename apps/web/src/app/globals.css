@@ -127,13 +127,255 @@ html {
   box-shadow: 0 0 12px 1px color-mix(in srgb, var(--c-natrium) 55%, transparent);
 }
 
+/* ─────────── Rörelse ───────────
+   Korta och lugna rörelser som svarar på det man gör. Det enda som får ta plats är den aktuella
+   platsen. Allt stängs av för den som valt minskad rörelse (se ovan). */
 .dialog-in {
-  animation: dialog-in 160ms ease-out;
+  animation: dialog-in 200ms cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+.dialog-in[data-state='closed'] {
+  animation: dialog-ut 130ms ease-in forwards;
 }
 @keyframes dialog-in {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.99);
+    transform: translateY(10px) scale(0.97);
+  }
+}
+@keyframes dialog-ut {
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+.overlay-in {
+  animation: tona-in 180ms ease-out;
+}
+.overlay-in[data-state='closed'] {
+  animation: tona-ut 130ms ease-in forwards;
+}
+.tona-in {
+  animation: tona-in 260ms ease-out;
+}
+@keyframes tona-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes tona-ut {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Sidbyte */
+.sida-in {
+  animation: sida-in 240ms ease-out;
+}
+@keyframes sida-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+
+/* Knappar trycks ned lite */
+.knapp-tryck:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Nya meddelanden glider upp */
+.meddelande-in {
+  animation: meddelande-in 260ms cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+@keyframes meddelande-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* Olästa-räknaren hoppar till när den ändras */
+.poppa {
+  animation: poppa 320ms cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+@keyframes poppa {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+
+/* Fel och stoppade meddelanden skakar till */
+.skaka {
+  animation: skaka 380ms ease-in-out;
+}
+@keyframes skaka {
+  0%,
+  100% {
+    transform: none;
+  }
+  20%,
+  60% {
+    transform: translateX(-5px);
+  }
+  40%,
+  80% {
+    transform: translateX(5px);
+  }
+}
+
+/* ”skriver …” */
+.skriver-prickar {
+  display: inline-flex;
+  gap: 2px;
+  vertical-align: middle;
+}
+.skriver-prickar i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: prick 1s ease-in-out infinite;
+}
+.skriver-prickar i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.skriver-prickar i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes prick {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+    transform: none;
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+/* Aktiv kanal: linjen tänds */
+.aktiv-kanal::before {
+  animation: linje-in 220ms ease-out;
+}
+@keyframes linje-in {
+  from {
+    transform: scaleY(0.2);
+    opacity: 0;
+  }
+}
+
+/* ─────────── Aktuell plats ───────────
+   Ska synas direkt och inte kunna tas för en infobanderoll. En ny plats tänds som en natriumlampa
+   (flimmer, sedan fullt sken), en ljusstrimma sveper över kortet med jämna mellanrum och
+   live-punkten pulserar. */
+.plats-aktuell {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--c-natrium) 30%, transparent),
+    0 0 28px -6px color-mix(in srgb, var(--c-natrium) 55%, transparent);
+  background-image: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--c-natrium) 14%, transparent), transparent 60%);
+  animation: lampa-tands 1.4s ease-out, sken 3.2s ease-in-out 1.4s infinite;
+}
+.plats-aktuell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, color-mix(in srgb, var(--c-natrium) 22%, transparent) 50%, transparent 65%);
+  transform: translateX(-120%);
+  animation: svep 5s ease-in-out 1.2s infinite;
+}
+.plats-aktuell .plats-namn {
+  animation: namn-in 600ms cubic-bezier(0.2, 0.9, 0.3, 1.2) 250ms both;
+}
+@keyframes lampa-tands {
+  0% {
+    opacity: 0.25;
+    filter: saturate(0.3) brightness(0.6);
+  }
+  12% {
+    opacity: 1;
+  }
+  18% {
+    opacity: 0.4;
+  }
+  30% {
+    opacity: 1;
+    filter: saturate(0.8) brightness(0.9);
+  }
+  38% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 1;
+    filter: none;
+  }
+}
+@keyframes sken {
+  50% {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--c-natrium) 45%, transparent),
+      0 0 40px -4px color-mix(in srgb, var(--c-natrium) 75%, transparent);
+  }
+}
+@keyframes svep {
+  0% {
+    transform: translateX(-120%);
+  }
+  45%,
+  100% {
+    transform: translateX(120%);
+  }
+}
+@keyframes namn-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+    letter-spacing: 0.06em;
+  }
+}
+.livepunkt {
+  position: relative;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--c-natrium);
+  box-shadow: 0 0 8px var(--c-natrium);
+}
+.livepunkt::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--c-natrium);
+  animation: ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+@keyframes ping {
+  to {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+/* Publiken väntar på platsen */
+.plats-vantar .timglas {
+  animation: timglas 2.4s ease-in-out infinite;
+}
+@keyframes timglas {
+  0%,
+  40% {
+    transform: rotate(0);
+  }
+  50%,
+  90% {
+    transform: rotate(180deg);
+  }
+  100% {
+    transform: rotate(360deg);
   }
 }
 

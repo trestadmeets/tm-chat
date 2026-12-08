@@ -8,7 +8,7 @@ export interface RaceLocation { id: string; name: string; mapsUrl: string; addre
 export interface RaceRelease {
   id: string; name: string; mapsUrl: string; address: string; releasedAt: string;
   /** Bara för förare och administratörer. */
-  publicAt?: string; isPublic?: boolean; author?: string;
+  publicAt?: string; isPublic?: boolean; driversOnly?: boolean; author?: string;
   /** I historiken: en senare plats har ersatt den här. */
   superseded?: boolean;
 }

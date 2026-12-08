@@ -1,7 +1,7 @@
 'use client';
 import { useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Archive, ExternalLink, MapPin, Pencil, Plus, RotateCcw, Timer, Users, Zap } from 'lucide-react';
+import { Archive, ExternalLink, Lock, MapPin, Pencil, Plus, RotateCcw, Timer, Users, Zap } from 'lucide-react';
 import { isGoogleMapsUrl, RACE_DELAY_MAX } from '@tm/shared';
 import { api } from '@/lib/api';
 import { RACE_KEYS, useRaceHistory, useRaceLocations, when, type RaceLocation } from '@/lib/race';
@@ -19,15 +19,16 @@ export interface ReleaseTarget { id: string; name: string; infoToPublic: boolean
 export function ReleaseDialog({ location: l, onClose, onEdit, competition }: { location: RaceLocation; onClose: () => void; onEdit: () => void; competition?: ReleaseTarget }) {
   const qc = useQueryClient();
   const [custom, setCustom] = useState('15');
-  const [busy, setBusy] = useState<number | null>(null);
+  /** Minuter till publiken, eller 'forare' för bara förare. */
+  const [busy, setBusy] = useState<number | 'forare' | null>(null);
   const [error, setError] = useState<unknown>(null);
   const customMinutes = Number(custom);
   const customOk = Number.isInteger(customMinutes) && customMinutes >= 1 && customMinutes <= RACE_DELAY_MAX;
 
-  async function release(delayMinutes: number) {
-    setBusy(delayMinutes); setError(null);
+  async function release(delayMinutes: number, driversOnly = false) {
+    setBusy(driversOnly ? 'forare' : delayMinutes); setError(null);
     try {
-      await api('/race/releases', { method: 'POST', body: { locationId: l.id, delayMinutes, ...(competition ? { competitionId: competition.id } : {}) } });
+      await api('/race/releases', { method: 'POST', body: { locationId: l.id, delayMinutes, ...(competition ? { competitionId: competition.id } : {}), ...(driversOnly ? { driversOnly: true } : {}) } });
       await qc.invalidateQueries({ queryKey: ['race'] });
       onClose();
     } catch (e) { setError(e); } finally { setBusy(null); }
@@ -52,6 +53,12 @@ export function ReleaseDialog({ location: l, onClose, onEdit, competition }: { l
           <Button variant="primar" className="h-11 justify-start" busy={busy === 0} disabled={busy !== null} onClick={() => void release(0)}>
             <Zap size={17} />{competition ? (competition.infoToPublic ? 'Släpp för deltagare och publik direkt' : 'Släpp i tävlingskanalen') : 'Släpp för förare och publik direkt'}
           </Button>
+          {competition ? null : (
+            <Button variant="sekundar" className="h-11 justify-start" busy={busy === 'forare'} disabled={busy !== null} onClick={() => void release(0, true)}>
+              <Lock size={16} />Släpp för enbart förare
+              <span className="ml-auto text-xs font-normal text-dampad">Publiken får den aldrig</span>
+            </Button>
+          )}
           {competition && !competition.infoToPublic ? null : <>
           <p className="mt-2 text-sm font-medium text-dampad">Förare först, publiken efter</p>
           <div className="grid grid-cols-2 gap-2">
@@ -155,7 +162,8 @@ export function History({ competition }: { competition?: string }) {
             <span className="font-semibold">{r.name}</span>
             <span className="text-sm text-svag">av {r.author}</span>
             <span className="ml-auto flex items-center gap-2 text-sm">
-              {r.superseded ? <span className="text-svag">Ersatt av en ny plats</span> : r.isPublic ? <span className="text-natrium">Gäller nu. Publiken ser den.</span> : (
+              {r.driversOnly ? <span className="inline-flex items-center gap-1 rounded-full border border-linje px-2 py-0.5 text-xs text-dampad"><Lock size={12} aria-hidden />Enbart förare</span> : null}
+              {r.superseded ? <span className="text-svag">Ersatt av en ny plats</span> : r.driversOnly ? <span className="text-natrium">Gäller nu. Bara förarna ser den.</span> : r.isPublic ? <span className="text-natrium">Gäller nu. Publiken ser den.</span> : (
                 <>
                   <span className="text-natrium">Publiken får den {when(r.publicAt!)}</span>
                   <Button size="sm" variant="sekundar" onClick={() => void now(r.id)}>Släpp till publiken nu</Button>

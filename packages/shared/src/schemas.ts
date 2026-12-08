@@ -335,7 +335,9 @@ export const raceReleaseBody = z.object({
   delayMinutes: z.number().int().min(0).max(RACE_DELAY_MAX, `Högst ${RACE_DELAY_MAX} minuter`),
   /** Utskick från en tävling: visas bara i tävlingens infokanal. */
   competitionId: z.string().uuid().optional(),
-}).strict();
+  /** Bara Förarlista. Publiken får aldrig se platsen. Inte från en tävling. */
+  driversOnly: z.boolean().optional(),
+}).strict().refine((b) => !(b.driversOnly && b.competitionId), { message: 'En tävlings plats kan inte släppas för bara förare', path: ['driversOnly'] });
 export const raceListQuery = z.union([
   z.object({ list: z.enum(['forare', 'kvall', 'sasong']) }).strict(),
   z.object({ competition: z.string().uuid() }).strict(),

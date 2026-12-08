@@ -125,9 +125,16 @@ Varje tävling har en egen kanal under **TÄVLINGAR** i chatten, med samma namn 
 - [ ] Ett svagt mönster med ditt alias och dagens datum syns över allt.
 - [ ] Det du själv skriver i fälten går att markera, kopiera och klistra in som vanligt.
 
+### Aktuell plats och enbart förare
+
+- [ ] `chef`: släpp GKN för förare och publik direkt. I Förarlista (`erik`) och Kvällslista (`kalle`) visas den överst som **AKTUELL PLATS** med en pulserande punkt och ett sken.
+- [ ] `chef`: släpp Hamnen med **Släpp för enbart förare**. `erik` ser Hamnen med texten *Enbart förare*. `kalle` ser fortfarande GKN, ingen nedräkning och får ingen notis.
+- [ ] I race hubbens historik står *Enbart förare* och det finns ingen knapp för att släppa den till publiken.
+
 ### Läckskydd för platser
 
-- [ ] Släpp en plats (t.ex. GKN). Som `erik`, skriv "Vi kör på GKN ikväll" i Fordonsfrågor. Meddelandet skickas inte, texten ligger kvar och en röd ruta förklarar varför.
+- [ ] Som `erik`, skriv "Vi kör på GKN ikväll" i Fordonsfrågor. Meddelandet skickas inte, texten ligger kvar och en röd ruta förklarar varför. Det gäller alla platser i race hubben, även de som inte är släppta.
+- [ ] Samma sak som `johan` (bara BAS, ser ingen plats) och med "g k n", "Hamnen" och "kajgatan 4".
 - [ ] Samma sak med adressen ("Exempelvägen 1"), en kartlänk (Google Maps, Apple Kartor, Waze …) och koordinater ("57.7089, 11.9746").
 - [ ] Samma sak i ett direktmeddelande och i en grupp.
 - [ ] Vanliga meddelanden går fram som vanligt.
