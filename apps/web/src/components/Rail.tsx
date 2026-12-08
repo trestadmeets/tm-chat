@@ -23,7 +23,7 @@ export function Rail() {
   );
   return (
     <nav aria-label="Huvudmeny" className="flex w-[68px] shrink-0 flex-col items-center gap-2 border-r border-linje bg-asfalt py-3">
-      <img src="/icon.svg" alt="Trestad Meets" className="mb-2 size-10" />
+      <img src="/mark.png" alt="Trestad Meets" className="mb-2 size-10 rounded-lg bg-black p-1" />
       {item('/', 'Chatt', <MessagesSquare size={21} />, path === '/' || path.startsWith('/kanal'))}
       {can('competition.view') ? item('/tavlingar', 'Tävlingar', <Trophy size={21} />, path.startsWith('/tavlingar')) : null}
       {can('evening.view') || can('season.view')
