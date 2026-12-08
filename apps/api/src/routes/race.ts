@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { leakAttemptBody, raceHistoryQuery, raceListQuery, raceLocationBody, raceReleaseBody } from '@tm/shared';
+import { createHash, randomBytes } from 'node:crypto';
+import { guardHashInput, leakAttemptBody, placeVariants, raceHistoryQuery, raceListQuery, raceLocationBody, raceReleaseBody } from '@tm/shared';
 import { parse } from '../validate';
 import { withTx, type Tx } from '../db';
 import { forbidden, HttpError, notFound } from '../errors';
@@ -20,13 +21,13 @@ declare module 'fastify' {
 }
 
 interface LocationRow { id: string; nameEnc: Buffer; mapsUrlEnc: Buffer; addressEnc: Buffer; updatedAt: Date; archivedAt: Date | null }
-interface ReleaseRow { id: string; nameEnc: Buffer; mapsUrlEnc: Buffer; addressEnc: Buffer; createdAt: Date; publicAt: Date; author: string; competitionId: string | null }
+interface ReleaseRow { id: string; nameEnc: Buffer; mapsUrlEnc: Buffer; addressEnc: Buffer; createdAt: Date; publicAt: Date; author: string; competitionId: string | null; driversOnly: boolean }
 
 /**
  * Race hub: förvalda platser som en administratör släpper med ett klick.
  *
  * Förarlista får platsen direkt. Kvällslista och Säsongslista får den direkt eller efter en
- * fördröjning. En ny plats ersätter den förra. Servern avgör vem som får se vad och när – publiken
+ * fördröjning, eller aldrig om administratören släpper den för bara förare. En ny plats ersätter den förra. Servern avgör vem som får se vad och när – publiken
  * ser bara att en ny plats är på väg och när, aldrig platsen innan den är släppt till dem.
  * Platserna är krypterade i vila och hamnar aldrig i revisionsloggen.
  *
@@ -58,7 +59,7 @@ export default async function raceRoutes(app: FastifyInstance) {
     id: r.id, name: cipher.decrypt(r.nameEnc), mapsUrl: cipher.decrypt(r.mapsUrlEnc), address: cipher.decrypt(r.addressEnc),
     releasedAt: r.createdAt,
     // Bara förare och administratörer ser när publiken får platsen.
-    ...(staff ? { publicAt: r.publicAt, isPublic: r.publicAt.getTime() <= Date.now(), author: r.author } : {}),
+    ...(staff ? { publicAt: r.publicAt, isPublic: !r.driversOnly && r.publicAt.getTime() <= Date.now(), driversOnly: r.driversOnly, author: r.author } : {}),
   });
 
   // ─────────── Förvalda platser (bara administratörer) ───────────
@@ -118,23 +119,28 @@ export default async function raceRoutes(app: FastifyInstance) {
         SELECT id, name_enc, maps_url_enc, address_enc, updated_at, archived_at FROM race_locations WHERE id = ${b.locationId} FOR SHARE`;
       if (!loc) throw notFound('Platsen finns inte.');
       if (loc.archivedAt) throw new HttpError(409, 'arkiverad', 'Platsen är arkiverad. Återställ den först.');
+      const driversOnly = b.driversOnly === true;
+      const delay = driversOnly ? 0 : b.delayMinutes;
       const [r] = await tx<{ id: string }[]>`
-        INSERT INTO race_releases (location_id, name_enc, maps_url_enc, address_enc, created_by, public_at, competition_id)
-        VALUES (${loc.id}, ${loc.nameEnc}, ${loc.mapsUrlEnc}, ${loc.addressEnc}, ${actor}, now() + make_interval(mins => ${b.delayMinutes}), ${b.competitionId ?? null})
+        INSERT INTO race_releases (location_id, name_enc, maps_url_enc, address_enc, created_by, public_at, competition_id, drivers_only)
+        VALUES (${loc.id}, ${loc.nameEnc}, ${loc.mapsUrlEnc}, ${loc.addressEnc}, ${actor}, now() + make_interval(mins => ${delay}), ${b.competitionId ?? null}, ${driversOnly})
         RETURNING id`;
       // Bara vilken plats och fördröjningen loggas, aldrig adressen.
-      await audit(tx, { actorId: actor, action: 'race.slappt', targetType: 'race_plats', targetId: loc.id, after: { utskick: r!.id, fordrojningMinuter: b.delayMinutes, ...(b.competitionId ? { tavling: b.competitionId } : {}) }, ip: req.ipSealed });
+      await audit(tx, { actorId: actor, action: 'race.slappt', targetType: 'race_plats', targetId: loc.id, after: { utskick: r!.id, ...(driversOnly ? { baraForare: true } : { fordrojningMinuter: delay }), ...(b.competitionId ? { tavling: b.competitionId } : {}) }, ip: req.ipSealed });
       return r!.id;
     });
     await changedAll();
     await pushInsiders(id, b.competitionId ?? null);
-    if (b.delayMinutes === 0) await notifyDue();
+    if (b.delayMinutes === 0 || b.driversOnly) await notifyDue();
     return reply.status(201).send({ id });
   });
 
   app.post<{ Params: { id: string } }>('/releases/:id/release-now', { config: { access: { permission: 'race.manage' } } }, async (req) => {
     const id = uuidParam(req.params.id);
     await asActor(req, async (tx, actor) => {
+      const [cur] = await tx<{ driversOnly: boolean }[]>`SELECT drivers_only FROM race_releases WHERE id = ${id}`;
+      if (!cur) throw notFound('Utskicket finns inte.');
+      if (cur.driversOnly) throw new HttpError(409, 'bara_forare', 'Platsen släpptes för bara förare. Publiken får den aldrig.');
       const r = await tx<{ locationId: string }[]>`
         UPDATE race_releases SET public_at = least(public_at, now()) WHERE id = ${id} RETURNING location_id`;
       if (!r.length) throw notFound('Utskicket finns inte.');
@@ -151,12 +157,13 @@ export default async function raceRoutes(app: FastifyInstance) {
   // som inte längre gäller.
   type Scope = { list: InfoList } | { competition: string };
   const latestSelect = (scope: Scope) => sql<ReleaseRow[]>`
-    SELECT r.id, r.name_enc, r.maps_url_enc, r.address_enc, r.created_at, r.public_at, r.competition_id, p.display_name AS author
+    SELECT r.id, r.name_enc, r.maps_url_enc, r.address_enc, r.created_at, r.public_at, r.competition_id, r.drivers_only, p.display_name AS author
     FROM race_releases r JOIN user_profiles p ON p.user_id = r.created_by
     WHERE r.created_at > now() - make_interval(hours => ${VISIBLE_HOURS})
       AND ${'competition' in scope ? sql`r.competition_id = ${scope.competition}`
         : scope.list === 'forare' ? sql`r.competition_id IS NULL`
-        : sql`(r.competition_id IS NULL OR EXISTS (
+        // Publiken ser aldrig ett utskick för bara förare, inte ens att det finns.
+        : sql`NOT r.drivers_only AND (r.competition_id IS NULL OR EXISTS (
             SELECT 1 FROM competitions t WHERE t.id = r.competition_id AND t.status <> 'avslutad' AND t.info_to_public))`}
     ORDER BY r.created_at DESC LIMIT 1`;
 
@@ -196,25 +203,29 @@ export default async function raceRoutes(app: FastifyInstance) {
   });
 
   /**
-   * Läckskyddet: platserna som gäller just nu och som personen själv kan se. Appen stoppar ett
-   * meddelande som innehåller någon av dem i en allmän kanal, en grupp eller ett direktmeddelande.
-   * Personen får aldrig veta något hen inte redan ser.
+   * Läckskyddet. Appen stoppar ett meddelande i en allmän kanal, en grupp eller ett direktmeddelande
+   * som nämner en plats.
+   *
+   * Alla platser i registret skyddas (utom arkiverade), plus de som släppts de senaste 24 timmarna,
+   * för alla utom administratörerna. Inte bara den som gäller nu, och inte bara för dem som ser den:
+   * annars skulle ett stoppat meddelande avslöja vilken plats som gäller. Appen får bara hashar med ett
+   * nytt salt varje gång, aldrig namnen.
    */
   app.get('/guard', { config: { access: 'verified' } }, async (req) => {
-    const { session } = requireAuth(req);
-    const staff = isStaff(req);
     // Administratörerna släpper platserna själva och måste kunna dela dem för hand om något krånglar.
-    if (staff) return { exempt: true, places: [] };
-    const comps = await sql<{ id: string }[]>`
-      SELECT DISTINCT r.competition_id AS id FROM race_releases r
-      WHERE r.competition_id IS NOT NULL AND r.created_at > now() - make_interval(hours => ${VISIBLE_HOURS})`;
-    const scopes: Scope[] = [...LISTS.map((list) => ({ list })), ...comps.map((c) => ({ competition: c.id }))];
-    const places = new Map<string, { name: string; address: string; mapsUrl: string }>();
-    for (const scope of scopes) {
-      const v = await viewFor(session.userId, staff, scope);
-      if (v?.current) places.set(v.current.id, { name: v.current.name, address: v.current.address, mapsUrl: v.current.mapsUrl });
+    if (isStaff(req)) return { exempt: true, salt: '', hashes: [] as string[] };
+    const rows = await sql<{ nameEnc: Buffer; addressEnc: Buffer; mapsUrlEnc: Buffer }[]>`
+      SELECT name_enc, address_enc, maps_url_enc FROM race_locations WHERE archived_at IS NULL
+      UNION ALL
+      SELECT name_enc, address_enc, maps_url_enc FROM race_releases WHERE created_at > now() - make_interval(hours => ${VISIBLE_HOURS})`;
+    const salt = randomBytes(16).toString('base64url');
+    const hashes = new Set<string>();
+    for (const r of rows) {
+      const p = { name: cipher.decrypt(r.nameEnc), address: cipher.decrypt(r.addressEnc), mapsUrl: cipher.decrypt(r.mapsUrlEnc) };
+      for (const v of placeVariants(p)) hashes.add(createHash('sha256').update(guardHashInput(salt, v)).digest('hex'));
     }
-    return { exempt: false, places: [...places.values()] };
+    // Ordningen avslöjar inget om vilken plats som är vilken.
+    return { exempt: false, salt, hashes: [...hashes].sort() };
   });
 
   /** Ett stoppat läckförsök loggas, utan texten, så att administratörerna ser vem som försökte. */
@@ -232,7 +243,7 @@ export default async function raceRoutes(app: FastifyInstance) {
   app.get('/history', { config: { access: { permission: 'race.manage' } } }, async (req) => {
     const q = parse(raceHistoryQuery, req.query);
     const rows = await sql<ReleaseRow[]>`
-      SELECT r.id, r.name_enc, r.maps_url_enc, r.address_enc, r.created_at, r.public_at, r.competition_id, p.display_name AS author
+      SELECT r.id, r.name_enc, r.maps_url_enc, r.address_enc, r.created_at, r.public_at, r.competition_id, r.drivers_only, p.display_name AS author
       FROM race_releases r JOIN user_profiles p ON p.user_id = r.created_by
       WHERE ${q.competition ? sql`r.competition_id = ${q.competition}` : sql`r.competition_id IS NULL`}
       ORDER BY r.created_at DESC LIMIT 30`;
@@ -296,8 +307,9 @@ export default async function raceRoutes(app: FastifyInstance) {
     try {
       // En plats som redan ersatts av en nyare, eller som är för gammal, ger ingen notis.
       const [cur] = await sql<{ ok: boolean }[]>`
-        SELECT r.created_at > now() - make_interval(hours => ${VISIBLE_HOURS}) AND NOT EXISTS (
-          SELECT 1 FROM race_releases n WHERE n.competition_id IS NOT DISTINCT FROM r.competition_id AND n.created_at > r.created_at) AS ok
+        SELECT NOT r.drivers_only AND r.created_at > now() - make_interval(hours => ${VISIBLE_HOURS}) AND NOT EXISTS (
+          SELECT 1 FROM race_releases n WHERE n.competition_id IS NOT DISTINCT FROM r.competition_id AND NOT n.drivers_only
+            AND n.created_at > r.created_at) AS ok
         FROM race_releases r WHERE r.id = ${releaseId}`;
       if (!cur?.ok) return;
       const inside = await insiders(competitionId);

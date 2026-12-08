@@ -184,6 +184,7 @@ export function RoomView({ room, channelId, canWrite, canModerate, emptyText, se
         ) : null}
       </div>
       <p className="h-5 px-5 text-xs text-dampad" aria-live="polite">
+        {typing.length ? <span className="skriver-prickar mr-1.5" aria-hidden><i /><i /><i /></span> : null}
         {typing.length === 1 ? `${typing[0]} skriver …` : typing.length > 1 ? `${typing.slice(0, 2).join(' och ')}${typing.length > 2 ? ' med flera' : ''} skriver …` : ''}
       </p>
       {identity.userIds.length ? (
@@ -243,13 +244,15 @@ function MessageRow({ m, grouped, me, name, replied, canWrite, canRemove, client
   onReply: () => void; onEdit: () => void; onRemove: () => void; onReact: (key: string) => void;
 }) {
   const [picker, setPicker] = useState(false);
+  // Bara meddelanden som kommer medan man tittar glider in, inte hela historiken.
+  const [fresh] = useState(() => Date.now() - m.ts < 15_000);
   const unverified = useUnverifiedSender(client, m);
   const mine = m.sender === me;
   // Pingar kontrolleras här: @alla och roller räknas bara om servern intygar att avsändaren får pinga dem.
   const mentionsMe = m.state === 'ok' && !mine && pingsMe(m.event.getContent(), m.sender, ping);
   const shown = ping.canPingAll(m.sender) ? [...names, ...groupLabels] : names;
   return (
-    <div data-event-id={m.id} className={cx('group relative flex gap-3 rounded-md px-2 py-0.5 transition-colors hover:bg-panel focus-within:bg-panel', grouped ? '' : 'mt-2 pt-1.5', mentionsMe && 'bg-natrium/8 hover:bg-natrium/12', flash && 'bg-natrium/20')}>
+    <div data-event-id={m.id} className={cx(fresh && 'meddelande-in', 'group relative flex gap-3 rounded-md px-2 py-0.5 transition-colors hover:bg-panel focus-within:bg-panel', grouped ? '' : 'mt-2 pt-1.5', mentionsMe && 'bg-natrium/8 hover:bg-natrium/12', flash && 'bg-natrium/20')}>
       <div className="w-8 shrink-0">{grouped ? <span className="invisible block pt-0.5 text-[0.68rem] text-svag group-hover:visible">{time(m.ts)}</span> : <Avatar name={name(m.sender)} />}</div>
       <div className="min-w-0 flex-1">
         {!grouped ? (
@@ -409,6 +412,10 @@ function Composer({ client, room, name, people, mayPingGroups, pollChannelId, re
   }
   async function sendFile() {
     if (!pending) return;
+    // Filnamnet syns för mottagaren, så det får inte heller nämna en plats.
+    const found = await checkLeak(pending.name.replace(/\.[a-z0-9]{1,5}$/i, ''), channelId);
+    if (found) { setLeak(found); return; }
+    setLeak(null);
     setFileError(null); setProgress(0);
     try {
       await sendAttachment(client, room.roomId, pending, setProgress, replyTo?.id ?? null);
@@ -461,11 +468,14 @@ function Composer({ client, room, name, people, mayPingGroups, pollChannelId, re
     }
   }
 
+  const checking = useRef(false);
   async function send() {
     const body = text.trim();
-    if (!body) return;
+    if (!body || checking.current) return;
     // Platser delas bara i infokanalerna. Meddelandet stannar i rutan så att det kan skrivas om.
-    const found = checkLeak(body, channelId);
+    checking.current = true;
+    let found: LeakKind | null;
+    try { found = await checkLeak(body, channelId); } finally { checking.current = false; }
     if (found) { setLeak(found); return; }
     setLeak(null);
     setText('');
@@ -513,7 +523,7 @@ function Composer({ client, room, name, people, mayPingGroups, pollChannelId, re
       ) : null}
       {fileError ? <div className="mb-2"><ErrorBox error={fileError} /></div> : null}
       {leak ? (
-        <div role="alert" data-testid="platslacka" className="mb-2 flex items-start gap-2 rounded-md border border-brom/60 bg-brom/10 px-3 py-2 text-sm">
+        <div role="alert" data-testid="platslacka" className="skaka mb-2 flex items-start gap-2 rounded-md border border-brom/60 bg-brom/10 px-3 py-2 text-sm">
           <ShieldAlert size={16} className="mt-0.5 shrink-0 text-brom" aria-hidden />
           <p className="flex-1">
             <strong>Skickades inte.</strong> {LEAK_TEXT[leak]} Platser delas bara i Förarlista, Kvällslista, Säsongslista och tävlingarnas kanaler.

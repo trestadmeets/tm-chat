@@ -264,8 +264,8 @@ async function join(page, carMake, carModel, regPlate) {
   await erik.goto(`${BASE}/kanal/${fordon}`);
   await erik.waitForSelector('textarea#meddelande', { timeout: 60000 });
   for (const [text, why] of [
-    ['Vi kör på GKN ikväll', 'Meddelandet nämner en plats som har släppts.'],
-    ['Adressen är exempelvägen 1', 'Meddelandet nämner en plats som har släppts.'],
+    ['Vi kör på GKN ikväll', 'Meddelandet nämner en plats.'],
+    ['Adressen är exempelvägen 1', 'Meddelandet nämner en plats.'],
     ['kolla https://maps.app.goo.gl/annan123', 'Meddelandet innehåller en kartlänk.'],
     ['vi ses på 57.7089, 11.9746', 'Meddelandet innehåller koordinater.'],
   ]) {

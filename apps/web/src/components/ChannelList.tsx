@@ -57,7 +57,7 @@ export function ChannelList({ onNavigate }: { onNavigate?: () => void }) {
                       href={`/kanal/${ch.id}`}
                       onClick={onNavigate}
                       aria-current={active ? 'page' : undefined}
-                      className={cx('flex h-8 items-center gap-2 rounded-md px-2 text-[0.95rem]', active ? 'aktiv-kanal' : 'text-dampad hover:bg-upphojd/60 hover:text-text')}
+                      className={cx('flex h-8 items-center gap-2 rounded-md px-2 text-[0.95rem] transition-[background,color,transform] duration-150', active ? 'aktiv-kanal' : 'text-dampad hover:translate-x-0.5 hover:bg-upphojd/60 hover:text-text')}
                     >
                       <Hash size={16} className="shrink-0 opacity-70" aria-hidden />
                       <span className="truncate">{ch.name}</span>
@@ -91,8 +91,8 @@ function UnreadBadge({ roomId, active }: { roomId: string | null; active: boolea
   const { count, highlight } = useUnread(roomId);
   if (active || count === 0) return null;
   return (
-    <span
-      className={cx('ml-auto min-w-5 rounded-full px-1.5 text-center text-xs font-semibold leading-5', highlight ? 'bg-natrium text-natrium-text' : 'bg-upphojd text-text')}
+    <span key={count > 99 ? 100 : count}
+      className={cx('poppa ml-auto min-w-5 rounded-full px-1.5 text-center text-xs font-semibold leading-5', highlight ? 'bg-natrium text-natrium-text' : 'bg-upphojd text-text')}
       aria-label={`${count} olästa${highlight ? ', du har nämnts' : ''}`}
     >
       {count > 99 ? '99+' : count}

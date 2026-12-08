@@ -127,6 +127,32 @@ async function freshCode(page, secret) {
   await johan.screenshot({ path: S + '04-publik.png' });
   log('Admin släpper till publiken nu, Johan ser platsen live: OK');
 
+  // ── Aktuell plats syns tydligt ──
+  await driverPanel.getByTestId('aktuell-plats').getByText('AKTUELL PLATS').waitFor();
+  await publicPanel.getByTestId('aktuell-plats').getByText('AKTUELL PLATS').waitFor();
+  log('Platsen visas som AKTUELL PLATS för förare och publik: OK');
+
+  // ── Enbart förare: publiken ser den aldrig ──
+  const secret = `Lagret ${String(t).slice(-4)}`;
+  await admin.goto(`${BASE}/admin/racehub`);
+  await admin.getByRole('button', { name: 'Ny plats' }).click();
+  await admin.getByLabel('Namn').fill(secret);
+  await admin.getByLabel('Google Maps-länk').fill(`https://maps.app.goo.gl/lagret${t}`);
+  await admin.getByLabel('Adress').fill(`Lagergatan ${t % 100}, Trestad`);
+  await admin.getByRole('button', { name: 'Lägg till plats' }).click();
+  await admin.getByRole('list', { name: 'Platser' }).getByRole('button', { name: new RegExp(secret) }).click();
+  await admin.getByRole('dialog').getByRole('button', { name: /Släpp för enbart förare/ }).click();
+  await admin.getByRole('dialog').waitFor({ state: 'detached' });
+  await admin.getByText('Gäller nu. Bara förarna ser den.').waitFor();
+  await driverPanel.getByText(secret).waitFor({ timeout: 20000 });
+  await driverPanel.getByText('Enbart förare. Publiken får den aldrig.').waitFor();
+  await johan.waitForTimeout(3000);
+  if (await publicPanel.getByText(secret).count()) fail('Publiken ser en plats för enbart förare');
+  if (await publicPanel.getByText(/Platsutskick kommer/).count()) fail('Publiken ser att en plats för enbart förare är på väg');
+  await publicPanel.getByText(address).waitFor();
+  await erik.screenshot({ path: S + '04b-enbart-forare.png' });
+  log('Enbart förare: förarna ser platsen, publiken ser varken den eller att den finns: OK');
+
   // ── Wipe av Kvällslista: tre steg och en ny kod ──
   await admin.goto(`${BASE}/admin/kanaler`);
   await admin.getByRole('button', { name: 'Wipe Kvällslista' }).click();

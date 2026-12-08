@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { ExternalLink, Hourglass, MapPin } from 'lucide-react';
+import { ExternalLink, Hourglass, Lock, MapPin, Navigation } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { RACE_KEYS, useRaceReleases, when, type InfoList, type RaceRelease, type RaceScope } from '@/lib/race';
 
@@ -21,7 +21,7 @@ export function RacePanel({ scope }: { scope: RaceScope }) {
   return (
     <section aria-label="Var racet är" className="shrink-0 border-b border-linje bg-panel px-5 py-3">
       {data.upcoming ? <Upcoming scope={scope} publicAt={data.upcoming.publicAt} />
-        : data.current ? <ReleaseCard r={data.current} />
+        : data.current ? <ReleaseCard key={data.current.id} r={data.current} />
         : <p className="flex items-center gap-2 text-sm text-dampad"><MapPin size={15} aria-hidden />{empty}</p>}
     </section>
   );
@@ -44,8 +44,8 @@ function Upcoming({ scope, publicAt }: { scope: RaceScope; publicAt: string }) {
   const min = Math.floor(left / 60000);
   const sec = Math.floor((left % 60000) / 1000);
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-natrium/50 bg-asfalt px-3.5 py-3">
-      <Hourglass size={20} className="shrink-0 text-natrium" aria-hidden />
+    <div className="plats-vantar flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-dashed border-natrium/60 bg-asfalt px-3.5 py-3">
+      <Hourglass size={20} className="timglas shrink-0 text-natrium" aria-hidden />
       <div className="min-w-0 flex-1">
         <p className="font-semibold">Platsutskick kommer {left > 0 ? `om ${left > 60000 ? `${Math.ceil(left / 60000)} min` : `${sec || 60} s`}` : 'nu'}</p>
         <p className="text-sm text-dampad">Förarna har fått platsen. Du får den här {when(publicAt)}.</p>
@@ -55,20 +55,32 @@ function Upcoming({ scope, publicAt }: { scope: RaceScope; publicAt: string }) {
   );
 }
 
+/**
+ * Den plats som gäller. Ska inte gå att ta för en vanlig infobanderoll: en tydlig etikett, en
+ * pulserande ”live”-punkt och ett sken som sveper över kortet. En ny plats tänds som en gatlykta.
+ */
 export function ReleaseCard({ r }: { r: RaceRelease }) {
   return (
-    <article className="rounded-md border border-natrium/50 bg-asfalt px-3.5 py-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 className="flex items-center gap-1.5 font-semibold"><MapPin size={16} className="text-natrium" aria-hidden />{r.name}</h2>
+    <article className="plats-aktuell rounded-lg border-2 border-natrium bg-asfalt px-4 py-3.5" data-testid="aktuell-plats"
+      aria-labelledby={`plats-${r.id}`}>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <p className="flex items-center gap-2 text-[0.8rem] font-bold tracking-[0.14em] text-natrium">
+          <span className="livepunkt" aria-hidden />AKTUELL PLATS
+        </p>
         <p className="text-xs text-svag">Släppt {when(r.releasedAt)}{r.author ? ` av ${r.author}` : ''}</p>
       </div>
-      <p className="mt-1 select-all">{r.address}</p>
-      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+      <h2 id={`plats-${r.id}`} className="rubrik plats-namn mt-1.5 flex items-center gap-2 text-[1.9rem] leading-none">
+        <MapPin size={24} className="shrink-0 text-natrium" aria-hidden />{r.name}
+      </h2>
+      <p className="mt-2">{r.address}</p>
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         <a href={r.mapsUrl} target="_blank" rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-natrium underline-offset-2 hover:underline">
-          Öppna i Google Maps<ExternalLink size={13} aria-hidden />
+          className="knapp-tryck inline-flex h-9 items-center gap-1.5 rounded-md bg-natrium px-3.5 text-sm font-semibold text-natrium-text hover:brightness-110">
+          <Navigation size={15} aria-hidden />Öppna i Google Maps<ExternalLink size={13} aria-hidden />
         </a>
-        {r.publicAt ? (
+        {r.driversOnly ? (
+          <span className="inline-flex items-center gap-1 text-xs text-dampad"><Lock size={12} aria-hidden />Enbart förare. Publiken får den aldrig.</span>
+        ) : r.publicAt ? (
           <span className="text-xs text-svag">{r.isPublic ? 'Publiken ser den.' : `Publiken får den ${when(r.publicAt)}.`}</span>
         ) : null}
       </div>

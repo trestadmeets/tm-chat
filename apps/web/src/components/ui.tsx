@@ -24,7 +24,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLBut
         ref={ref}
         disabled={disabled || busy}
         className={cx(
-          'inline-flex items-center justify-center gap-2 rounded-md transition-[background,filter,color] duration-150 disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap',
+          'knapp-tryck inline-flex items-center justify-center gap-2 rounded-md transition-[background,filter,color,transform] duration-150 disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap',
           size === 'md' ? 'h-9 px-3.5 text-[0.93rem]' : 'h-7 px-2.5 text-sm',
           variants[variant], className,
         )}
@@ -65,7 +65,7 @@ export function Field({ label, hint, error, children }: { label: string; hint?: 
 export function ErrorBox({ error }: { error: unknown }) {
   if (!error) return null;
   const msg = error instanceof Error ? error.message : String(error);
-  return <p role="alert" className="rounded-md border border-brom/30 bg-brom/10 px-3 py-2 text-sm text-brom">{msg}</p>;
+  return <p role="alert" key={msg} className="skaka rounded-md border border-brom/30 bg-brom/10 px-3 py-2 text-sm text-brom">{msg}</p>;
 }
 
 export function Avatar({ name, size = 32 }: { name: string; size?: number }) {
@@ -135,7 +135,7 @@ export function Dialog({ open, onOpenChange, title, description, children }: {
   return (
     <RDialog.Root open={open} onOpenChange={onOpenChange}>
       <RDialog.Portal>
-        <RDialog.Overlay className="fixed inset-0 z-40 bg-black/60" />
+        <RDialog.Overlay className="overlay-in fixed inset-0 z-40 bg-black/60" />
         <RDialog.Content className="dialog-in fixed left-1/2 top-[12vh] z-50 max-h-[84vh] w-[min(94vw,30rem)] overflow-y-auto overscroll-contain -translate-x-1/2 rounded-lg border border-linje bg-panel p-5 shadow-2xl">
           <div className="mb-4 flex items-start justify-between gap-4">
             <div>
@@ -164,5 +164,5 @@ export function PageHeader({ title, description, actions }: { title: string; des
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <div className="rounded-lg border border-dashed border-linje px-5 py-10 text-center text-dampad">{children}</div>;
+  return <div className="tona-in rounded-lg border border-dashed border-linje px-5 py-10 text-center text-dampad">{children}</div>;
 }

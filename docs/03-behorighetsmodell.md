@@ -200,13 +200,17 @@ Platser ska bara delas i Förarlista, Kvällslista, Säsongslista och tävlingar
 
 - en kartlänk (Google Maps, Apple Kartor, Waze, OpenStreetMap, Bing, HERE, hitta.se, Eniro, what3words, `geo:`),
 - koordinater (decimalgrader med minst tre decimaler, grader/minuter) eller en plus-kod,
-- namnet, adressen eller gatan för en plats som har släppts de senaste 24 timmarna och som personen själv kan se (`GET /race/guard`).
+- namnet, adressen, gatan eller kartlänken för **någon av platserna i race hubbens register** (utom arkiverade), eller en plats som släppts de senaste 24 timmarna. Även ihopskrivet eller med mellanrum ("G K N", "g.k.n").
+
+Skyddet gäller alla platser och alla personer, inte bara den plats som gäller nu och inte bara de som ser den. Annars skulle den som inte ser platsen kunna skriva den fritt, och ett stoppat meddelande skulle avslöja vilken plats som gäller.
+
+Appen får aldrig platsernas namn. `GET /race/guard` svarar med SHA-256-hashar av varianterna (namn, adress, gata, med och utan mellanslag, kartlänk) och ett salt som är nytt för varje anrop. Appen hashar varje ordföljd på 1–8 ord i meddelandet på samma sätt och jämför. Uppdelningen finns på ett ställe (`packages/shared/src/placeGuard.ts`) och används av både server och app. Filnamnet på en bilaga kontrolleras också.
 
 **Administratörer och superadmin är undantagna** (de har `race.manage`). De måste kunna skicka kartlänkar, koordinater och namn för hand om ett system krånglar. Servern avgör undantaget (`GET /race/guard` svarar `exempt`).
 
 Texten ligger kvar i rutan och personen får veta varför. Varje stoppat försök loggas i revisionsloggen som `plats.lackforsok` med typ (kartlänk, koordinater, plats) och var (kanal, grupp, DM), aldrig med texten. API:t tar inte emot någon text i loggningen.
 
-**Begränsningar.** Meddelandena är krypterade hela vägen, så servern kan inte läsa dem och kontrollen måste göras i appen. Den stoppar misstag och vanliga försök, men inte den som avsiktligt kringgår den: en ändrad app, en skärmdump eller bild, eller omskriven text ("gé ka enn"). Det som skyddar platsen är därför också att den bara visas för dem som får se den, och att läckförsök syns i loggen.
+**Begränsningar.** Meddelandena är krypterade hela vägen, så servern kan inte läsa dem och kontrollen måste göras i appen. Korta namn som "GKN" går att gissa fram ur hasharna för den som kan tekniken. Det avslöjar då att platsen finns i registret, inte att den gäller nu. Den stoppar misstag och vanliga försök, men inte den som avsiktligt kringgår den: en ändrad app, en skärmdump eller bild, eller omskriven text ("gé ka enn"). Det som skyddar platsen är därför också att den bara visas för dem som får se den, och att läckförsök syns i loggen.
 
 ### POLIS-larm
 
@@ -265,8 +269,10 @@ Förarregistret är borttaget (migrering 0015). Bilen anges i stället vid anmä
 Förarlista, Kvällslista och Säsongslista finns för att tala om **var racet är**. Förarna får beskedet först, publiken strax efter.
 
 - **Förvalda platser.** Administratörer (`race.manage`) lägger in platser med namn (t.ex. GKN), en Google Maps-länk och adressen, ifall länken inte fungerar. Bara `https`-länkar till Google Maps godtas, både i webben och i API:t. Namn, länk och adress krypteras i databasen.
-- **Släpp med ett klick.** En plats släpps *för förare och publik direkt*, *förare först och publiken om 5 eller 10 minuter*, eller *förare först och publiken om egna minuter* (1–240). Förarlista visar platsen direkt. Kvällslista och Säsongslista visar den när tiden har gått, eller tidigare med *Släpp till publiken nu*.
+- **Släpp med ett klick.** En plats släpps *för förare och publik direkt*, *för enbart förare*, *förare först och publiken om 5 eller 10 minuter*, eller *förare först och publiken om egna minuter* (1–240). Förarlista visar platsen direkt. Kvällslista och Säsongslista visar den när tiden har gått, eller tidigare med *Släpp till publiken nu*.
 - **En ny plats ersätter den förra.** Ni kan släppa en ny plats när som helst under natten. Bara den senaste gäller och visas.
+- **Enbart förare.** Platsen visas bara i Förarlista. Publiken får den aldrig och ser inte ens att en ny plats har släppts: Kvällslista och Säsongslista visar fortfarande den förra publika platsen, utan nedräkning, och ingen notis går till publiken. Valet kan inte ändras i efterhand (`race_releases.drivers_only`, triggern `race_release_drivers_only_immutable`), och *Släpp till publiken nu* nekas. Bara från race hubben, aldrig från en tävling.
+- **Aktuell plats.** Platsen som gäller visas överst i kanalen med etiketten AKTUELL PLATS, en pulserande punkt och ett sken, så att den inte kan tas för en vanlig infobanderoll.
 - **Nedräkning för publiken.** Så fort förarna har fått platsen ser publiken *Platsutskick kommer om 5 min* med en nedräkning, men inte platsen. Medan de väntar visas inte heller den förra platsen, eftersom den inte längre gäller.
 - **Servern avgör vem som ser vad.** `GET /race/releases?list=` kräver läsrätt till kanalen. Publiken får aldrig se en plats innan den är släppt till dem, bara när den kommer. Ett utskick är en kopia av platsen, så en senare ändring av platsen ändrar inte det som redan gått ut. Utskick kan inte ändras, skjutas upp eller raderas (trigger). Utskick visas i 24 timmar.
 - Administratörer kan också skriva vanliga meddelanden i Förarlista, Kvällslista och Säsongslista. Förare och publik kan bara läsa där. Moderatorer har ingen åtkomst till de tre kanalerna eller till Intern information; de modererar de allmänna kanalerna.

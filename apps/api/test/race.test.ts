@@ -4,7 +4,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import postgres from 'postgres';
 import { Secret, TOTP } from 'otpauth';
-import type { RoleKey } from '@tm/shared';
+import { createHash } from 'node:crypto';
+import { guardHashInput, messageCandidates, type RoleKey } from '@tm/shared';
 import { activeRoles, call, createCtx, makeUser, sessionFor, type Auth, type Ctx } from './helpers';
 import { TEST_ENV } from './env';
 
@@ -156,6 +157,38 @@ describe('Race hub', () => {
     await expect(attempt((tx) => tx`DELETE FROM race_releases WHERE id = ${id}`)).rejects.toThrow();
     // Utan avsändare går ingenting.
     await expect(ctx.sql`UPDATE race_releases SET public_at = now() WHERE id = ${id}`).rejects.toThrow(/avsändare/);
+  });
+});
+
+describe('Plats för enbart förare', () => {
+  it('förarna får den, publiken ser den aldrig (inte ens att den finns), och valet kan inte ändras', async () => {
+    const driver = await person(['forare']);
+    const evening = await person(['kvallslista']);
+    const mk = async (name: string) => (await call(ctx, admin, 'POST', '/race/locations', { name, mapsUrl: `https://maps.app.goo.gl/${name}`, address: `${name}vägen 2, Göteborg` })).json().id as string;
+    const pub = await mk('Hamnplanen');
+    const secret = await mk('Lagret');
+    expect((await call(ctx, admin, 'POST', '/race/releases', { locationId: pub, delayMinutes: 0 })).statusCode).toBe(201);
+    expect(await view(evening.auth, 'kvall')).toMatchObject({ current: { name: 'Hamnplanen' } });
+
+    // Förare kan inte släppa, och en tävlings plats kan inte vara för bara förare.
+    expect((await call(ctx, driver.auth, 'POST', '/race/releases', { locationId: secret, delayMinutes: 0, driversOnly: true })).statusCode).toBe(403);
+    expect((await call(ctx, admin, 'POST', '/race/releases', { locationId: secret, delayMinutes: 0, driversOnly: true, competitionId: '00000000-0000-4000-8000-000000000000' })).statusCode).toBe(400);
+    const r = await call(ctx, admin, 'POST', '/race/releases', { locationId: secret, delayMinutes: 10, driversOnly: true });
+    expect(r.statusCode, r.body).toBe(201);
+    const id = r.json().id as string;
+
+    expect(await view(driver.auth, 'forare')).toMatchObject({ current: { name: 'Lagret' } });
+    // Publiken ser fortfarande den förra platsen och ingen nedräkning.
+    const ev = await view(evening.auth, 'kvall') as View;
+    expect(ev.current?.name).toBe('Hamnplanen');
+    expect(ev.upcoming).toBeNull();
+    expect(JSON.stringify(ev)).not.toContain('Lagret');
+    expect((await view(admin, 'forare') as View & { current: { driversOnly?: boolean } }).current).toMatchObject({ name: 'Lagret', driversOnly: true, isPublic: false });
+    // Kan inte släppas till publiken i efterhand, varken via API:t eller i databasen.
+    expect((await call(ctx, admin, 'POST', `/race/releases/${id}/release-now`, {})).statusCode).toBe(409);
+    await expect(ctx.sql`UPDATE race_releases SET drivers_only = false WHERE id = ${id}`).rejects.toThrow();
+    const [log] = await ctx.sql<{ after: Record<string, unknown> }[]>`SELECT after FROM audit_log WHERE action = 'race.slappt' AND after->>'utskick' = ${id}`;
+    expect(log!.after).toMatchObject({ baraForare: true });
   });
 });
 
@@ -343,16 +376,34 @@ describe('Platsutskick från en tävling', () => {
     await expect(ctx.sql`UPDATE race_releases SET competition_id = NULL WHERE id = ${id}`).rejects.toThrow(/tävling/);
   });
 
-  it('läckskyddet får bara de platser personen själv ser, och ett stoppat försök loggas utan texten', async () => {
+  it('läckskyddet skyddar alla platser för alla utom administratörerna, utan att skicka namnen, och ett stoppat försök loggas utan texten', async () => {
+    type Guard = { exempt: boolean; salt: string; hashes: string[] };
+    const guard = async (a: Auth) => (await call(ctx, a, 'GET', '/race/guard')).json() as Guard;
+    const stops = (g: Guard, text: string) => {
+      const set = new Set(g.hashes);
+      return messageCandidates(text).some((c) => set.has(createHash('sha256').update(guardHashInput(g.salt, c)).digest('hex')));
+    };
+    // Även den som inte ser någon plats skyddas, och mot alla platser i registret: annars skulle
+    // ett stoppat meddelande avslöja vilken plats som gäller.
     const outsider = await person([]);
-    const guard = async (a: Auth) => (await call(ctx, a, 'GET', '/race/guard')).json() as { exempt: boolean; places: { name: string }[] };
-    expect((await guard(outsider.auth)).places.some((p) => p.name === 'Bryggan')).toBe(false);
-    // Publiken i tävlingen ser platsen, så den skyddas för dem.
-    const publik = await person(['kvallslista']);
-    expect(await guard(publik.auth)).toMatchObject({ exempt: false });
-    expect((await guard(publik.auth)).places.some((p) => p.name === 'Bryggan')).toBe(true);
+    const g = await guard(outsider.auth);
+    expect(g.exempt).toBe(false);
+    expect(JSON.stringify(g)).not.toMatch(/Bryggan|GKN|Flygfält/i);
+    for (const text of ['Vi kör på GKN ikväll', 'gkn?', 'G K N', 'g.k.n!', 'Ses vid bryggan', 'Flygfältsvägen 1 kl 22', 'flygfältsvägen1', 'https://maps.app.goo.gl/abc123XYZ']) {
+      expect(stops(g, text), text).toBe(true);
+    }
+    for (const text of ['Hej, vem kör ikväll?', 'Min bil är en GT', 'vägen hem var lång']) expect(stops(g, text), text).toBe(false);
+    // Saltet är nytt varje gång, så hasharna kan inte jämföras mellan gånger.
+    const g2 = await guard(outsider.auth);
+    expect(g2.salt).not.toBe(g.salt);
+    expect(g2.hashes.filter((h) => g.hashes.includes(h))).toEqual([]);
+    // En arkiverad plats som inte släppts på länge skyddas inte längre.
+    const locId = (await call(ctx, admin, 'POST', '/race/locations', { name: 'Gamla Kajen', mapsUrl: 'https://maps.app.goo.gl/kajen', address: 'Kajgatan 3, Göteborg' })).json().id as string;
+    expect(stops(await guard(outsider.auth), 'gamla kajen')).toBe(true);
+    expect((await call(ctx, admin, 'POST', `/race/locations/${locId}/archive`, {})).statusCode).toBe(200);
+    expect(stops(await guard(outsider.auth), 'gamla kajen')).toBe(false);
     // Administratörer är undantagna: de måste kunna dela platser för hand.
-    expect(await guard(admin)).toEqual({ exempt: true, places: [] });
+    expect(await guard(admin)).toEqual({ exempt: true, salt: '', hashes: [] });
 
     const cid = await channelId('Fordonsfrågor');
     const r = await call(ctx, outsider.auth, 'POST', '/race/leak-attempt', { kind: 'kartlank', where: 'kanal', channelId: cid });
